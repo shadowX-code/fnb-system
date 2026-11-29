@@ -4,7 +4,7 @@
 
 Factory Admin → Agentship → Programme Settings opens `/factory/agent-programme/settings`. The collapsible Agentship group sits between Raw Material and MeSTI. Its navigation order is Overview, Agents, Orders, Consignment, Settlements, and Programme Settings, with each entry appearing when its page is available. Agents and Programme Settings are available. Applications, Registered Agents and Agreements are views within Agents.
 
-A stable programme code identifies each operator's tenant. The policy version owns the display name, operating Legal Entity, catalogue, commercial rules and rebate terms. Idamans is the first programme. Its external portal is a separate GitHub repository at `~/Dev/idamans/agent` and will be served at `agent.idamans.com`. FeedX owns the data and business decisions.
+A stable programme code identifies each operator's tenant. The policy version owns the display name, operating Legal Entity, catalogue, commercial rules and rebate terms. Idamans is the first programme. Its external portal is part of the `shadowX-code/idamans` repository under `modules/agent` and has a separate browser origin from the corporate website. FeedX owns the data and business decisions.
 
 | Existing authority | Agent Programme use |
 | --- | --- |
@@ -51,4 +51,4 @@ The [Agent Portal API v1](../contracts/agent-portal-v1.openapi.yaml) uses FeedX'
 
 The gateway's service-only SQL commands scope registration, application status, agreement acceptance and profile access to the current agent. An active membership with the current agreement can read the published policy, eligible catalogue and scoped prices.
 
-Staging has no Idamans Legal Entity, selected eligible SKUs or published policy. The existing S9 Dried Shrimp Sambal is a 1kg pack. A matching 120g retail SKU, verified sachet composition, approved commercial prices and agreement terms are required for the Idamans pilot. The Phase 2C integration verifies live email sign-in and enables the Idamans entrypoint in the corresponding FeedX environment. See the [Idamans portal handoff](../contracts/idamans-agent-portal-handoff.md), [lifecycle rollback test](../../qa/staging/factoryAgentManagement.rollback.sql) and [Auth boundary rollback test](../../qa/staging/factoryAgentSharedAuth.rollback.sql).
+Staging has no Idamans Legal Entity, selected eligible SKUs or published policy. The existing S9 Dried Shrimp Sambal is a 1kg pack. A matching 120g retail SKU, verified sachet composition, approved commercial prices and agreement terms are required for the Idamans pilot. The Staging gateway requires explicit programme activation and checks an allowlist of hashed, approved mailbox addresses before issuing an OTP or authorizing an external session. See the [Idamans portal handoff](../contracts/idamans-agent-portal-handoff.md), [lifecycle rollback test](../../qa/staging/factoryAgentManagement.rollback.sql) and [Auth boundary rollback test](../../qa/staging/factoryAgentSharedAuth.rollback.sql).

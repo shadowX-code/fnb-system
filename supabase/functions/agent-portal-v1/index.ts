@@ -1,17 +1,22 @@
 import { createClient, type AdminUserAttributes } from "https://esm.sh/@supabase/supabase-js@2.105.4";
-import { createPortalIdentity } from "./identity.mjs";
+import { createPortalIdentity, stagingAgentEmailAccess } from "./identity.mjs";
 import { createPortalHandler } from "./handler.mjs";
 
 const url = Deno.env.get("SUPABASE_URL") || "";
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const publicKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
-const environments = new Set(["ujkzdaaadnvcfayuldmh.supabase.co", "oyfobxdoyfuzsodogpgs.supabase.co"]);
-const allowed = url && key && publicKey && environments.has(new URL(url).hostname);
+const stagingHost = "ujkzdaaadnvcfayuldmh.supabase.co";
+const productionHost = "oyfobxdoyfuzsodogpgs.supabase.co";
+const host = url ? new URL(url).hostname : "";
+const staging = host === stagingHost;
+const testEmailAccess = stagingAgentEmailAccess(Deno.env.get("AGENT_PORTAL_STAGING_TEST_EMAIL_SHA256"));
+const allowed = key && publicKey && (staging ? testEmailAccess.enabled : host === productionHost);
 const opts = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } };
 const service = allowed ? createClient(url, key, opts) : null;
 const programmes = new Set(allowed ? (Deno.env.get("AGENT_PORTAL_ENABLED_PROGRAMMES") || "").split(",").map((value) => value.trim()).filter(Boolean) : []);
 const identity = createPortalIdentity({
   issuer: url ? new URL("/auth/v1", url).href : "",
+  allowsEmail: staging ? testEmailAccess.allows : undefined,
   authClient: () => createClient(url, publicKey, opts).auth,
   createUser: (attributes: AdminUserAttributes) => service!.auth.admin.createUser(attributes),
   lookup: async (programme: string, email: string, subject: string | null = null, issue = false) => {

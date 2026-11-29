@@ -1,6 +1,7 @@
 // @vitest-environment node
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { createPortalIdentity } from "../agent-portal-v1/identity.mjs";
+import { createPortalIdentity, stagingAgentEmailAccess } from "../agent-portal-v1/identity.mjs";
 
 const issuer = "https://ujkzdaaadnvcfayuldmh.supabase.co/auth/v1";
 const sub = "the-portal-subject";
@@ -11,17 +12,32 @@ const metadata = { feedx_identity: "agent_portal_v1", feedx_agent_programme: pro
 const user = { id: sub, email, role, email_confirmed_at: "2026-11-29T00:00:00Z", app_metadata: metadata };
 const jwt = (claims = {}) => `e30.${Buffer.from(JSON.stringify({ iss: issuer, aud: "authenticated", sub, role, app_metadata: metadata, ...claims })).toString("base64url")}.test`;
 
-function setup() {
+function setup(allowsEmail) {
   const getUser = vi.fn().mockResolvedValue({ data: { user } });
   const signInWithOtp = vi.fn().mockResolvedValue({ data: {} });
   const verifyOtp = vi.fn().mockResolvedValue({ data: { session: { access_token: jwt(), refresh_token: "test", expires_in: 3600, token_type: "bearer" } } });
   const createUser = vi.fn().mockResolvedValue({ data: { user } });
   const lookup = vi.fn().mockResolvedValue("portal");
-  const identity = createPortalIdentity({ issuer, authClient: () => ({ getUser, signInWithOtp, verifyOtp }), createUser, lookup });
+  const identity = createPortalIdentity({ issuer, authClient: () => ({ getUser, signInWithOtp, verifyOtp }), createUser, lookup, allowsEmail });
   return { identity, getUser, signInWithOtp, verifyOtp, createUser, lookup };
 }
 
 describe("Supabase Agent identity boundary", () => {
+  it("fails closed with no valid Staging test mailbox and denies any address outside the allowlist", async () => {
+    expect(stagingAgentEmailAccess().enabled).toBe(false);
+    expect(stagingAgentEmailAccess("invalid").enabled).toBe(false);
+    const permitted = stagingAgentEmailAccess(createHash("sha256").update(email).digest("hex"));
+    expect(permitted.enabled).toBe(true);
+    expect(await permitted.allows(" FIXTURE@Example.test ")).toBe(true);
+    const { identity, lookup, createUser, verifyOtp } = setup(permitted.allows);
+    await identity.startAuth(programme, "different@example.test");
+    expect(await identity.verifyAuth(programme, "different@example.test", "000000")).toBeNull();
+    expect(createUser).not.toHaveBeenCalled();
+    expect(verifyOtp).not.toHaveBeenCalled();
+    expect(lookup).not.toHaveBeenCalled();
+    await expect(setup(async () => false).identity.authenticate(jwt(), programme)).rejects.toThrow();
+  });
+
   it("requires the environment, verified user, restricted Auth role and record-level programme binding", async () => {
     const { identity, getUser, lookup } = setup();
     await expect(identity.authenticate(jwt({ iss: "https://prod.example.test/auth/v1" }), programme)).rejects.toThrow();
