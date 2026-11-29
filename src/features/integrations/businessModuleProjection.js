@@ -29,7 +29,7 @@ function externalOwners(module){
 }
 export function reconcileBusinessModules(){
  const entries=moduleRegistry.map(module=>{
-  if(/^(factory|hr|restaurant)_agent_/.test(module.id)||module.id==='factory_mesti_inspection')return {module,kind:'external',owners:externalOwners(module)};
+  if((module.routable===false&&/^(factory|hr|restaurant)_agent_/.test(module.id))||module.id==='factory_mesti_inspection')return {module,kind:'external',owners:externalOwners(module)};
   const canonical=canonicalRouteId(module.id);
   if(canonical!==module.id)return {module,kind:'alias',owners:[canonical]};
   if(linked[module.id])return {module,kind:linked[module.id][0],owners:linked[module.id][1]?[linked[module.id][1]]:[]};

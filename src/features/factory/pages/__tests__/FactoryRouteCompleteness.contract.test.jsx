@@ -43,6 +43,7 @@ function setup() {
   vi.spyOn(factoryService, "listMestiRawMaterialControlStandards").mockResolvedValue([]);
   vi.spyOn(factoryService, "listMestiRawMaterialControlReceivingReport").mockResolvedValue([]);
   vi.spyOn(factoryService, "listMestiFoodProcessingControl").mockResolvedValue([]);
+  vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue({ programmes: [], operators: [], skus: [] });
   vi.spyOn(factoryService, "listProductFeedbackAdmin").mockResolvedValue({ campaigns: [], finished_goods: [] });
 }
 
@@ -73,8 +74,8 @@ describe("Factory route completeness contract", () => {
   });
 
   it("resolves every registered Factory route to its own labeled page instead of the generic Dashboard fallback", async () => {
-    expect(factoryModules).toHaveLength(35);
-    expect(factoryRoutes).toHaveLength(35);
+    expect(factoryModules).toHaveLength(36);
+    expect(factoryRoutes).toHaveLength(36);
 
     for (const module of factoryModules) {
       const route = factoryRoutes.find((candidate) => candidate.id === module.id);

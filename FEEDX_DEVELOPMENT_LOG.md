@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-11-29 — Factory Agent Programme foundation
+
+Factory Admin can draft and publish forward-effective agent commercial settings. The first Idamans draft seeds rates and tiers. Published pricing freezes SKU and operator evidence under the Factory authority. See [Factory Agent Programme](docs/domains/factory-agent-programme.md) and [Agent Portal v1](docs/contracts/agent-portal-v1.openapi.yaml).
+
 ## 2026-11-23 — Crew Month-End Closing confirmation
 
 Crew Confirm submits the complete count through the scoped Stock Check gateway and opens the saved result. Publication remains an authorized Admin action on the submitted evidence. See [Inventory and Assets](docs/domains/inventory-and-assets.md).

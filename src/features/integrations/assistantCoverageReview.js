@@ -47,6 +47,12 @@ export const assistantCoverageReview = {
     evidence: ["src/services/supplierService.js", "supabase/functions/_shared/restaurant/catalogueReads.js"],
     certification: ["read_supplier_directory_count"]
   },
+  "factory_agent_programme": {
+    classification: "blocked",
+    limitBasis: "authority",
+    missing: "Agent Programme settings and price previews use the permission-checked Factory Admin interface. Phase 1 exposes no Assistant read or action.",
+    reads: []
+  },
   "factory_equipment": {
     classification: "partial",
     available: "Exact counts and pages of Factory equipment records, including an exact equipment name filter.",

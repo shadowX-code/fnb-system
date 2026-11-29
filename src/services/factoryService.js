@@ -1961,6 +1961,29 @@ const factoryServiceDefinition = {
     return data?.signedUrl || data?.signedURL || "";
   },
 
+  async readAgentProgrammeSettings() {
+    const { data, error } = await supabase.rpc("factory_agent_programme_admin_read");
+    throwFactorySupabaseError("factory.readAgentProgrammeSettings", error);
+    return data;
+  },
+
+  async saveAgentProgrammePolicy(action, programmeId, policy, payload) {
+    const { data, error } = await supabase.rpc("factory_agent_programme_admin_save", {
+      p_action: action, p_programme_id: programmeId, p_policy_id: policy?.id ?? null,
+      p_revision: policy?.revision ?? null, p_payload: payload ?? {},
+    });
+    throwFactorySupabaseError("factory.saveAgentProgrammePolicy", error);
+    return data;
+  },
+
+  async previewAgentProgrammePrice(programmeId, skuId, mode, date) {
+    const { data, error } = await supabase.rpc("factory_agent_programme_admin_preview", {
+      p_programme_id: programmeId, p_sku_id: skuId, p_mode: mode, p_on: date,
+    });
+    throwFactorySupabaseError("factory.previewAgentProgrammePrice", error);
+    return data;
+  },
+
   async listProductFeedbackAdmin() {
     const { data, error } = await supabase.rpc("factory_product_feedback_admin_data", { p_campaign_id: null });
     throwFactorySupabaseError("factory.listProductFeedbackAdmin", error);

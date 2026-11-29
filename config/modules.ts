@@ -1035,6 +1035,7 @@ export const moduleRegistry: AppModule[] = [
     workspace: "factory",
     permissions: { view: true, create: true, edit: true, manage: true },
   },
+  { id: "factory_agent_programme", section: "Factory", label: "Agent Programme", route: "/factory/agent-programme/settings", icon: "users", sidebar: true, workspace: "factory", permissions: { view: true, manage: true } },
   { id: "factory_label_management", section: "Settings", label: "Label Management", route: "/factory/settings/labels", icon: "settings", sidebar: true, workspace: "factory", readPermission: "factory_finished_goods.view", permissions: {} },
   {
     id: "factory_audit_logs",

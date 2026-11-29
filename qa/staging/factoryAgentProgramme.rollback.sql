@@ -1,0 +1,154 @@
+-- Run on the verified Staging project. Fixtures and audit events roll back.
+begin;
+
+do $$
+declare
+  v_auth uuid;
+  v_entity uuid;
+  v_sku uuid;
+  v_customer uuid;
+  v_programme uuid;
+  v_other_programme uuid;
+  v_agent uuid;
+  v_policy uuid;
+  v_next uuid;
+  v_result jsonb;
+  v_settings jsonb;
+  v_payload jsonb;
+  v_admin_data jsonb;
+  v_today date := factory_agent_programme.business_day(clock_timestamp());
+  v_before timestamptz := clock_timestamp();
+begin
+  select e.auth_user_id into strict v_auth
+  from public.employees e join public.roles r on r.id = e.role_id
+  where e.auth_user_id is not null and e.enable_system_login and e.access_state = 'active'
+    and coalesce(e.is_active,true) and lower(r.name) in ('owner','admin')
+  order by e.id limit 1;
+  select id into strict v_entity from public.legal_entities where is_active order by id limit 1;
+  select id into strict v_sku from public.factory_finished_goods where status = 'active' order by id limit 1;
+  select id into strict v_customer from public.factory_customers order by id limit 1;
+
+  assert not has_schema_privilege('authenticated','factory_agent_programme','usage'), 'private schema grant';
+  assert not has_schema_privilege('service_role','factory_agent_programme','usage'), 'service role bypass grant';
+  assert not has_function_privilege('anon','public.factory_agent_programme_admin_read()','execute'), 'anonymous read grant';
+  assert not has_function_privilege('authenticated','factory_agent_programme.resolve_price(uuid,uuid,text,timestamptz,text)','execute'), 'raw resolver grant';
+
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', gen_random_uuid(), 'role','authenticated')::text, true);
+  execute 'set local role authenticated';
+  begin
+    perform public.factory_agent_programme_admin_read();
+    raise exception 'An external subject received Admin data.';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.factory_agent_programme_admin_save('start',null,null,null,'{"slug":"access-probe","name":"Access Probe"}');
+    raise exception 'An external subject wrote Admin data.';
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+
+  perform set_config('request.jwt.claims', jsonb_build_object('sub',v_auth,'role','authenticated')::text,true);
+  execute 'set local role authenticated';
+  v_admin_data := public.factory_agent_programme_admin_read();
+  assert v_admin_data->'programmes' @> '[{"slug":"idamans"}]'::jsonb, 'missing Idamans seed';
+
+  v_policy := public.factory_agent_programme_admin_save('start',null,null,null,
+    jsonb_build_object('slug','qa-programme-' || left(gen_random_uuid()::text,8),'name','QA Agent Programme'));
+  select (g->>'id')::uuid, p->'settings' into strict v_programme, v_settings
+  from jsonb_array_elements(public.factory_agent_programme_admin_read()->'programmes') g
+  cross join lateral jsonb_array_elements(g->'policies') p where (p->>'id')::uuid = v_policy;
+
+  assert (v_settings->>'minimum_wholesale_packs')::int = 10, 'wholesale minimum';
+  assert v_settings->>'settlement_cycle' = 'weekly', 'settlement cycle';
+  assert (v_settings#>>'{tiers,3,rebate_percent}')::numeric = 6, 'seed Platinum rebate';
+  v_settings := jsonb_set(v_settings,'{products}',jsonb_build_array(jsonb_build_object(
+    'sku_id',v_sku, 'reference_price',19.95, 'overrides','{"consignment":{"kind":"fixed","value":12.5}}'::jsonb)));
+  v_payload := jsonb_build_object('name','QA Agent Programme','legal_entity_id',v_entity,'effective_from',v_today,'settings',v_settings);
+
+  begin
+    perform public.factory_agent_programme_admin_save('publish',v_programme,v_policy,1);
+    raise exception 'Incomplete draft published.';
+  exception when invalid_parameter_value then null;
+  end;
+  assert public.factory_agent_programme_admin_save('save',v_programme,v_policy,1,v_payload) = v_policy;
+  assert public.factory_agent_programme_admin_save('save',v_programme,v_policy,2,v_payload) = v_policy;
+  begin
+    perform public.factory_agent_programme_admin_save('save',v_programme,v_policy,1,v_payload);
+    raise exception 'Stale draft overwrote newer settings.';
+  exception when object_not_in_prerequisite_state then null;
+  end;
+  begin
+    perform public.factory_agent_programme_admin_preview(v_programme,v_sku,'wholesale',v_today);
+    raise exception 'A draft was used for pricing.';
+  exception when no_data_found then null;
+  end;
+  assert public.factory_agent_programme_admin_save('publish',v_programme,v_policy,2) = v_policy;
+  assert public.factory_agent_programme_admin_save('publish',v_programme,v_policy,2) = v_policy;
+  v_result := public.factory_agent_programme_admin_preview(v_programme,v_sku,'wholesale',v_today);
+  assert (v_result->>'unit_amount')::numeric = 13.97 and v_result->>'rule_source' = 'programme_default', 'wholesale rounding';
+  assert v_result->>'rebate_qualification' = 'delivery_and_payment';
+  v_result := public.factory_agent_programme_admin_preview(v_programme,v_sku,'consignment',v_today);
+  assert (v_result->>'unit_amount')::numeric = 12.50 and v_result->>'rule_source' = 'product_override', 'consignment override';
+  assert v_result->>'rebate_qualification' = 'confirmed_sale_and_settlement';
+  v_result := public.factory_agent_programme_admin_preview(v_programme,v_sku,'referral',v_today);
+  assert (v_result->>'unit_amount')::numeric = 3.99 and (v_result->>'rebate_percent')::numeric = 0, 'referral percentage and rebate';
+  begin
+    perform public.factory_agent_programme_admin_preview(v_programme,gen_random_uuid(),'wholesale',v_today);
+    raise exception 'Ineligible SKU was priced.';
+  exception when no_data_found then null;
+  end;
+
+  v_next := public.factory_agent_programme_admin_save('start',v_programme);
+  assert public.factory_agent_programme_admin_save('start',v_programme) = v_next;
+  v_settings := jsonb_set(v_settings, '{products,0,overrides,wholesale}', '{"kind":"fixed","value":11.25}');
+  v_payload := v_payload || jsonb_build_object('settings',v_settings);
+  perform public.factory_agent_programme_admin_save('save',v_programme,v_next,1,v_payload);
+  begin
+    perform public.factory_agent_programme_admin_save('publish',v_programme,v_next,2);
+    raise exception 'A successor was published with an overlapping start date.';
+  exception when invalid_parameter_value then null;
+  end;
+  v_payload := v_payload || jsonb_build_object('effective_from',v_today+1);
+  perform public.factory_agent_programme_admin_save('save',v_programme,v_next,2,v_payload);
+  perform public.factory_agent_programme_admin_save('publish',v_programme,v_next,3);
+  v_result := public.factory_agent_programme_admin_preview(v_programme,v_sku,'wholesale',v_today);
+  assert (v_result->>'unit_amount')::numeric = 13.97 and (v_result->>'policy_id')::uuid = v_policy, 'scheduled version became active early';
+  v_result := public.factory_agent_programme_admin_preview(v_programme,v_sku,'wholesale',v_today+1);
+  assert (v_result->>'unit_amount')::numeric = 11.25 and (v_result->>'policy_id')::uuid = v_next, 'forward-effective product override';
+
+  execute 'reset role';
+  begin
+    perform factory_agent_programme.resolve_price(v_programme,v_sku,'wholesale',v_before,null);
+    raise exception 'Same-day publication retroactively changed pricing.';
+  exception when no_data_found then null;
+  end;
+  v_result := factory_agent_programme.resolve_price(v_programme,v_sku,'wholesale',clock_timestamp(),'gold');
+  assert (v_result->>'rebate_percent')::numeric = 4 and v_result->>'rebate_basis' = 'eligible_net_product_amount';
+  v_result := factory_agent_programme.resolve_price(v_programme,v_sku,'referral',clock_timestamp(),'gold');
+  assert (v_result->>'rebate_percent')::numeric = 0, 'referral excluded despite nonzero tier';
+  assert (select count(*) from public.audit_logs where action = 'factory_agent_programme_publish'
+      and metadata->>'programme_id' = v_programme::text and user_id = v_auth) = 2, 'publication audit or replay';
+
+  begin
+    update factory_agent_programme.policies set name = 'Changed' where id = v_policy;
+    raise exception 'Published policy was mutable.';
+  exception when object_not_in_prerequisite_state then null;
+  end;
+  begin
+    update factory_agent_programme.policy_products set reference_price = 99 where policy_id = v_policy and sku_id = v_sku;
+    raise exception 'Published product price was mutable.';
+  exception when object_not_in_prerequisite_state then null;
+  end;
+
+  select id into strict v_other_programme from factory_agent_programme.programmes where slug = 'idamans';
+  insert into factory_agent_programme.agents(programme_id,customer_id) values (v_programme,v_customer) returning id into v_agent;
+  begin
+    insert into factory_agent_programme.portal_members(programme_id,agent_id,issuer,subject)
+      values (v_other_programme,v_agent,'qa-issuer','qa-subject');
+    raise exception 'Portal member was bound to a different programme.';
+  exception when foreign_key_violation then null;
+  end;
+end;
+$$;
+
+rollback;

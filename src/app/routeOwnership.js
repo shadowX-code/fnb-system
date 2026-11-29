@@ -74,6 +74,7 @@ const canonicalPathByModuleId = Object.freeze({
   factory_mesti_waste_disposal: "/factory/mesti/waste-disposal-record",
   factory_mesti_raw_material_control: "/factory/mesti/raw-material-control",
   factory_mesti_food_processing_control: "/factory/mesti/food-processing-control",
+  factory_agent_programme: "/factory/agent-programme/settings",
   factory_product_feedback: "/factory/product-feedback",
   factory_petty_cash: "/factory/petty-cash",
   factory_product_recipes: "/factory/master-data/product-recipes",
