@@ -2,7 +2,9 @@
 
 ## Ownership
 
-Factory Admin → Agent Programme owns Programme Settings at `/factory/agent-programme/settings`. A stable programme code identifies each operator's tenant. The policy version owns the display name, operating Legal Entity, catalogue, commercial rules and rebate terms. Idamans is the first programme. Its external portal is a separate GitHub repository at `~/Dev/idamans/agent` and will be served at `agent.idamans.com`. FeedX owns the data and business decisions.
+Factory Admin → Agentship → Programme Settings opens `/factory/agent-programme/settings`. The collapsible Agentship group sits between Raw Material and MeSTI. Its navigation order is Overview, Agents, Orders, Consignment, Settlements, and Programme Settings, with each entry appearing when its page is available. Programme Settings is currently the only entry.
+
+A stable programme code identifies each operator's tenant. The policy version owns the display name, operating Legal Entity, catalogue, commercial rules and rebate terms. Idamans is the first programme. Its external portal is a separate GitHub repository at `~/Dev/idamans/agent` and will be served at `agent.idamans.com`. FeedX owns the data and business decisions.
 
 | Existing authority | Agent Programme use |
 | --- | --- |

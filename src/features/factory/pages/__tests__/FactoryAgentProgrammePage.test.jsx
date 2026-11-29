@@ -70,7 +70,8 @@ it("saves edited defaults and overrides, then publishes the saved revision", asy
 it("renders settings without management controls for a viewer", async () => {
   vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue(read(draft));
   renderPage(false);
-  await screen.findByRole("heading", { name: "Programme Settings" });
+  await screen.findByRole("heading", { level: 1, name: "Programme Settings" });
+  await screen.findByRole("heading", { level: 2, name: "Policy versions" });
   expect(screen.getByRole("spinbutton", { name: "Minimum wholesale order (packs)" }).closest("fieldset").disabled).toBe(true);
   expect(screen.queryByRole("button", { name: "Publish Policy" })).toBeNull();
   expect(screen.queryByRole("button", { name: "New Programme" })).toBeNull();

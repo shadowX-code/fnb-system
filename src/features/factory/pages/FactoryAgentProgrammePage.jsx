@@ -314,7 +314,7 @@ export default function FactoryAgentProgrammePage({ onConfirm }) {
   }
 
   return <div className="space-y-5">
-    <PageHeader section="Factory" title="Agent Programme" description="Programme settings, pricing and policy versions."
+    <PageHeader section="Agentship" title="Programme Settings" description="Manage eligible products, pricing and policy versions."
       actions={manage && <button className="btn-secondary" type="button" disabled={limited || dirty}
         onClick={() => { setError(""); setCreating(true); }}><Plus size={15} /> New Programme</button>} />
     {error && !creating && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 type-body-sm">
@@ -325,7 +325,7 @@ export default function FactoryAgentProgrammePage({ onConfirm }) {
     {!data && !error && <p role="status" className="card p-4 type-body-sm">Loading programme settings…</p>}
     {data && !programme && <p className="card p-4 type-body-sm">No Agent Programmes yet.</p>}
     {programme && <>
-      <Section title="Programme Settings">
+      <Section title="Policy versions">
         <div className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
           <Select label="Programme" value={programme.id} disabled={limited || dirty}
             options={data.programmes.map((item) => [item.id, item.policies[0]?.name || item.slug])}

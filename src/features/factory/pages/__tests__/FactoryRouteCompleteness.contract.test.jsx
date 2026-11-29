@@ -1,5 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { canonicalPathForRoute } from "../../../../app/routeOwnership.js";
 import { salesPurchaseRoutes } from "../../../../app/routes.jsx";
 import { getSidebarSections, moduleRegistry } from "../../../../../config/modules.ts";
 import { factoryService } from "../../../../services/factoryService.js";
@@ -52,8 +53,20 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 describe("Factory route completeness contract", () => {
   it("keeps the canonical Factory sidebar section order without duplicate sections", () => {
     const labels = getSidebarSections("factory").map((section) => section.label);
-    expect(labels.slice(0, 4)).toEqual(["Factory", "Warehouse", "Raw Material", "MeSTI"]);
+    expect(labels.slice(0, 5)).toEqual(["Factory", "Warehouse", "Raw Material", "Agentship", "MeSTI"]);
     expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it("exposes only Programme Settings in Agentship on its canonical route and permission", () => {
+    const sections = getSidebarSections("factory");
+    const settings = { id: "factory_agent_programme", label: "Programme Settings" };
+    expect(sections.find((section) => section.label === "Agentship")?.items).toEqual([settings]);
+    expect(sections.flatMap((section) => section.items).filter((item) => item.id === settings.id)).toEqual([settings]);
+    expect(canonicalPathForRoute(settings.id)).toBe("/factory/agent-programme/settings");
+    expect(salesPurchaseRoutes.find((route) => route.id === settings.id)).toMatchObject({
+      permission: "factory_agent_programme.view",
+      props: { initialTab: "agent-programme" },
+    });
   });
 
   it("exposes one unified Health Declaration MeSTI route with Employee as its default workflow", () => {
