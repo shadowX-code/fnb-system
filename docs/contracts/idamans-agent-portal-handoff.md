@@ -17,6 +17,12 @@ The portal uses the same Supabase Auth infrastructure already assigned to its Fe
 
 The portal backend holds access and refresh tokens in the server session. Its browser uses the portal's own session cookie and same-origin requests. The FeedX gateway accepts server-to-server calls and rejects browser Origin requests. The Agent Portal needs no FeedX Admin token, Supabase service key or direct database access. An agent signs in with a separate email address if their address already belongs to a FeedX employee or Admin account. Use the same environment's public Auth client to refresh **only** the portal session obtained from the verification endpoint, and discard it if FeedX later denies it.
 
+### Staging email templates
+
+Supabase Auth uses **Confirm Signup** when the portal account email is unconfirmed and **Magic Link** for later sign-ins. In FeedX Staging, both templates use an exact recipient check against the approved Agent QA addresses. That branch uses the subject `Idamans Agent sign-in code` and renders `{{ .Token }}` as the numeric code. The fallback branch retains each previously configured subject and body verbatim for other recipients. Keep the recipient branch synchronized with the gateway allowlist. Record the four prior template fields before editing so they can be restored individually. Keep the addresses, digests and codes out of the repository.
+
+An accepted auth-start request deliberately returns the same response for unknown or blocked email addresses. Verify delivery at the approved inbox, then submit the numeric code to the portal. Test both the first confirmation email and a later sign-in email. Templates affect message presentation only. The dedicated Auth role and FeedX programme metadata still govern access.
+
 ## Flow
 
 1. Send `POST /idamans/auth/start` with the email. FeedX reserves a portal-only Supabase Auth account for new eligible addresses and requests an email code. A generic response prevents employee or account discovery.
