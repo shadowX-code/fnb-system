@@ -47,6 +47,12 @@ export const assistantCoverageReview = {
     evidence: ["src/services/supplierService.js", "supabase/functions/_shared/restaurant/catalogueReads.js"],
     certification: ["read_supplier_directory_count"]
   },
+  "factory_agents": {
+    classification: "blocked",
+    limitBasis: "authority",
+    missing: "Agent applications, private profiles, agreements and lifecycle decisions are reserved for the permission-checked Agents workflow.",
+    reads: []
+  },
   "factory_agent_programme": {
     classification: "blocked",
     limitBasis: "authority",

@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import Modal from "../../../components/feedback/Modal.jsx";
 import PageHeader from "../../../components/layout/PageHeader.jsx";
+import AdminUnderlineTabs from "../../../components/navigation/AdminUnderlineTabs.jsx";
 import StatusBadge from "../../../components/ui/StatusBadge.jsx";
 import { factoryService } from "../../../services/factoryService.js";
 import { Field, inputClass } from "../components/FactoryBulkSelectionModal.jsx";
+import { FactoryTable } from "../components/FactoryDataDisplay.jsx";
 import FeedXDatePicker from "../components/FeedXDatePicker.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
 import useFactoryPermissions from "../hooks/useFactoryPermissions.js";
@@ -17,6 +19,14 @@ const modes = {
   referral: { name: "Direct Referral", percentage: "Commission (%)", fixed: "Commission (RM / pack)" },
 };
 const modeEntries = Object.entries(modes);
+const settingsTabs = [
+  { value: "general", label: "General" },
+  { value: "pricing", label: "Pricing & Products" },
+  { value: "tiers", label: "Tiers & Rebate" },
+  { value: "orders", label: "Order & Settlement" },
+];
+const priceLabels = { wholesale: "Wholesale Price", consignment: "Consignment Price", referral: "Referral Commission" };
+const priceStates = { disabled: "Disabled", incomplete_rule: "Complete pricing rule", reference_price_required: "Reference price needed" };
 const productLabel = (sku) => [sku.name, sku.code].filter(Boolean).join(" · ");
 const named = (row) => ({ value: row.id, label: row.active === false ? `${row.name} (inactive)` : row.name, disabled: row.active === false });
 const numberValue = (value) => value === "" ? null : Number(value);
@@ -60,11 +70,45 @@ function RuleEditor({ mode, rule, onChange, inherits = false }) {
   </div>;
 }
 
-function PolicyFields({ form, setForm, data, disabled }) {
+function ResolvedPrices({ prices }) {
+  return <dl className="grid gap-3 border-t border-border pt-3 sm:grid-cols-3">
+    {modeEntries.map(([mode]) => {
+      const price = prices?.[mode];
+      return <div key={mode}>
+        <dt className="type-caption text-text-secondary">{priceLabels[mode]}</dt>
+        <dd className="type-body-sm font-semibold" aria-live="polite">
+          {price?.status === "priced" ? `${money(price.unit_amount)} / pack`
+            : priceStates[price?.status] || "Calculating…"}
+        </dd>
+        {price && <dd className="type-caption text-text-secondary">{price.rule_source === "product_override" ? "Product override" : "Programme default"}</dd>}
+      </div>;
+    })}
+  </dl>;
+}
+
+function PolicyFields({ form, setForm, data, disabled, tab, idamans, edited }) {
   const [skuToAdd, setSkuToAdd] = useState("");
   const { settings } = form;
   const productSnapshots = new Map((form.product_snapshots || []).map((sku) => [sku.id, sku]));
-  const availableSkus = data.skus.filter((sku) => sku.active && !settings.products.some((item) => item.sku_id === sku.id));
+  const [priceResult, setPriceResult] = useState(null);
+  const availableSkus = data.skus.filter((sku) => sku.active && (!idamans || sku.idamans_retail_pack)
+    && !settings.products.some((item) => item.sku_id === sku.id));
+  const hasProducts = settings.products.length > 0;
+  const previewDraft = edited ? settings : null;
+
+  useEffect(() => {
+    if (tab !== "pricing" || !hasProducts) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      factoryService.readAgentProgrammePrices(form.id, previewDraft).then(
+        (prices) => { if (!cancelled) setPriceResult({ id: form.id, settings, prices }); },
+        (cause) => { if (!cancelled) setPriceResult({ id: form.id, settings, error: cause.message }); },
+      );
+    }, previewDraft ? 220 : 0);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [form.id, tab, previewDraft, hasProducts, settings]);
+
+  const resolved = priceResult?.id === form.id && priceResult.settings === settings ? priceResult : null;
 
   function updateSettings(patch) {
     setForm((current) => ({ ...(current || form), settings: { ...(current || form).settings, ...patch } }));
@@ -81,95 +125,120 @@ function PolicyFields({ form, setForm, data, disabled }) {
   const operators = form.operator_snapshot ? [named({ ...form.operator_snapshot, active: true })] : data.operators.map(named);
 
   return <fieldset disabled={disabled} className="min-w-0 space-y-4">
-    <Section title="Programme details">
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Programme name"><input className={inputClass()} value={form.name} required maxLength={120}
-          onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field>
-        <Field label="Operating Legal Entity">
-          <SearchableSelect value={form.legal_entity_id || ""} options={[{ value: "", label: "Select Legal Entity" }, ...operators]}
-            ariaLabel="Operating Legal Entity" disabled={disabled} onChange={(id) => setForm({ ...form, legal_entity_id: id || null })} />
-        </Field>
-        <Field label="Effective from" helper="Malaysia business date">
-          <FeedXDatePicker placeholder="Select effective date" value={form.effective_from || ""} disabled={disabled}
-            onChange={(date) => setForm({ ...form, effective_from: date || null })} />
-        </Field>
-      </div>
-    </Section>
-    <Section title="Pricing defaults">
-      <div className="grid gap-4 sm:grid-cols-3">
-        {modeEntries.map(([mode]) => <RuleEditor key={mode} mode={mode} rule={settings.defaults[mode]}
-          onChange={(rule) => updateSettings({ defaults: { ...settings.defaults, [mode]: rule } })} />)}
-      </div>
-    </Section>
-    <Section title="Eligible products" description="Each SKU unit counts as one pack. Percentage rules use the reference price saved in this policy.">
-      {settings.products.length === 0 && <p className="type-body-sm text-text-secondary">No products selected.</p>}
-      {settings.products.map((item) => {
-        const sku = productSnapshots.get(item.sku_id) || data.skus.find((row) => row.id === item.sku_id);
-        return <div key={item.sku_id} className="space-y-3 rounded-xl border border-border p-3 sm:p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="type-body-sm font-bold">{sku ? productLabel(sku) : "Unavailable product"} {sku?.active === false && "(inactive)"}</h3>
-            {!disabled && <button className="btn-secondary" type="button" aria-label={`Remove ${sku?.name || "product"}`}
-              onClick={() => updateSettings({ products: settings.products.filter((row) => row.sku_id !== item.sku_id) })}>Remove</button>}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <NumberField label="Reference price (RM / pack)" value={item.reference_price} required={false} min={0.01} max={9999999999.99}
-              step={0.01} onChange={(reference_price) => updateProduct(item.sku_id, { reference_price })} />
-            {modeEntries.map(([mode]) => <RuleEditor key={mode} mode={mode} inherits rule={item.overrides[mode]}
-              onChange={(rule) => {
-                const overrides = { ...item.overrides };
-                if (rule) overrides[mode] = rule;
-                else delete overrides[mode];
-                updateProduct(item.sku_id, { overrides });
-              }} />)}
-          </div>
-        </div>;
-      })}
-      {!disabled && <div className="flex flex-wrap items-end gap-3">
-        <div className="w-full sm:max-w-sm">
-          <Field label="Factory finished goods">
-            <SearchableSelect value={skuToAdd} options={availableSkus.map((sku) => ({ value: sku.id, label: productLabel(sku) }))}
-              ariaLabel="Factory finished goods" placeholder="Select a product" onChange={setSkuToAdd} />
+    <div role="tabpanel" aria-label="General" data-settings-tab="general" hidden={tab !== "general"}>
+      <Section title="Programme details">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Programme name"><input className={inputClass()} value={form.name} required maxLength={120}
+            onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field>
+          <Field label="Operating Legal Entity">
+            <SearchableSelect value={form.legal_entity_id || ""} options={[{ value: "", label: "Select Legal Entity" }, ...operators]}
+              ariaLabel="Operating Legal Entity" disabled={disabled} onChange={(id) => setForm({ ...form, legal_entity_id: id || null })} />
+          </Field>
+          <Field label="Effective from" helper="Malaysia business date">
+            <FeedXDatePicker placeholder="Select effective date" value={form.effective_from || ""} disabled={disabled}
+              onChange={(date) => setForm({ ...form, effective_from: date || null })} />
           </Field>
         </div>
-        <button className="btn-secondary" type="button" disabled={!skuToAdd} onClick={() => {
-          updateSettings({ products: [...settings.products, { sku_id: skuToAdd, reference_price: null, overrides: {} }] });
-          setSkuToAdd("");
-        }}><Plus size={15} /> Add Product</button>
-      </div>}
-    </Section>
-    <Section title="Order and settlement">
-      <div className="grid gap-3 sm:grid-cols-3">
-        <NumberField label="Minimum wholesale order (packs)" value={settings.minimum_wholesale_packs} min={1}
-          onChange={(minimum_wholesale_packs) => updateSettings({ minimum_wholesale_packs })} />
-        <Select label="Consignment eligibility" value={settings.consignment_eligibility}
-          options={[["approved_only", "Approved agents only"], ["disabled", "Disabled"]]}
-          onChange={(consignment_eligibility) => updateSettings({ consignment_eligibility })} />
-        <Select label="Consignment settlement cycle" value={settings.settlement_cycle}
-          options={[["weekly", "Weekly"], ["fortnightly", "Fortnightly"], ["monthly", "Monthly"]]}
-          onChange={(settlement_cycle) => updateSettings({ settlement_cycle })} />
-      </div>
-    </Section>
-    <Section title="Agent tiers" description="Rebates use eligible net product amounts after returns and cancellations, excluding shipping. Consignment limits are separate from agent approval.">
-      {settings.tiers.map((tier) => <div key={tier.key} className="grid items-end gap-3 border-b border-border pb-3 sm:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr_1fr_auto]">
-        <Field label="Tier name"><input className={inputClass()} value={tier.name} maxLength={80} required
-          onChange={(event) => updateTier(tier.key, { name: event.target.value })} /></Field>
-        <NumberField label="Volume threshold (packs)" value={tier.minimum_packs} onChange={(minimum_packs) => updateTier(tier.key, { minimum_packs })} />
-        <NumberField label="Rebate (%)" value={tier.rebate_percent} max={100} step={0.0001}
-          onChange={(rebate_percent) => updateTier(tier.key, { rebate_percent })} />
-        <NumberField label="Consignment limit (packs)" value={tier.consignment_limit_packs}
-          onChange={(consignment_limit_packs) => updateTier(tier.key, { consignment_limit_packs })} />
-        {!disabled && <button className="btn-secondary" type="button" disabled={settings.tiers.length === 1}
-          aria-label={`Remove ${tier.name || "tier"}`}
-          onClick={() => updateSettings({ tiers: settings.tiers.filter((row) => row.key !== tier.key) })}>Remove</button>}
-      </div>)}
-      {!disabled && <button className="btn-secondary" type="button" onClick={() => updateSettings({
-        tiers: [...settings.tiers, { key: crypto.randomUUID(), name: "", minimum_packs: null, rebate_percent: 0, consignment_limit_packs: 0 }],
-      })}><Plus size={15} /> Add Tier</button>}
-      <label className="flex items-center gap-2 type-body-sm font-semibold">
-        <input type="checkbox" checked={settings.referral_rebate} onChange={(event) => updateSettings({ referral_rebate: event.target.checked })} />
-        Apply tier rebates to Direct Referral
-      </label>
-    </Section>
+      </Section>
+    </div>
+    <div role="tabpanel" aria-label="Pricing & Products" data-settings-tab="pricing" hidden={tab !== "pricing"} className="space-y-4">
+      <Section title="Pricing defaults">
+        <div className="grid gap-4 sm:grid-cols-3">
+          {modeEntries.map(([mode]) => <RuleEditor key={mode} mode={mode} rule={settings.defaults[mode]}
+            onChange={(rule) => updateSettings({ defaults: { ...settings.defaults, [mode]: rule } })} />)}
+        </div>
+      </Section>
+      <Section title="Eligible products" description={idamans
+        ? "One programme pack is one 120g retail pack containing six 20g sachets. Confirm the composition before publication."
+        : "One SKU unit counts as one programme pack. Percentage rules use the policy reference price."}>
+        {resolved?.error && <p className="type-body-sm text-danger" role="alert">{resolved.error}</p>}
+        {settings.products.length === 0 && <p className="type-body-sm text-text-secondary">No products selected.</p>}
+        {settings.products.map((item) => {
+          const sku = productSnapshots.get(item.sku_id) || data.skus.find((row) => row.id === item.sku_id);
+          return <div key={item.sku_id} className="space-y-3 rounded-xl border border-border p-3 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="type-body-sm font-bold">{sku ? productLabel(sku) : "Unavailable product"} {sku?.active === false && "(inactive)"}</h3>
+              {!disabled && <button className="btn-secondary" type="button" aria-label={`Remove ${sku?.name || "product"}`}
+                onClick={() => updateSettings({ products: settings.products.filter((row) => row.sku_id !== item.sku_id) })}>Remove</button>}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <NumberField label="Reference price (RM / pack)" value={item.reference_price} required={false} min={0.01} max={9999999999.99}
+                step={0.01} onChange={(reference_price) => updateProduct(item.sku_id, { reference_price })} />
+              {modeEntries.map(([mode]) => <RuleEditor key={mode} mode={mode} inherits rule={item.overrides[mode]}
+                onChange={(rule) => {
+                  const overrides = { ...item.overrides };
+                  if (rule) overrides[mode] = rule;
+                  else delete overrides[mode];
+                  updateProduct(item.sku_id, { overrides });
+                }} />)}
+            </div>
+            {idamans && <label className="flex items-center gap-2 type-body-sm font-semibold">
+              <input type="checkbox" checked={item.retail_pack_confirmed === true}
+                disabled={!sku?.idamans_retail_pack || disabled}
+                onChange={(event) => updateProduct(item.sku_id, { retail_pack_confirmed: event.target.checked })} />
+              Confirm this SKU contains six 20g sachets per pack
+            </label>}
+            {!resolved?.error && <ResolvedPrices prices={resolved?.prices?.[item.sku_id]} />}
+          </div>;
+        })}
+        {!disabled && idamans && availableSkus.length === 0 && settings.products.length === 0 &&
+          <p className="type-body-sm text-text-secondary">No active 120g retail-pack SKU is available in Factory Finished Goods.</p>}
+        {!disabled && <div className="flex flex-wrap items-end gap-3">
+          <div className="w-full sm:max-w-sm">
+            <Field label="Factory finished goods">
+              <SearchableSelect value={skuToAdd} options={availableSkus.map((sku) => ({ value: sku.id, label: productLabel(sku) }))}
+                ariaLabel="Factory finished goods" placeholder="Select a product" onChange={setSkuToAdd} />
+            </Field>
+          </div>
+          <button className="btn-secondary" type="button" disabled={!skuToAdd} onClick={() => {
+            updateSettings({ products: [...settings.products, { sku_id: skuToAdd, reference_price: null, overrides: {} }] });
+            setSkuToAdd("");
+          }}><Plus size={15} /> Add Product</button>
+        </div>}
+      </Section>
+    </div>
+    <div role="tabpanel" aria-label="Tiers & Rebate" data-settings-tab="tiers" hidden={tab !== "tiers"}>
+      <Section title="Agent tiers" description="Rebates use eligible net product amounts after returns and cancellations, excluding shipping. Consignment limits are separate from agent approval.">
+        <FactoryTable rows={settings.tiers} rowKey={(tier) => tier.key} emptyTitle="No agent tiers" columns={[
+          { key: "name", label: "Tier name", className: "w-1/4", render: (tier) =>
+            <input className={inputClass()} aria-label="Tier name" value={tier.name} maxLength={80} required
+              onChange={(event) => updateTier(tier.key, { name: event.target.value })} /> },
+          ...[
+            { key: "minimum_packs", label: "Volume threshold (packs)", step: 1, max: 2147483647 },
+            { key: "rebate_percent", label: "Rebate (%)", step: 0.0001, max: 100 },
+            { key: "consignment_limit_packs", label: "Consignment limit (packs)", step: 1, max: 2147483647 },
+          ].map((column) => ({ ...column, render: (tier) =>
+            <input className={inputClass()} type="number" aria-label={`${tier.name || "New tier"} ${column.label.toLowerCase()}`}
+              value={tier[column.key] ?? ""} required min={0} max={column.max} step={column.step}
+              onChange={(event) => updateTier(tier.key, { [column.key]: numberValue(event.target.value) })} /> })),
+          ...(!disabled ? [{ key: "actions", label: "Actions", align: "right", render: (tier) =>
+            <button className="btn-secondary" type="button" disabled={settings.tiers.length === 1}
+              aria-label={`Remove ${tier.name || "tier"}`}
+              onClick={() => updateSettings({ tiers: settings.tiers.filter((row) => row.key !== tier.key) })}>Remove</button> }] : []),
+        ]} />
+        {!disabled && <button className="btn-secondary" type="button" onClick={() => updateSettings({
+          tiers: [...settings.tiers, { key: crypto.randomUUID(), name: "", minimum_packs: null, rebate_percent: 0, consignment_limit_packs: 0 }],
+        })}><Plus size={15} /> Add Tier</button>}
+        <label className="flex items-center gap-2 type-body-sm font-semibold">
+          <input type="checkbox" checked={settings.referral_rebate} onChange={(event) => updateSettings({ referral_rebate: event.target.checked })} />
+          Apply tier rebates to Direct Referral
+        </label>
+      </Section>
+    </div>
+    <div role="tabpanel" aria-label="Order & Settlement" data-settings-tab="orders" hidden={tab !== "orders"}>
+      <Section title="Order and settlement">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <NumberField label="Minimum wholesale order (packs)" value={settings.minimum_wholesale_packs} min={1}
+            onChange={(minimum_wholesale_packs) => updateSettings({ minimum_wholesale_packs })} />
+          <Select label="Consignment eligibility" value={settings.consignment_eligibility}
+            options={[["approved_only", "Approved agents only"], ["disabled", "Disabled"]]}
+            onChange={(consignment_eligibility) => updateSettings({ consignment_eligibility })} />
+          <Select label="Consignment settlement cycle" value={settings.settlement_cycle}
+            options={[["weekly", "Weekly"], ["fortnightly", "Fortnightly"], ["monthly", "Monthly"]]}
+            onChange={(settlement_cycle) => updateSettings({ settlement_cycle })} />
+        </div>
+      </Section>
+    </div>
   </fieldset>;
 }
 
@@ -245,6 +314,7 @@ export default function FactoryAgentProgrammePage({ onConfirm }) {
   const [programmeId, setProgrammeId] = useState("");
   const [policyId, setPolicyId] = useState("");
   const [edited, setEdited] = useState(null);
+  const [tab, setTab] = useState("general");
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -339,11 +409,22 @@ export default function FactoryAgentProgrammePage({ onConfirm }) {
         </div>
         {manage && !draft && <button className="btn-primary" disabled={limited} type="button" onClick={() => run("start")}>Start Next Draft</button>}
       </Section>
-      <form className="space-y-4" onSubmit={(event) => {
+      <AdminUnderlineTabs tabs={settingsTabs} value={tab} onChange={setTab} ariaLabel="Programme settings" />
+      <form className="space-y-4" onInvalidCapture={(event) => {
+        const control = event.target;
+        if (control !== event.currentTarget.querySelector(":invalid")) return;
+        const section = control.closest("[data-settings-tab]")?.dataset.settingsTab;
+        if (section && section !== tab) {
+          event.preventDefault();
+          setTab(section);
+          requestAnimationFrame(() => { control.focus(); control.reportValidity(); });
+        }
+      }} onSubmit={(event) => {
         event.preventDefault();
         if (editable && dirty && !limited) run("save", { name: form.name, legal_entity_id: form.legal_entity_id, effective_from: form.effective_from, settings: form.settings });
       }}>
-        <PolicyFields key={policy.id} form={form} setForm={setEdited} data={data} disabled={!editable || limited} />
+        <PolicyFields key={policy.id} form={form} setForm={setEdited} data={data} disabled={!editable || limited}
+          tab={tab} idamans={programme.slug === "idamans"} edited={dirty} />
         {editable && <div className="flex flex-wrap items-center justify-end gap-2">
           {dirty && <button type="button" className="btn-secondary" disabled={limited} onClick={() => setEdited(null)}>Discard Unsaved Changes</button>}
           <button type="submit" className="btn-primary" disabled={limited || !dirty}>Save Draft</button>
@@ -351,7 +432,7 @@ export default function FactoryAgentProgrammePage({ onConfirm }) {
             onClick={publish}>Publish Policy</button>
         </div>}
       </form>
-      {programme.policies.some((item) => item.published_at) && <PricingPreview key={programme.id} programme={programme} data={data} />}
+      {tab === "pricing" && programme.policies.some((item) => item.published_at) && <PricingPreview key={programme.id} programme={programme} data={data} />}
     </>}
     {creating && <NewProgrammeModal busy={busy} error={error} onClose={() => { setCreating(false); setError(""); }}
       onCreate={(payload) => run("start", payload, true)} />}

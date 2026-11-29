@@ -933,6 +933,7 @@ export const moduleRegistry: AppModule[] = [
     workspace: "factory",
     permissions: { view: true, create: true, edit: true, delete: true, submit: true, approve: true, export: true },
   },
+  { id: "factory_agents", section: "Agentship", label: "Agents", route: "/factory/agent-programme/agents", icon: "users", sidebar: true, workspace: "factory", permissions: { view: true, manage: true } },
   { id: "factory_agent_programme", section: "Agentship", label: "Programme Settings", route: "/factory/agent-programme/settings", icon: "settings", sidebar: true, workspace: "factory", permissions: { view: true, manage: true } },
   {
     id: "factory_mesti_cleaning",

@@ -45,10 +45,16 @@ it("saves edited defaults and overrides, then publishes the saved revision", asy
   const confirm = vi.fn().mockResolvedValue(true);
   renderPage(true, confirm);
 
-  const minimum = await screen.findByRole("spinbutton", { name: "Minimum wholesale order (packs)" });
+  vi.spyOn(factoryService, "readAgentProgrammePrices").mockResolvedValue({
+    "sku-1": { wholesale: { status: "priced", unit_amount: 14, rule_source: "programme_default" } },
+  });
+  fireEvent.click(await screen.findByRole("tab", { name: "Order & Settlement" }));
+  const minimum = screen.getByRole("spinbutton", { name: "Minimum wholesale order (packs)" });
   expect(minimum.value).toBe("10");
   expect(screen.getByRole("button", { name: "Save Draft" }).disabled).toBe(true);
   fireEvent.change(minimum, { target: { value: "15" } });
+  fireEvent.click(screen.getByRole("tab", { name: "Pricing & Products" }));
+  expect(await screen.findByText("RM14.00 / pack")).toBeTruthy();
   fireEvent.change(screen.getAllByRole("combobox", { name: "Wholesale rule" })[1], { target: { value: "fixed" } });
   fireEvent.change(screen.getByRole("spinbutton", { name: "Wholesale purchase price (rm / pack)" }), { target: { value: "11.25" } });
   expect(screen.getByRole("button", { name: "Publish Policy" }).disabled).toBe(true);
@@ -72,6 +78,7 @@ it("renders settings without management controls for a viewer", async () => {
   renderPage(false);
   await screen.findByRole("heading", { level: 1, name: "Programme Settings" });
   await screen.findByRole("heading", { level: 2, name: "Policy versions" });
+  fireEvent.click(await screen.findByRole("tab", { name: "Order & Settlement" }));
   expect(screen.getByRole("spinbutton", { name: "Minimum wholesale order (packs)" }).closest("fieldset").disabled).toBe(true);
   expect(screen.queryByRole("button", { name: "Publish Policy" })).toBeNull();
   expect(screen.queryByRole("button", { name: "New Programme" })).toBeNull();

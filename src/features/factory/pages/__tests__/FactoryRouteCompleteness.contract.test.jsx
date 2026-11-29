@@ -44,6 +44,7 @@ function setup() {
   vi.spyOn(factoryService, "listMestiRawMaterialControlStandards").mockResolvedValue([]);
   vi.spyOn(factoryService, "listMestiRawMaterialControlReceivingReport").mockResolvedValue([]);
   vi.spyOn(factoryService, "listMestiFoodProcessingControl").mockResolvedValue([]);
+  vi.spyOn(factoryService, "readFactoryAgents").mockResolvedValue({ programmes: [], rows: [], agreements: [] });
   vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue({ programmes: [], operators: [], skus: [] });
   vi.spyOn(factoryService, "listProductFeedbackAdmin").mockResolvedValue({ campaigns: [], finished_goods: [] });
 }
@@ -57,10 +58,12 @@ describe("Factory route completeness contract", () => {
     expect(new Set(labels).size).toBe(labels.length);
   });
 
-  it("exposes only Programme Settings in Agentship on its canonical route and permission", () => {
+  it("exposes the implemented Agentship routes in order with canonical permissions", () => {
     const sections = getSidebarSections("factory");
     const settings = { id: "factory_agent_programme", label: "Programme Settings" };
-    expect(sections.find((section) => section.label === "Agentship")?.items).toEqual([settings]);
+    expect(sections.find((section) => section.label === "Agentship")?.items).toEqual([{ id: "factory_agents", label: "Agents" }, settings]);
+    expect(canonicalPathForRoute("factory_agents")).toBe("/factory/agent-programme/agents");
+    expect(salesPurchaseRoutes.find((route) => route.id === "factory_agents")).toMatchObject({ permission: "factory_agents.view" });
     expect(sections.flatMap((section) => section.items).filter((item) => item.id === settings.id)).toEqual([settings]);
     expect(canonicalPathForRoute(settings.id)).toBe("/factory/agent-programme/settings");
     expect(salesPurchaseRoutes.find((route) => route.id === settings.id)).toMatchObject({
@@ -87,8 +90,8 @@ describe("Factory route completeness contract", () => {
   });
 
   it("resolves every registered Factory route to its own labeled page instead of the generic Dashboard fallback", async () => {
-    expect(factoryModules).toHaveLength(36);
-    expect(factoryRoutes).toHaveLength(36);
+    expect(factoryModules).toHaveLength(37);
+    expect(factoryRoutes).toHaveLength(37);
 
     for (const module of factoryModules) {
       const route = factoryRoutes.find((candidate) => candidate.id === module.id);

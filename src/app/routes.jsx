@@ -462,6 +462,7 @@ export const routeDetails = {
   factory_mesti_waste_disposal: { component: FactoryWorkspacePage, permission: "factory_mesti_waste_disposal.view", props: { initialTab: "mesti-waste-disposal" } },
   factory_mesti_raw_material_control: { component: FactoryWorkspacePage, permission: "factory_raw_receiving.view", props: { initialTab: "mesti-raw-material-control" } },
   factory_mesti_food_processing_control: { component: FactoryWorkspacePage, permission: "factory_production.view", props: { initialTab: "mesti-food-processing-control" } },
+  factory_agents: { component: FactoryWorkspacePage, permission: "factory_agents.view", props: { initialTab: "agents" } },
   factory_agent_programme: { component: FactoryWorkspacePage, permission: "factory_agent_programme.view", props: { initialTab: "agent-programme" } },
   factory_product_feedback: { component: FactoryWorkspacePage, permission: "factory_product_feedback.view", props: { initialTab: "product-feedback" } },
   factory_petty_cash: {

@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-11-29 — Agent Management and Portal API v1
+
+Factory Agents reviews applications and manages membership, consignment and versioned agreements. The dedicated portal identity adapter scopes published policy and pricing to the active agent, and Programme Settings previews shared draft pricing across its workflow tabs. See [Factory Agent Programme](docs/domains/factory-agent-programme.md) and the [Idamans portal handoff](docs/contracts/idamans-agent-portal-handoff.md).
+
 ## 2026-11-29 — Factory Agent Programme foundation
 
 Factory Admin can draft and publish forward-effective agent commercial settings. The first Idamans draft seeds rates and tiers. Published pricing freezes SKU and operator evidence under the Factory authority. See [Factory Agent Programme](docs/domains/factory-agent-programme.md) and [Agent Portal v1](docs/contracts/agent-portal-v1.openapi.yaml).

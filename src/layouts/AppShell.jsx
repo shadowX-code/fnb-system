@@ -76,6 +76,7 @@ const iconMap = {
   "factory-raw-inventory": Warehouse,
   "factory-raw-movements": RefreshCw,
   "factory-raw-stock-check": ClipboardList,
+  factory_agents: Users,
   factory_agent_programme: Settings,
   "factory-product-recipes": FlaskConical,
   "factory-sop": FileText,

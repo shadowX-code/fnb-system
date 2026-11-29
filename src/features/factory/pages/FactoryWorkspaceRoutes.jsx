@@ -24,6 +24,7 @@ const FactoryProductionSopPage = lazy(() => import("./FactoryProductionSopPage.j
 const FactoryProductionOverviewPage = lazy(() => import("./FactoryProductionOverviewPage.jsx"));
 const FactoryJobOrdersPage = lazy(() => import("./FactoryJobOrdersPage.jsx"));
 const FactoryBatchTraceabilityPage = lazy(() => import("./FactoryBatchTraceabilityPage.jsx"));
+const FactoryAgentsPage = lazy(() => import("./FactoryAgentsPage.jsx"));
 const FactoryAgentProgrammePage = lazy(() => import("./FactoryAgentProgrammePage.jsx"));
 const FactoryProductFeedbackPage = lazy(() => import("./FactoryProductFeedbackPage.jsx"));
 const FactoryPettyCashPage = lazy(() => import("./FactoryPettyCashPage.jsx"));
@@ -55,6 +56,7 @@ export default function FactoryWorkspaceRoutes({
     if (usesWorkspaceLegacyRoute) onReady?.(initialTab);
   }, [initialTab, onReady, usesWorkspaceLegacyRoute]);
   if (initialTab === "label-management") return <LazyFactoryRoute route={initialTab} Page={FactoryLabelManagementPage} onReady={onReady}><FactoryLabelManagementPage onConfirm={ui?.confirm} onNotify={notify} /></LazyFactoryRoute>;
+  if (initialTab === "agents") return <LazyFactoryRoute route={initialTab} Page={FactoryAgentsPage} onReady={onReady} />;
   if (initialTab === "agent-programme") return <LazyFactoryRoute route={initialTab} Page={FactoryAgentProgrammePage} onReady={onReady}><FactoryAgentProgrammePage onConfirm={ui?.confirm} /></LazyFactoryRoute>;
   if (initialTab === "product-feedback") return <LazyFactoryRoute route={initialTab} Page={FactoryProductFeedbackPage} onReady={onReady}><FactoryProductFeedbackPage auth={auth} onNotify={notify} /></LazyFactoryRoute>;
   if (initialTab === "petty-cash") return <LazyFactoryRoute route={initialTab} Page={FactoryPettyCashPage} onReady={onReady}><FactoryPettyCashPage auth={auth} onNotify={notify} onConfirm={ui?.confirm} /></LazyFactoryRoute>;

@@ -1961,6 +1961,28 @@ const factoryServiceDefinition = {
     return data?.signedUrl || data?.signedURL || "";
   },
 
+  async readFactoryAgents({ programme = null, view = "applications", page = 1, search = "", customerSearch = null } = {}) {
+    const { data, error } = await supabase.rpc("factory_agents_admin_read", {
+      p_programme: programme, p_view: view, p_page: page, p_search: search, p_customer_search: customerSearch,
+    });
+    throwFactorySupabaseError("factory.readFactoryAgents", error);
+    return data;
+  },
+
+  async updateFactoryAgent(programme, action, row, payload) {
+    const { data, error } = await supabase.rpc("factory_agents_admin_command", {
+      p_programme: programme, p_action: action, p_id: row?.id ?? null, p_revision: row?.revision ?? null, p_data: payload,
+    });
+    throwFactorySupabaseError("factory.updateFactoryAgent", error);
+    return data;
+  },
+
+  async readAgentProgrammePrices(policy, draft) {
+    const { data, error } = await supabase.rpc("factory_agent_programme_admin_prices", { p_policy: policy, p_draft: draft });
+    throwFactorySupabaseError("factory.readAgentProgrammePrices", error);
+    return data;
+  },
+
   async readAgentProgrammeSettings() {
     const { data, error } = await supabase.rpc("factory_agent_programme_admin_read");
     throwFactorySupabaseError("factory.readAgentProgrammeSettings", error);
