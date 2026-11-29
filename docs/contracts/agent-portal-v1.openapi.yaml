@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.0.0
-  description: FeedX Phase 2A gateway for the separately deployed Agent Portal. Requests originate from the portal server.
+  version: 1.1.0
+  description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
     description: FeedX Staging
@@ -190,14 +190,94 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Products' }
         default: { $ref: '#/components/responses/Error' }
+  /workspace:
+    get:
+      operationId: readAgentWorkspace
+      summary: Read operational and earnings summaries for the active agent.
+      responses:
+        '200':
+          description: Agent-scoped overview
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [trade, earnings]
+                properties:
+                  trade: { type: object, additionalProperties: true }
+                  earnings: { type: object, additionalProperties: true }
+        default: { $ref: '#/components/responses/Error' }
+  /trade:
+    post:
+      operationId: runAgentTradeAction
+      summary: Run an order, consignment or payment-evidence action under the verified membership.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TradeIntent' }
+            examples:
+              catalogueOrder:
+                value:
+                  action: order_submit
+                  data:
+                    request_id: 843fb1f8-3c39-4a8a-a528-b9b6005afc75
+                    items: [{ sku_id: a402bba2-bc47-4d32-8f5d-13003497bea0, quantity: 10 }]
+              sale:
+                value:
+                  action: consignment_sale_declare
+                  data:
+                    id: 5a998c78-bb61-48ce-a346-9bb8515581fd
+                    request_id: 843fb1f8-3c39-4a8a-a528-b9b6005afc75
+                    items: [{ lot_id: a402bba2-bc47-4d32-8f5d-13003497bea0, quantity: 2 }]
+      responses:
+        '200': { $ref: '#/components/responses/CommandResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /earnings:
+    post:
+      operationId: runAgentEarningsAction
+      summary: Read scoped earnings evidence or act on the caller's referral link and in-app notices.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EarningsIntent' }
+            example: { action: earnings_dashboard, data: { month: '2026-11' } }
+      responses:
+        '200': { $ref: '#/components/responses/CommandResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /storefront:
+    post:
+      operationId: runReferralStorefrontAction
+      security:
+        - stagingStorefrontWorkload: []
+      summary: Resolve a referral catalogue or access a customer order through its private lookup token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StorefrontIntent' }
+            example: { action: storefront_catalogue, data: { code: 04311ecb356c4e4f91ab1aa46fb6f304 } }
+      responses:
+        '200': { $ref: '#/components/responses/CommandResult' }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
+    stagingStorefrontWorkload:
+      type: apiKey
+      in: header
+      name: X-FeedX-Storefront-OIDC
+      description: Short-lived signed Vercel workload token from the exact protected Idamans Staging project and release target. The Idamans server attaches this token without exposing it to the shopper.
     portalAccessToken:
       type: http
       scheme: bearer
       bearerFormat: JWT
       description: FeedX Supabase Auth access token from the same backend environment, native authenticated audience, dedicated feedx_portal_agent Auth role, and server-assigned programme metadata. FeedX verifies the token with Supabase Auth and checks the current verified identity. Admin and Crew credentials use separate authorization boundaries.
   responses:
+    CommandResult:
+      description: Action-specific authoritative projection. Lists carry items and a next_cursor where supported.
+      content:
+        application/json:
+          schema: { type: object, additionalProperties: true }
     Error:
       description: 400 invalid input, 401 invalid or missing token, 403 membership or origin restriction, 404 unavailable resource, 409 stale version or application conflict, 429 rate limited, or 503 programme sign-in or backend unavailable.
       content:
@@ -259,6 +339,34 @@ components:
                 packaging: { inventory_units_per_pack: 1, inventory_packaging_type: Pack, net_quantity: 120, net_uom: g, sachets_per_pack: 6, grams_per_sachet: 20 }
                 prices: { wholesale: '13.97', referral: '3.99' }
   schemas:
+    TradeIntent:
+      type: object
+      additionalProperties: false
+      required: [action, data]
+      properties:
+        action:
+          enum: [order_list, order_detail, order_submit, order_payment, order_cancel, order_return_request, consignment_list, consignment_detail, consignment_request, consignment_cancel, consignment_receive, consignment_sale_declare, consignment_disposition_request, consignment_settlement_list, consignment_settlement_detail, consignment_settlement_payment, trade_payment_instructions]
+        data: { type: object, additionalProperties: true }
+    EarningsIntent:
+      type: object
+      additionalProperties: false
+      required: [action, data]
+      properties:
+        action: { enum: [earnings_dashboard, earnings_statement, referral_link, notification_read] }
+        data: { type: object, additionalProperties: true }
+    StorefrontIntent:
+      type: object
+      additionalProperties: false
+      required: [action, data]
+      properties:
+        action: { enum: [storefront_catalogue, storefront_submit, storefront_status, storefront_payment] }
+        data:
+          type: object
+          required: [code]
+          properties:
+            code: { type: string, pattern: '^[a-f0-9]{32}$' }
+            lookup_token: { type: string, pattern: '^[a-f0-9]{64}$' }
+          additionalProperties: true
     Id: { type: string, format: uuid }
     MembershipStatus: { type: string, enum: [pending_activation, active, suspended, terminated] }
     ProfileInput:

@@ -53,6 +53,22 @@ export const assistantCoverageReview = {
     missing: "Agent applications, private profiles, agreements and lifecycle decisions are reserved for the permission-checked Agents workflow.",
     reads: []
   },
+  "factory_agentship_overview": {
+    classification: "blocked", limitBasis: "authority", reads: [],
+    missing: "Programme activity, revenue and outstanding balances use the permission-checked Factory Agentship overview."
+  },
+  "factory_agentship_orders": {
+    classification: "blocked", limitBasis: "authority", reads: [],
+    missing: "Agent orders, customer details, payments and fulfilment use the permission-checked Factory Agentship Orders workflow."
+  },
+  "factory_agentship_consignment": {
+    classification: "blocked", limitBasis: "authority", reads: [],
+    missing: "Agent stock custody, sales confirmation and adjustments use the permission-checked Factory Agentship Consignment workflow."
+  },
+  "factory_agentship_settlements": {
+    classification: "blocked", limitBasis: "authority", reads: [],
+    missing: "Consignment settlements, rebates, commissions and payment evidence use the permission-checked Factory Agentship Settlements workflow."
+  },
   "factory_agent_programme": {
     classification: "blocked",
     limitBasis: "authority",

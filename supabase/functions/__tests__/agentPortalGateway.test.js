@@ -10,8 +10,11 @@ function setup() {
   const command = vi.fn().mockResolvedValue({ data: { state: "submitted" } });
   const startAuth = vi.fn().mockResolvedValue(undefined);
   const verifyAuth = vi.fn().mockResolvedValue(null);
-  const handler = createPortalHandler({ programmes: new Set(["idamans"]), authenticate, startAuth, verifyAuth, command });
-  return { handler, authenticate, command, startAuth, verifyAuth };
+  const commerce = vi.fn().mockResolvedValue({ data: { items: [] } });
+  const verifyStorefront = vi.fn().mockResolvedValue(undefined);
+  const storefront = vi.fn().mockResolvedValue({ data: { items: [] } });
+  const handler = createPortalHandler({ programmes: new Set(["idamans"]), authenticate, startAuth, verifyAuth, command, commerce, verifyStorefront, storefront });
+  return { handler, authenticate, command, startAuth, verifyAuth, commerce, verifyStorefront, storefront };
 }
 
 describe("Agent Portal gateway", () => {
@@ -63,5 +66,31 @@ describe("Agent Portal gateway", () => {
     const unavailable = await handler(new Request(`${base}/idamans/policy`, { headers: auth }));
     expect(unavailable.status).toBe(503);
     expect(await unavailable.text()).not.toContain("private dependency detail");
+  });
+
+  it("requires verified actor and strictly gates public and Admin commerce actions", async () => {
+    const { handler, commerce, verifyStorefront, storefront } = setup();
+    const post = (section, action, data, extra = {}) => new Request(`${base}/idamans/${section}`, {
+      method: "POST", body: JSON.stringify({ action, data }), headers: { "content-type": "application/json", ...extra },
+    });
+    expect((await handler(post("trade", "order_list", {}))).status).toBe(401);
+    expect((await handler(post("trade", "order_approve", {}, auth))).status).toBe(400);
+    expect((await handler(post("earnings", "earnings_settle", {}, auth))).status).toBe(400);
+    expect((await handler(post("trade", "order_list", {}, auth))).status).toBe(200);
+    expect(commerce).toHaveBeenCalledExactlyOnceWith({ p_slug: "idamans", p_issuer: verified.issuer,
+      p_subject: verified.subject, p_email: verified.email, p_scope: "trade", p_action: "order_list", p_data: {} });
+    const code = "a".repeat(32);
+    const workload = { "x-feedx-storefront-oidc": "e30.e30.e30" };
+    expect((await handler(post("storefront", "storefront_catalogue", { code }, { ...workload, origin: "https://agent.example.test" }))).status).toBe(403);
+    expect((await handler(post("storefront", "storefront_catalogue", { code }, { ...workload, ...auth }))).status).toBe(400);
+    expect((await handler(post("storefront", "storefront_catalogue", { code }))).status).toBe(403);
+    verifyStorefront.mockRejectedValueOnce(Error("unknown project"));
+    expect((await handler(post("storefront", "storefront_catalogue", { code }, workload))).status).toBe(403);
+    expect((await handler(post("storefront", "storefront_catalogue", { code }, workload))).status).toBe(200);
+    expect(storefront).toHaveBeenCalledExactlyOnceWith({ p_slug: "idamans", p_code: code, p_action: "catalogue", p_data: {} });
+    storefront.mockResolvedValueOnce({ error: { code: "PT429", message: "Internal rate details" } });
+    const quota = await handler(post("storefront", "storefront_submit", { code }, workload));
+    expect(quota.status).toBe(429);
+    expect(await quota.text()).not.toContain("Internal rate details");
   });
 });

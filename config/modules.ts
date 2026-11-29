@@ -933,7 +933,11 @@ export const moduleRegistry: AppModule[] = [
     workspace: "factory",
     permissions: { view: true, create: true, edit: true, delete: true, submit: true, approve: true, export: true },
   },
+  { id: "factory_agentship_overview", section: "Agentship", label: "Overview", route: "/factory/agent-programme/overview", icon: "gauge", sidebar: true, workspace: "factory", readPermission: "factory_agents.view", permissions: {} },
   { id: "factory_agents", section: "Agentship", label: "Agents", route: "/factory/agent-programme/agents", icon: "users", sidebar: true, workspace: "factory", permissions: { view: true, manage: true } },
+  { id: "factory_agentship_orders", section: "Agentship", label: "Orders", route: "/factory/agent-programme/orders", icon: "shopping-cart", sidebar: true, workspace: "factory", readPermission: "factory_agents.view", permissions: {} },
+  { id: "factory_agentship_consignment", section: "Agentship", label: "Consignment", route: "/factory/agent-programme/consignment", icon: "boxes", sidebar: true, workspace: "factory", readPermission: "factory_agents.view", permissions: {} },
+  { id: "factory_agentship_settlements", section: "Agentship", label: "Settlements", route: "/factory/agent-programme/settlements", icon: "wallet", sidebar: true, workspace: "factory", readPermission: "factory_agents.view", permissions: {} },
   { id: "factory_agent_programme", section: "Agentship", label: "Programme Settings", route: "/factory/agent-programme/settings", icon: "settings", sidebar: true, workspace: "factory", permissions: { view: true, manage: true } },
   {
     id: "factory_mesti_cleaning",

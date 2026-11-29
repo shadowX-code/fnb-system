@@ -1,0 +1,421 @@
+import { useEffect, useRef, useState } from "react";
+import Modal from "../../../components/feedback/Modal.jsx";
+import PageHeader from "../../../components/layout/PageHeader.jsx";
+import AdminUnderlineTabs from "../../../components/navigation/AdminUnderlineTabs.jsx";
+import StatusBadge from "../../../components/ui/StatusBadge.jsx";
+import { formatOperationalMoment } from "../../../lib/dateTime.js";
+import { factoryService } from "../../../services/factoryService.js";
+import { Field, inputClass } from "../components/FactoryBulkSelectionModal.jsx";
+import { FactoryDataSurface, FactoryTable } from "../components/FactoryDataDisplay.jsx";
+import FactoryRowActions from "../components/FactoryRowActions.jsx";
+import SearchableSelect from "../components/SearchableSelect.jsx";
+import useFactoryPermissions from "../hooks/useFactoryPermissions.js";
+import { earningsActions, tradeActions } from "./factoryAgentshipActions.js";
+
+const pages = {
+  overview: ["Overview", "Sales, open work and stock exposure across this programme."],
+  orders: ["Orders", "Review payment, fulfilment and delivery for wholesale and referral orders."],
+  consignment: ["Consignment", "Track requests, batch custody, confirmed sales and stock adjustments."],
+  settlements: ["Settlements", "Manage consignment balances, monthly rebates and referral commission."],
+};
+const path = "/factory/agent-programme/";
+const moneyFormatter = new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" });
+const money = (value) => value == null ? "—" : moneyFormatter.format(Number(value));
+const label = (value) => value ? String(value).replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase()) : "—";
+const date = (value) => value ? formatOperationalMoment(value) : "—";
+const number = (row) => row.number || row.order_no || row.statement_no || row.month || row.title || "Record";
+const agent = (row) => row.agent_name || row.customer_name || row.customer_snapshot?.name || row.buyer?.name || "—";
+const errorClass = "type-body-sm font-semibold text-danger";
+
+function useResource(load, key) {
+  const owner = useRef(load);
+  owner.current = load;
+  const [state, setState] = useState(null);
+  useEffect(() => {
+    let active = true;
+    if (key !== null) Promise.resolve().then(() => owner.current()).then(
+      (data) => { if (active) setState({ key, data }); },
+      (error) => { if (active) setState({ key, error: error.message }); },
+    );
+    return () => { active = false; };
+  }, [key]);
+  return state?.key === key ? state : { loading: key !== null };
+}
+
+function LoadingError({ error, retry }) {
+  return error && <div role="alert" className="space-x-2">
+    <span className={errorClass}>{error}</span>
+    <button className="btn-secondary" type="button" onClick={retry}>Retry</button>
+  </div>;
+}
+
+const overviewMetrics = [
+  ["net_sales", "Net product sales", money], ["active_agents", "Active agents"],
+  ["completed_orders", "Completed orders"], ["consignment_exposure_packs", "Consignment exposure (packs)"],
+  ["outstanding_settlement_amount", "Outstanding consignment", money], ["overdue_settlements", "Overdue settlements"],
+  ["expiring_lots", "Lots expiring within 30 days"], ["expired_lots", "Expired lots in custody"],
+];
+const tasks = [
+  ["pending_orders", "Orders awaiting action", "orders"],
+  ["pending_consignment_requests", "Consignment requests", "consignment"],
+  ["pending_sales", "Sales to confirm", "consignment"],
+  ["pending_dispositions", "Stock adjustments to review", "consignment"],
+  ["overdue_settlements", "Overdue settlements", "settlements"],
+];
+
+function Overview({ data }) {
+  return <><dl className="grid grid-cols-2 gap-3 xl:grid-cols-3">
+    {overviewMetrics.map(([key, title, format]) => <div key={key} className="card space-y-2 p-4">
+      <dt className="type-body-sm text-text-secondary">{title}</dt>
+      <dd className="text-xl font-semibold tabular-nums">{format ? format(data[key]) : data[key]?.toLocaleString("en-MY") ?? "—"}</dd>
+    </div>)}
+  </dl><FactoryDataSurface className="space-y-3 p-4"><h2 className="type-heading-sm">Pending work</h2>
+    <ul className="divide-y divide-border">
+      {tasks.map(([key, title, page]) => <li key={key}>
+        <a href={path + page} className="flex justify-between gap-4 py-3 type-body-sm font-semibold">
+          <span>{title}</span><span className="tabular-nums">{data[key] ?? "—"}</span>
+        </a>
+      </li>)}
+    </ul>
+  </FactoryDataSurface></>;
+}
+
+function DispatchPicker({ row, programme, value, change, disabled }) {
+  const load = useResource(() => factoryService.factoryAgentshipTrade(programme, "trade_dispatch_candidates", { id: row.id }), row.id);
+  return <><SearchableSelect ariaLabel="Completed Factory dispatch" value={value || ""} onChange={change}
+    disabled={disabled || load.loading} emptyText="No matching completed dispatch" options={(load.data?.items || []).map((item) => ({
+      value: item.id, label: `${item.number} · ${item.dispatch_date}`,
+    }))} />
+    {load.error && <p className={errorClass} role="alert">{load.error}</p>}
+    <p className="type-caption text-text-secondary">Use {number(row)} as the reference on the <a className="underline" href="/factory/warehouse/dispatch">Factory dispatch</a>.</p>
+  </>;
+}
+
+function CustomerPicker({ programme, value, change, disabled }) {
+  const [search, setSearch] = useState("");
+  const load = useResource(() => factoryService.readFactoryAgents({ programme, customerSearch: search }), JSON.stringify([programme, search]));
+  const options = (load.data?.customers || []).map((item) => ({ value: item.id, label: `${item.name}${item.code ? ` · ${item.code}` : ""}` }));
+  return <><input className={inputClass()} aria-label="Search Factory Customers" value={search} disabled={disabled}
+    onChange={(event) => setSearch(event.target.value)} maxLength={120} />
+    <SearchableSelect ariaLabel="Factory retail customer" value={value || ""} onChange={change} options={options} disabled={disabled} />
+    {load.error && <p className={errorClass} role="alert">{load.error}</p>}
+  </>;
+}
+
+function CommandDialog({ command, programme, candidates, busy, error, close, submit }) {
+  const definition = (command.family === "earnings" ? earningsActions : tradeActions)[command.action];
+  const [form, setForm] = useState({ ...definition.defaults, ...command.initial });
+  const receipt = useRef(null);
+  const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+
+  function onSubmit(event) {
+    event.preventDefault();
+    const fields = definition.fields || [];
+    if (fields.some((field) => field.required && (!String(form[field.name] ?? "").trim() || (Array.isArray(form[field.name]) && !form[field.name].length)))) return;
+    const body = { ...command.payload, ...form };
+    const fingerprint = JSON.stringify(body);
+    if (receipt.current?.fingerprint !== fingerprint) receipt.current = { fingerprint, id: crypto.randomUUID() };
+    submit(definition.action || command.action, { ...body, request_id: receipt.current.id });
+  }
+
+  return <Modal title={definition.label} description={command.record && number(command.record)} onClose={busy ? undefined : close}
+    footer={<><button type="button" className="btn-secondary" disabled={busy} onClick={close}>Cancel</button>
+      <button type="submit" form="agentship-command" className="btn-primary" disabled={busy}>{busy ? "Saving…" : definition.label}</button></>}>
+    <form id="agentship-command" onSubmit={onSubmit} className="space-y-4">
+      {(definition.fields || []).map((field) => {
+        const value = form[field.name];
+        const change = (next) => set(field.name, next);
+        let control;
+        if (field.type === "dispatch") control = <DispatchPicker row={command.record} programme={programme} value={value} change={change} disabled={busy} />;
+        else if (field.type === "customer") control = <CustomerPicker programme={programme} value={value} change={change} disabled={busy} />;
+        else if (field.type === "select") control = <SearchableSelect ariaLabel={field.label} value={value || ""} onChange={change}
+          options={candidates.map((item) => ({ value: item.agent_id, label: item.agent_name }))} disabled={busy} />;
+        else if (field.type === "events") control = <div className="space-y-2">{(command.events || []).map((item) => <label key={item.id} className="flex gap-2 type-body-sm">
+          <input type="checkbox" checked={(value || []).includes(item.id)} disabled={busy} onChange={(event) => {
+            change(event.target.checked ? [...(value || []), item.id] : value.filter((id) => id !== item.id));
+          }} /> {item.number || item.order_number || label(item.kind)} · {item.quantity ?? item.packs ?? "—"} packs · {money(item.net_amount ?? item.amount)}
+        </label>)}</div>;
+        else if (field.type === "returned_items") control = <div className="space-y-2">{(command.record.items || []).map((item) => <Field key={item.sku_id} label={item.label}>
+          <input className={inputClass()} type="number" min={0} max={item.quantity} step={1} disabled={busy}
+            value={(value || []).find((entry) => entry.sku_id === item.sku_id)?.quantity || ""} onChange={(event) => {
+              const quantity = Number(event.target.value);
+              const remaining = (value || []).filter((entry) => entry.sku_id !== item.sku_id);
+              change(quantity ? [...remaining, { sku_id: item.sku_id, quantity }] : remaining);
+            }} />
+        </Field>)}</div>;
+        else if (field.type === "restock") control = command.canRestock ? <input type="checkbox" checked={Boolean(value)} disabled={busy}
+          onChange={(event) => change(event.target.checked)} /> : <p className="type-caption text-text-secondary">Use Factory batch reconciliation for any physical stock return.</p>;
+        else if (field.type === "textarea") control = <textarea className={inputClass()} rows={4} maxLength={2000} value={value || ""}
+          required={field.required} disabled={busy} onChange={(event) => change(event.target.value)} />;
+        else control = <input className={inputClass()} type={field.type || "text"} step={field.type === "number" ? "0.01" : undefined}
+          value={value ?? ""} required={field.required} maxLength={300} disabled={busy}
+          onChange={(event) => change(field.type === "number" && event.target.value !== "" ? Number(event.target.value) : event.target.value)} />;
+        return <Field key={field.name} label={field.label}>{control}</Field>;
+      })}
+      {error && <p role="alert" className={errorClass}>{error}</p>}
+    </form>
+  </Modal>;
+}
+
+function Detail({ family, detailAction, id, programme, refresh, manage, canViewDispatch, onAction, close }) {
+  const call = family === "trade" ? factoryService.factoryAgentshipTrade : factoryService.factoryAgentshipEarnings;
+  const [retry, setRetry] = useState(0);
+  const detail = useResource(() => call(programme, detailAction, { id }), JSON.stringify([programme, id, refresh, retry]));
+  const row = detail.data;
+  const state = row?.status;
+  const payment = row?.payment;
+  const actions = row ? recordActions(detailAction, row).filter((action) => !action.endsWith("dispatch_link") || canViewDispatch) : [];
+  const config = family === "trade" ? tradeActions : earningsActions;
+  const show = (action, extra = {}, canRestock = false) => onAction({ family, action, record: row, canRestock, payload: { id, ...extra } });
+
+  return <Modal title={row ? number(row) : "Record details"} onClose={close} size="xl">
+    {detail.loading && <p role="status">Loading details…</p>}
+    <LoadingError error={detail.error} retry={() => setRetry((current) => current + 1)} />
+    {row && <div className="space-y-5">
+      <dl className="grid gap-3 sm:grid-cols-3">
+        {[["Agent or customer", agent(row)], ["Status", <StatusBadge status={label(state)} />],
+          ["Amount", money(row.total ?? row.total_amount ?? row.amount)], ["Created", date(row.created_at)],
+          ["Payment", label(row.payment_status ?? payment?.status)], ["Payment reference", payment?.reference || row.payment_reference || row.settlement_reference],
+          ["Payment evidence", payment?.evidence || row.payment_evidence], ["Dispatch", row.dispatch_number || row.dispatch_no],
+          ["Due", row.due_date || row.due_on], ["Reason", row.reason], ["Customer contact", row.customer_snapshot?.contact_name || row.customer_snapshot?.email],
+          ["Delivery address", row.customer_snapshot?.address || row.buyer?.address],
+        ].filter(([, value]) => value && value !== "—").map(([title, value]) => <div key={title}>
+          <dt className="type-caption text-text-secondary">{title}</dt><dd className="break-words type-body-sm font-medium">{value}</dd>
+        </div>)}
+      </dl>
+      {actions.some((action) => action.endsWith("dispatch_link")) && <p className="type-body-sm text-text-secondary">
+        Complete the <a className="underline" href="/factory/warehouse/dispatch">Factory dispatch</a> using {number(row)} as the reference.
+      </p>}
+      {manage && <div className="flex flex-wrap gap-2">{actions.filter((action) => config[action]).map((action) => <button key={action} type="button"
+        className="btn-secondary" onClick={() => show(action)}>{config[action].label}</button>)}</div>}
+      <DetailsTable title={family === "earnings" ? "Calculation breakdown" : "Products"} items={row.items || row.lines} />
+      <DetailsTable title="Batch custody" items={row.lots} />
+      <DetailsTable title="Approved adjustments" items={row.adjustments} />
+      <DetailsTable title={detailAction === "order_detail" ? "Returns and adjustments" : "Stock and sales activity"} items={row.events} eventAction={manage ? show : null} />
+      <DetailsTable title="Returns" items={row.returns} eventAction={manage ? show : null} />
+    </div>}
+  </Modal>;
+}
+
+function DetailsTable({ title, items, eventAction }) {
+  if (!Array.isArray(items) || !items.length) return null;
+  return <section className="space-y-2"><h3 className="type-heading-sm">{title}</h3>
+    <FactoryTable mobileLayout="stack" rows={items} rowKey={(row) => row.id || row.lot_id || row.sku_id || row.source_id} columns={[
+      { key: "record", label: "Record", render: (item) => item.batch_no || item.label || item.product_name || item.name || item.order_number || item.sku_snapshot?.name || item.snapshot?.sku?.name || label(item.kind || item.mode) },
+      { key: "quantity", label: "Packs", render: (item) => item.quantity ?? item.packs ?? item.remaining_packs ?? "—" },
+      { key: "amount", label: "Amount", render: (item) => money(item.amount ?? item.net_amount ?? item.line_total) },
+      { key: "status", label: "Status", render: (item) => item.status ? <StatusBadge status={label(item.status)} /> : item.expiry_date || item.expiry_on || "—" },
+      { key: "reason", label: "Notes", render: (item) => item.reason || item.reference || item.policy_version && `Policy v${item.policy_version}` || "—" },
+      ...(eventAction ? [{ key: "actions", label: "Actions", render: (item) => {
+        const type = item.kind;
+        const orderReturn = ["Returns", "Returns and adjustments"].includes(title);
+        const decisions = type === "sale" ? ["consignment_sale_review", "consignment_sale_reject"]
+          : orderReturn ? ["order_return_review", "order_return_reject"] : ["consignment_disposition_review", "consignment_disposition_reject"];
+        if (type === "return" && !orderReturn) decisions.splice(1, 0, "consignment_return_no_restock");
+        return ["submitted", "pending"].includes(item.status) && <div className="flex flex-wrap gap-2">{decisions.map((action) =>
+          <button key={action} className="btn-secondary" type="button" onClick={() => eventAction(action, orderReturn
+            ? { adjustment_id: item.id } : { event_id: item.id }, Boolean(item.items?.length && item.items.every((row) => row.lot_id)))}>{tradeActions[action].label}</button>)}</div>;
+      } }] : []),
+    ]} />
+  </section>;
+}
+
+function recordActions(detailAction, row) {
+  const status = row.status;
+  const payment = row.payment_status ?? row.payment?.status;
+  if (detailAction === "earnings_statement") {
+    if (status === "draft") return ["earnings_adjust", "earnings_approve"];
+    if (status === "approved") return ["earnings_settle"];
+  }
+  if (detailAction === "order_detail") {
+    return [
+      ...(status === "submitted" ? ["order_approve", "order_reject"] : []),
+      ...(["submitted", "approved"].includes(status) ? ["order_cancel"] : []),
+      ...(status === "approved" && payment === "submitted" ? ["order_verify_payment", "order_reject_payment"] : []),
+      ...(status === "approved" && payment === "verified" ? ["order_dispatch_link"] : []),
+      ...(status === "dispatched" ? ["order_deliver"] : []),
+      ...(status === "delivered" ? ["order_return_request"] : []),
+    ];
+  }
+  if (detailAction === "consignment_detail") {
+    if (status === "submitted") return ["consignment_approve", "consignment_reject", "consignment_cancel"];
+    if (status === "approved") return ["consignment_dispatch_link", "consignment_cancel"];
+    if (status === "received") return ["consignment_close"];
+  }
+  if (detailAction === "consignment_settlement_detail" && (payment === "submitted" || status === "payment_submitted")) {
+    return ["consignment_settlement_verify_payment", "consignment_settlement_reject_payment"];
+  }
+  return [];
+}
+
+const orderTabs = [{ value: "wholesale", label: "Wholesale" }, { value: "referral", label: "Direct referral" }];
+const settlementTabs = [{ value: "consignment", label: "Consignment" }, { value: "rebate", label: "Monthly rebates" }, { value: "commission", label: "Referral commission" }];
+const lists = {
+  orders: { list: "order_list", detail: "order_detail", empty: "No orders match these filters" },
+  consignment: { list: "consignment_list", detail: "consignment_detail", empty: "No consignment requests match these filters" },
+  settlements: { list: "consignment_settlement_list", detail: "consignment_settlement_detail", empty: "No settlement statements match these filters" },
+  earnings: { list: "earnings_list", detail: "earnings_statement", empty: "No earnings statements match these filters" },
+};
+
+function CandidateGroups({ items, onCreate }) {
+  if (!items.length) return null;
+  const groups = new Map();
+  for (const item of items) {
+    const group = groups.get(item.agent_id) || [];
+    group.push(item);
+    groups.set(item.agent_id, group);
+  }
+  return <FactoryDataSurface className="space-y-3 p-4"><h2 className="type-heading-sm">Confirmed sales awaiting a statement</h2>
+    <div className="space-y-3">{Array.from(groups.entries()).map(([id, rows]) => <div key={id} className="flex flex-wrap items-center justify-between gap-3">
+      <p className="type-body-sm"><strong>{rows[0].agent_name || "Agent"}</strong> · {rows.length} confirmed sale{rows.length === 1 ? "" : "s"}</p>
+      <button className="btn-secondary" type="button" onClick={() => onCreate(id, rows)}>Create statement</button>
+    </div>)}</div>
+  </FactoryDataSurface>;
+}
+
+function GrowthSettings({ data, manage, onAction }) {
+  return <FactoryDataSurface className="space-y-3 p-4">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div><h2 className="type-heading-sm">Referral storefront</h2><p className="type-body-sm text-text-secondary">
+        {data.referral_customer_id ? "Factory retail customer linked" : "Choose a Factory retail customer to enable checkout."}
+      </p></div>
+      {manage && <button className="btn-secondary" type="button" onClick={() => onAction("referral_settings", {}, {
+        customer_id: data.referral_customer_id, payment_instructions: data.payment_instructions,
+      })}>Edit storefront settings</button>}
+    </div>
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3"><h3 className="type-heading-sm">Marketing materials</h3>
+      {manage && <button className="btn-secondary" type="button" onClick={() => onAction("material_save")}>Add material</button>}
+    </div>
+    <FactoryTable mobileLayout="stack" rows={data.materials || []} emptyTitle="No marketing materials" columns={[
+      { key: "title", label: "Title" },
+      { key: "url", label: "Link", render: (item) => item.url && /^https:\/\//i.test(item.url)
+        ? <a href={item.url} target="_blank" rel="noreferrer" className="underline">Open resource</a> : "—" },
+      { key: "status", label: "Status", render: (item) => <StatusBadge status={item.archived_at ? "Archived" : "Available"} /> },
+      ...(manage ? [{ key: "actions", label: "Actions", align: "right", render: (item) => !item.archived_at && <FactoryRowActions
+        primaryAction={{ label: "Edit", onClick: () => onAction("material_save", { id: item.id }, item) }}
+        secondaryActions={[{ label: "Archive", onClick: () => onAction("material_archive", { id: item.id }) }]} /> }] : []),
+    ]} />
+  </FactoryDataSurface>;
+}
+
+export default function FactoryAgentshipPage({ view }) {
+  const { can } = useFactoryPermissions();
+  const manage = can("factory_agents.manage");
+  const canViewDispatch = can("factory_finished_goods_dispatch.view");
+  const [selectedProgramme, setProgramme] = useState(null);
+  const [selection, setSelection] = useState(null);
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("");
+  const [month, setMonth] = useState("");
+  const [cursors, setCursors] = useState([]);
+  const [refresh, setRefresh] = useState(0);
+  const [detail, setDetail] = useState(null);
+  const [command, setCommand] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [mutationError, setMutationError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const reload = () => setRefresh((current) => current + 1);
+  const [directoryAttempt, setDirectoryAttempt] = useState(0);
+  const programmes = useResource(() => factoryService.readFactoryAgents({ view: "agents" }), directoryAttempt);
+  const programme = selectedProgramme || programmes.data?.programme_id || programmes.data?.programmes?.[0]?.id;
+  const selectedTab = selection?.view === view ? selection.tab : view === "orders" ? "wholesale" : "consignment";
+  const isEarnings = view === "settlements" && selectedTab !== "consignment";
+  const currentList = lists[isEarnings ? "earnings" : view];
+  const family = isEarnings ? "earnings" : "trade";
+  const call = family === "earnings" ? factoryService.factoryAgentshipEarnings : factoryService.factoryAgentshipTrade;
+  const listPayload = isEarnings ? { kind: selectedTab, ...(month && { month }) } : {
+    ...(view === "orders" && { mode: selectedTab }), ...(cursors.length && { after: cursors[cursors.length - 1] }),
+  };
+  const records = useResource(() => call(programme, currentList?.list || "trade_overview", listPayload),
+    programme ? JSON.stringify([programme, view, selectedTab, month, cursors, refresh]) : null);
+  const ancillaryAction = view === "orders" ? selectedTab === "referral" ? "earnings_list" : "trade_payment_instructions"
+    : view === "settlements" && !isEarnings ? "consignment_settlement_candidates" : null;
+  const ancillary = useResource(() => ancillaryAction === "earnings_list"
+    ? factoryService.factoryAgentshipEarnings(programme, ancillaryAction)
+    : factoryService.factoryAgentshipTrade(programme, ancillaryAction), programme && ancillaryAction ? JSON.stringify([programme, ancillaryAction, refresh]) : null);
+
+  function open(entry) {
+    setMutationError("");
+    setNotice("");
+    setCommand(entry);
+  }
+
+  async function submit(action, payload) {
+    setSaving(true);
+    setMutationError("");
+    try {
+      await (command.family === "earnings" ? factoryService.factoryAgentshipEarnings : factoryService.factoryAgentshipTrade)(programme, action, payload);
+      setCommand(null);
+      setNotice("Record updated.");
+      reload();
+    } catch (error) {
+      setMutationError(error.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const rows = isEarnings ? records.data?.statements || [] : records.data?.items || [];
+  const matched = rows.filter((row) => (!status || row.status === status) &&
+    (!search.trim() || `${number(row)} ${agent(row)}`.toLowerCase().includes(search.trim().toLowerCase())));
+  const statuses = [...new Set(rows.map((row) => row.status).filter(Boolean))].sort();
+  const updateGrowth = (action, payload, initial) => open({ family: "earnings", action, payload,
+    initial: initial && (action === "material_save" ? { title: initial.title, body: initial.body, url: initial.url } : initial) });
+
+  return <div className="space-y-5">
+    <PageHeader section="Agentship" title={pages[view][0]} description={pages[view][1]}
+      actions={manage && programme && isEarnings && !records.error && <button type="button" className="btn-primary"
+        onClick={() => open({ family, action: "earnings_generate", payload: { kind: selectedTab }, initial: { month } })}>Generate draft</button>} />
+    <div className="grid max-w-4xl gap-3 sm:grid-cols-3"><Field label="Programme">
+      <SearchableSelect ariaLabel="Programme" value={programme || ""} options={(programmes.data?.programmes || []).map((item) => ({ value: item.id, label: item.name }))}
+        onChange={(value) => { setProgramme(value); setDetail(null); setCursors([]); setSearch(""); setStatus(""); setNotice(""); }} />
+    </Field>
+      {currentList && <><Field label="Search current list"><input className={inputClass()} value={search} maxLength={120}
+        onChange={(event) => setSearch(event.target.value)} /></Field>
+      {isEarnings ? <Field label="Statement month"><input type="month" className={inputClass()} value={month} onChange={(event) => setMonth(event.target.value)} /></Field>
+        : <Field label="Status"><SearchableSelect ariaLabel="Status" value={status} onChange={setStatus}
+          options={[{ value: "", label: "All statuses" }, ...statuses.map((value) => ({ value, label: label(value) }))]} /></Field>}</>}
+    </div>
+    {view === "orders" || view === "settlements" ? <AdminUnderlineTabs tabs={view === "orders" ? orderTabs : settlementTabs}
+      value={selectedTab} ariaLabel={pages[view][0]} onChange={(tab) => { setSelection({ view, tab }); setCursors([]); setStatus(""); setSearch(""); setNotice(""); }} /> : null}
+    <LoadingError error={programmes.error || records.error} retry={programmes.error ? () => setDirectoryAttempt((current) => current + 1) : reload} />
+    {notice && <p className="type-body-sm font-semibold" role="status">{notice}</p>}
+    {!programme && !programmes.loading && !programmes.error && <p className="type-body-sm text-text-secondary">Create a programme in Programme Settings to get started.</p>}
+    {view === "overview" && records.loading && <p role="status">Loading programme overview…</p>}
+    {view === "overview" && records.data && <Overview data={records.data} />}
+    {view === "consignment" && records.data && <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {[["Exposure (packs)", records.data.exposure_packs], ["Overdue balance", money(records.data.overdue_amount)],
+        ["Expiring within 30 days", records.data.expiring_lots], ["Expired lots", records.data.expired_lots]].map(([title, value]) =>
+        <div key={title} className="card p-3"><dt className="type-caption text-text-secondary">{title}</dt><dd className="type-heading-sm">{value ?? "—"}</dd></div>)}
+    </dl>}
+    {currentList && programme && !records.error && <FactoryDataSurface><FactoryTable mobileLayout="stack" rows={matched} loading={records.loading} emptyTitle={currentList.empty}
+      columns={[
+        { key: "number", label: isEarnings ? "Month" : "Reference", render: number },
+        { key: "agent", label: "Agent or customer", render: agent },
+        { key: "status", label: "Status", render: (row) => <StatusBadge status={label(row.status)} /> },
+        { key: "amount", label: "Amount", render: (row) => money(row.total ?? row.total_amount ?? row.amount) },
+        { key: "time", label: "Date", render: (row) => row.due_date || row.due_on || date(row.created_at) },
+        { key: "actions", label: "Actions", align: "right", render: (row) => <FactoryRowActions onView={() => setDetail({ id: row.id, family, action: currentList.detail })} /> },
+      ]} />
+      {(cursors.length > 0 || records.data?.next_cursor) && <nav aria-label="List pages" className="flex items-center justify-end gap-2 p-3">
+        <button type="button" disabled={!cursors.length || records.loading} className="btn-secondary" onClick={() => setCursors((items) => items.slice(0, -1))}>Previous</button>
+        <span className="type-caption text-text-secondary">Page {cursors.length + 1}</span>
+        <button type="button" disabled={!records.data?.next_cursor || records.loading} className="btn-secondary" onClick={() => setCursors((items) => [...items, records.data.next_cursor])}>Next</button>
+      </nav>}
+    </FactoryDataSurface>}
+    <LoadingError error={ancillary.error} retry={reload} />
+    {view === "orders" && selectedTab === "wholesale" && ancillary.data && <FactoryDataSurface className="space-y-2 p-4">
+      <h2 className="type-heading-sm">Payment instructions</h2><p className="whitespace-pre-wrap break-words type-body-sm text-text-secondary">{ancillary.data.instructions || ancillary.data.payment_instructions || "Add instructions before receiving payments."}</p>
+      {manage && <button className="btn-secondary" type="button" onClick={() => open({ family: "trade", action: "trade_payment_instructions_update",
+        initial: { instructions: ancillary.data.instructions || ancillary.data.payment_instructions } })}>Edit instructions</button>}
+    </FactoryDataSurface>}
+    {view === "orders" && selectedTab === "referral" && ancillary.data && <GrowthSettings data={ancillary.data} manage={manage} onAction={updateGrowth} />}
+    {view === "settlements" && !isEarnings && manage && <CandidateGroups items={ancillary.data?.items || []}
+      onCreate={(id, items) => open({ family: "trade", action: "consignment_settlement_create", payload: { agent_id: id }, events: items })} />}
+    {detail && !command && <Detail family={detail.family} detailAction={detail.action} id={detail.id} programme={programme} refresh={refresh}
+      manage={manage} canViewDispatch={canViewDispatch} onAction={open} close={() => setDetail(null)} />}
+    {command && <CommandDialog command={command} programme={programme} candidates={records.data?.candidates || []} busy={saving}
+      error={mutationError} close={() => setCommand(null)} submit={submit} />}
+  </div>;
+}

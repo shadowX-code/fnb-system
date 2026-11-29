@@ -1977,6 +1977,22 @@ const factoryServiceDefinition = {
     return data;
   },
 
+  async factoryAgentshipTrade(programme, action, payload = {}) {
+    const { data, error } = await supabase.rpc("factory_agentship_trade_admin", {
+      p_programme: programme, p_action: action, p_data: payload,
+    });
+    throwFactorySupabaseError("factory.agentshipTrade", error);
+    return data;
+  },
+
+  async factoryAgentshipEarnings(programme, action, payload = {}) {
+    const { data, error } = await supabase.rpc("factory_agentship_earnings_admin", {
+      p_programme: programme, p_action: action, p_data: payload,
+    });
+    throwFactorySupabaseError("factory.agentshipEarnings", error);
+    return data;
+  },
+
   async readAgentProgrammePrices(policy, draft) {
     const { data, error } = await supabase.rpc("factory_agent_programme_admin_prices", { p_policy: policy, p_draft: draft });
     throwFactorySupabaseError("factory.readAgentProgrammePrices", error);

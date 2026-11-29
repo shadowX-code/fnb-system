@@ -1,0 +1,19 @@
+const operations = {
+  trade: new Set([
+    "order_list", "order_detail", "order_submit", "order_payment", "order_cancel", "order_return_request",
+    "consignment_list", "consignment_detail", "consignment_request", "consignment_cancel", "consignment_receive", "consignment_sale_declare",
+    "consignment_disposition_request", "consignment_settlement_list", "consignment_settlement_detail",
+    "consignment_settlement_payment", "trade_payment_instructions",
+  ]),
+  earnings: new Set(["earnings_dashboard", "earnings_statement", "referral_link", "notification_read"]),
+  storefront: new Set(["storefront_catalogue", "storefront_submit", "storefront_status", "storefront_payment"]),
+};
+
+export function readCommerceCommand(section, input) {
+  if (Object.keys(input).length !== 2 || !operations[section]?.has(input.action) || !input.data ||
+      typeof input.data !== "object" || Array.isArray(input.data)) throw Error();
+  if (section !== "storefront") return { action: input.action, data: input.data };
+  const { code, ...data } = input.data;
+  if (typeof code !== "string" || !/^[a-f0-9]{32}$/.test(code)) throw Error();
+  return { action: input.action.slice("storefront_".length), code, data };
+}

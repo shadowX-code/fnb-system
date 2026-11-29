@@ -64,6 +64,32 @@ Content-Type: application/json
 
 After approval and activation, `GET /idamans/policy` discloses only the caller's tier and modes. `GET /idamans/pricing` omits consignment if the agent lacks approval or a positive cap. The OpenAPI file includes the response examples.
 
+## Orders, consignment and earnings
+
+An active Agent with the current agreement can read `GET /idamans/workspace`. The response has `trade` and `earnings` summaries for that Agent. `POST /idamans/trade` and `POST /idamans/earnings` take `{action,data}`. The session supplies the programme and Agent. Use a fresh UUID `request_id` for new trade intent and resend the same ID only with the same input. IDs on detail routes are always checked against the caller. Avoid logging customer contact, payment references, private lookup tokens or evidence.
+
+| Trade actions | Request fields | Response |
+| --- | --- | --- |
+| `order_list`, `consignment_list`, `consignment_settlement_list` | Optional `after` and `limit` | `items` and `next_cursor`. Consignment also returns `exposure_packs`, `limit_packs` and `overdue_amount`. |
+| `order_detail`, `consignment_detail`, `consignment_settlement_detail` | `id` | Current record and `allowed_actions`. Order lines retain the price snapshot. |
+| `order_submit`, `consignment_request` | `request_id`, `items` of `{sku_id,quantity}` | Accepted record with frozen pricing and pack quantities. |
+| `order_payment`, `consignment_settlement_payment` | `id`, `request_id`, `reference`, `evidence` | Submitted evidence for Factory review. |
+| `order_cancel`, `consignment_cancel`, `consignment_receive` | `id`, `request_id` and a cancellation reason when applicable | Current record. |
+| `order_return_request` | `id`, `request_id`, `reason`, `items` of `{sku_id,quantity}` | Record with pending return evidence. |
+| `consignment_sale_declare`, `consignment_disposition_request` | `id`, `request_id`, `items` of `{lot_id,quantity}` plus `kind` and `reason` for a return, loss or damage | Record with pending declaration. |
+| `trade_payment_instructions` | Empty object | `instructions`. Use the copy pinned to an existing record for that record's payment. |
+
+`earnings_dashboard` accepts an optional Malaysia `month` in `YYYY-MM` format. Read a published calculation using `earnings_statement` with its `id`. `referral_link` returns the programme-scoped code for the current Agent. `notification_read` accepts a notice `id`. The dashboard separates estimated amounts from approved and settled statements.
+
+## Referral storefront
+
+`POST /idamans/storefront` takes `{action,data}` without an Agent session. The Idamans server authenticates its workload with a signed Vercel token forwarded in `X-FeedX-Storefront-OIDC`. FeedX verifies the exact Staging team, project and primary target. The browser receives no workload credential or Agent token. Each `data` object contains the 32-character lowercase hexadecimal referral `code`. The programme must be configured on FeedX Staging. The Agent portal opens the customer's checkout at `/shop?ref=<code>` on the protected Staging origin.
+
+1. `storefront_catalogue` reads current eligible products and their retail reference prices.
+2. `storefront_submit` accepts `request_id`, `lookup_token`, `customer` with name, email, optional phone and address, and `items` of `{sku_id,quantity}`. Generate 32 random bytes and serialize them as 64 lowercase hexadecimal characters for the lookup token. Retain it on the customer side outside URLs. The response contains `order_id`, `order_no`, `status`, authoritative `total`, items and payment instructions.
+3. `storefront_status` accepts `order_id` and `lookup_token`. The response includes payment and fulfilment status without private Agent or buyer data.
+4. `storefront_payment` adds `request_id`, `reference` and `evidence`. FeedX rate-limits public state-changing requests and verifies the order belongs to the referral code and lookup token. Payment instructions and evidence support manual settlement workflows.
+
 ## Phase 2B and 2C acceptance
 
 - Use the consolidated Agent module for portal views and same-origin session handling. Synthetic application, agreement and price examples support local development. Portal identity and the application are separate steps.

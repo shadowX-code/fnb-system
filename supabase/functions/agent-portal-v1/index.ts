@@ -1,4 +1,5 @@
 import { createClient, type AdminUserAttributes } from "https://esm.sh/@supabase/supabase-js@2.105.4";
+import { verifyVercelOidcToken } from "npm:@vercel/oidc@4.0.7";
 import { createPortalIdentity, stagingAgentEmailAccess } from "./identity.mjs";
 import { createPortalHandler } from "./handler.mjs";
 
@@ -31,4 +32,16 @@ Deno.serve(createPortalHandler({
   programmes,
   ...identity,
   command: (parameters: Record<string, unknown>) => service!.rpc("factory_agent_portal_v1", parameters),
+  commerce: (parameters: Record<string, unknown>) => service!.rpc("factory_agentship_portal", parameters),
+  verifyStorefront: async (token: string) => {
+    if (!staging) throw Error();
+    await verifyVercelOidcToken(token, {
+      projectId: "prj_6OqDzpEHcAjqrx5NUzbcHuWEL02q",
+      ownerId: "team_4Xt5PL4r56PxeproAxgfJgqa",
+      environment: "production", // Primary target of the dedicated Staging project.
+      issuer: "https://oidc.vercel.com/shadowxs-projects-5e91a0d4",
+      audience: "https://vercel.com/shadowxs-projects-5e91a0d4",
+    });
+  },
+  storefront: (parameters: Record<string, unknown>) => service!.rpc("factory_agent_referral_storefront", parameters),
 }));

@@ -25,6 +25,7 @@ const FactoryProductionOverviewPage = lazy(() => import("./FactoryProductionOver
 const FactoryJobOrdersPage = lazy(() => import("./FactoryJobOrdersPage.jsx"));
 const FactoryBatchTraceabilityPage = lazy(() => import("./FactoryBatchTraceabilityPage.jsx"));
 const FactoryAgentsPage = lazy(() => import("./FactoryAgentsPage.jsx"));
+const FactoryAgentshipPage = lazy(() => import("./FactoryAgentshipPage.jsx"));
 const FactoryAgentProgrammePage = lazy(() => import("./FactoryAgentProgrammePage.jsx"));
 const FactoryProductFeedbackPage = lazy(() => import("./FactoryProductFeedbackPage.jsx"));
 const FactoryPettyCashPage = lazy(() => import("./FactoryPettyCashPage.jsx"));
@@ -57,6 +58,11 @@ export default function FactoryWorkspaceRoutes({
   }, [initialTab, onReady, usesWorkspaceLegacyRoute]);
   if (initialTab === "label-management") return <LazyFactoryRoute route={initialTab} Page={FactoryLabelManagementPage} onReady={onReady}><FactoryLabelManagementPage onConfirm={ui?.confirm} onNotify={notify} /></LazyFactoryRoute>;
   if (initialTab === "agents") return <LazyFactoryRoute route={initialTab} Page={FactoryAgentsPage} onReady={onReady} />;
+  if (["agentship-overview", "agentship-orders", "agentship-consignment", "agentship-settlements"].includes(initialTab)) {
+    return <LazyFactoryRoute route={initialTab} Page={FactoryAgentshipPage} onReady={onReady}>
+      <FactoryAgentshipPage view={initialTab.slice("agentship-".length)} />
+    </LazyFactoryRoute>;
+  }
   if (initialTab === "agent-programme") return <LazyFactoryRoute route={initialTab} Page={FactoryAgentProgrammePage} onReady={onReady}><FactoryAgentProgrammePage onConfirm={ui?.confirm} /></LazyFactoryRoute>;
   if (initialTab === "product-feedback") return <LazyFactoryRoute route={initialTab} Page={FactoryProductFeedbackPage} onReady={onReady}><FactoryProductFeedbackPage auth={auth} onNotify={notify} /></LazyFactoryRoute>;
   if (initialTab === "petty-cash") return <LazyFactoryRoute route={initialTab} Page={FactoryPettyCashPage} onReady={onReady}><FactoryPettyCashPage auth={auth} onNotify={notify} onConfirm={ui?.confirm} /></LazyFactoryRoute>;

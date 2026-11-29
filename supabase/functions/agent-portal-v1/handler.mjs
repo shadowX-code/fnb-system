@@ -1,3 +1,5 @@
+import { readCommerceCommand } from "./commerce.mjs";
+
 const routes = {
   "POST auth/start": "start_auth",
   "POST auth/verify": "verify_auth",
@@ -11,6 +13,10 @@ const routes = {
   "GET policy": "policy",
   "GET catalogue": "catalogue",
   "GET pricing": "pricing",
+  "GET workspace": "workspace",
+  "POST trade": "trade",
+  "POST earnings": "earnings",
+  "POST storefront": "storefront",
 };
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -35,7 +41,7 @@ async function readJson(request) {
   return data;
 }
 
-export function createPortalHandler({ programmes, authenticate, startAuth, verifyAuth, command }) {
+export function createPortalHandler({ programmes, authenticate, startAuth, verifyAuth, command, commerce, verifyStorefront, storefront }) {
   return async (request) => {
     const request_id = crypto.randomUUID();
     const json = (status, data) => Response.json(data, { status, headers: {
@@ -43,8 +49,39 @@ export function createPortalHandler({ programmes, authenticate, startAuth, verif
     } });
     const error = (status, code, message) => json(status, { code, message, request_id });
 
+    const unavailable = () => error(503, "unavailable", "The Agent Portal is temporarily unavailable.");
+    async function reply(operation) {
+      try {
+        const result = await operation();
+        if (!result.error) return json(200, result.data);
+        switch (result.error.code) {
+          case "22023":
+            return error(400, "invalid_request", result.error.message);
+          case "22P02":
+          case "22003":
+          case "22007":
+            return error(400, "invalid_request", "Check the request fields.");
+          case "42501":
+            return error(403, "forbidden", result.error.message);
+          case "P0002":
+            return error(404, "not_found", result.error.message);
+          case "55000":
+          case "PT409":
+            return error(409, "state_conflict", result.error.message);
+          case "23505":
+            return error(409, "state_conflict", "A matching record already exists.");
+          case "PT429":
+            return error(429, "rate_limited", "Too many requests. Try again later.");
+          default:
+            return unavailable();
+        }
+      } catch {
+        return unavailable();
+      }
+    }
+
     const url = new URL(request.url);
-    const path = url.pathname.match(/^(?:\/functions\/v1)?\/agent-portal-v1\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\/(auth\/(?:start|verify)|applications|application|session|profile|agreement(?:\/accept)?|policy|catalogue|pricing)$/);
+    const path = url.pathname.match(/^(?:\/functions\/v1)?\/agent-portal-v1\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\/([a-z/]+)$/);
     const action = path && routes[`${request.method} ${path[2]}`];
     if (!action) return error(404, "not_found", "Endpoint unavailable.");
     if (request.headers.has("origin")) return error(403, "forbidden", "Use the Agent Portal server.");
@@ -82,6 +119,27 @@ export function createPortalHandler({ programmes, authenticate, startAuth, verif
       return error(401, "unauthorized", "The sign-in code is invalid or expired.");
     }
 
+    if (action === "storefront") {
+      if (!programmes.has(programme)) return unavailable();
+      const token = request.headers.get("x-feedx-storefront-oidc") || "";
+      if (token.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) {
+        return error(403, "forbidden", "Use the Idamans storefront.");
+      }
+      try {
+        await verifyStorefront(token);
+      } catch {
+        return error(403, "forbidden", "Use the Idamans storefront.");
+      }
+      let intent;
+      try {
+        if (url.search || request.headers.has("authorization")) throw Error();
+        intent = readCommerceCommand(action, await readJson(request));
+      } catch {
+        return error(400, "invalid_request", "Check the request fields.");
+      }
+      return reply(() => storefront({ p_slug: programme, p_code: intent.code, p_action: intent.action, p_data: intent.data }));
+    }
+
     const authorization = request.headers.get("authorization") || "";
     if (authorization.length > 8192 || !/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(authorization)) {
       return error(401, "unauthorized", "A portal access token is required.");
@@ -93,6 +151,18 @@ export function createPortalHandler({ programmes, authenticate, startAuth, verif
       identity = await authenticate(authorization.slice(7), programme);
     } catch {
       return error(401, "unauthorized", "The portal access token is invalid or expired.");
+    }
+
+    const actor = { p_slug: programme, p_issuer: identity.issuer, p_subject: identity.subject, p_email: identity.email };
+    if (action === "workspace" || action === "trade" || action === "earnings") {
+      let intent;
+      try {
+        if (url.search) throw Error();
+        intent = action === "workspace" ? { action: "overview", data: {} } : readCommerceCommand(action, await readJson(request));
+      } catch {
+        return error(400, "invalid_request", "Check the request fields.");
+      }
+      return reply(() => commerce({ ...actor, p_scope: action, p_action: intent.action, p_data: intent.data }));
     }
 
     const data = {};
@@ -123,28 +193,6 @@ export function createPortalHandler({ programmes, authenticate, startAuth, verif
       return error(400, "invalid_request", "Check the request fields.");
     }
 
-    try {
-      const result = await command({
-        p_slug: programme, p_issuer: identity.issuer, p_subject: identity.subject, p_email: identity.email,
-        p_action: action, p_data: data,
-      });
-      if (!result.error) return json(200, result.data);
-      switch (result.error.code) {
-        case "22023":
-        case "22P02":
-          return error(400, "invalid_request", result.error.code === "22023" ? result.error.message : "Check the request fields.");
-        case "42501":
-          return error(403, "forbidden", result.error.message);
-        case "P0002":
-          return error(404, "not_found", result.error.message);
-        case "55000":
-        case "23505":
-          return error(409, "state_conflict", result.error.code === "55000" ? result.error.message : "The application or membership already exists.");
-        default:
-          return error(503, "unavailable", "The Agent Portal is temporarily unavailable.");
-      }
-    } catch {
-      return error(503, "unavailable", "The Agent Portal is temporarily unavailable.");
-    }
+    return reply(() => command({ ...actor, p_action: action, p_data: data }));
   };
 }

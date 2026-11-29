@@ -211,6 +211,13 @@ function PolicyFields({ form, setForm, data, disabled, tab, idamans, edited }) {
             <input className={inputClass()} type="number" aria-label={`${tier.name || "New tier"} ${column.label.toLowerCase()}`}
               value={tier[column.key] ?? ""} required min={0} max={column.max} step={column.step}
               onChange={(event) => updateTier(tier.key, { [column.key]: numberValue(event.target.value) })} /> })),
+          { key: "benefits", label: "Benefits", render: (tier) => <textarea className={inputClass()} rows={2} maxLength={1127}
+            aria-label={`${tier.name || "New tier"} benefits`} placeholder="One benefit per line" value={tier.benefits?.join("\n") || ""}
+            onChange={(event) => updateTier(tier.key, { benefits: event.target.value.split("\n") })}
+            onBlur={(event) => {
+              const benefits = event.target.value.split("\n").map((value) => value.trim()).filter(Boolean);
+              if (benefits.join("\n") !== event.target.value) updateTier(tier.key, { benefits });
+            }} /> },
           ...(!disabled ? [{ key: "actions", label: "Actions", align: "right", render: (tier) =>
             <button className="btn-secondary" type="button" disabled={settings.tiers.length === 1}
               aria-label={`Remove ${tier.name || "tier"}`}
@@ -219,6 +226,9 @@ function PolicyFields({ form, setForm, data, disabled, tab, idamans, edited }) {
         {!disabled && <button className="btn-secondary" type="button" onClick={() => updateSettings({
           tiers: [...settings.tiers, { key: crypto.randomUUID(), name: "", minimum_packs: null, rebate_percent: 0, consignment_limit_packs: 0 }],
         })}><Plus size={15} /> Add Tier</button>}
+        <Select label="Monthly rebate tier calculation" value={settings.rebate_tier_basis || "monthly_volume"}
+          options={[["monthly_volume", "Eligible volume in the month"], ["transaction_tier", "Tier recorded on each transaction"]]}
+          onChange={(rebate_tier_basis) => updateSettings({ rebate_tier_basis })} />
         <label className="flex items-center gap-2 type-body-sm font-semibold">
           <input type="checkbox" checked={settings.referral_rebate} onChange={(event) => updateSettings({ referral_rebate: event.target.checked })} />
           Apply tier rebates to Direct Referral

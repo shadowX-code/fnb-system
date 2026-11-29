@@ -61,7 +61,16 @@ describe("Factory route completeness contract", () => {
   it("exposes the implemented Agentship routes in order with canonical permissions", () => {
     const sections = getSidebarSections("factory");
     const settings = { id: "factory_agent_programme", label: "Programme Settings" };
-    expect(sections.find((section) => section.label === "Agentship")?.items).toEqual([{ id: "factory_agents", label: "Agents" }, settings]);
+    expect(sections.find((section) => section.label === "Agentship")?.items).toEqual([
+      { id: "factory_agentship_overview", label: "Overview" }, { id: "factory_agents", label: "Agents" },
+      { id: "factory_agentship_orders", label: "Orders" }, { id: "factory_agentship_consignment", label: "Consignment" },
+      { id: "factory_agentship_settlements", label: "Settlements" }, settings,
+    ]);
+    for (const view of ["overview", "orders", "consignment", "settlements"]) {
+      const id = `factory_agentship_${view}`;
+      expect(canonicalPathForRoute(id)).toBe(`/factory/agent-programme/${view}`);
+      expect(salesPurchaseRoutes.find((route) => route.id === id)).toMatchObject({ permission: "factory_agents.view" });
+    }
     expect(canonicalPathForRoute("factory_agents")).toBe("/factory/agent-programme/agents");
     expect(salesPurchaseRoutes.find((route) => route.id === "factory_agents")).toMatchObject({ permission: "factory_agents.view" });
     expect(sections.flatMap((section) => section.items).filter((item) => item.id === settings.id)).toEqual([settings]);
@@ -90,8 +99,8 @@ describe("Factory route completeness contract", () => {
   });
 
   it("resolves every registered Factory route to its own labeled page instead of the generic Dashboard fallback", async () => {
-    expect(factoryModules).toHaveLength(37);
-    expect(factoryRoutes).toHaveLength(37);
+    expect(factoryModules).toHaveLength(41);
+    expect(factoryRoutes).toHaveLength(41);
 
     for (const module of factoryModules) {
       const route = factoryRoutes.find((candidate) => candidate.id === module.id);

@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-11-30 — Agentship trade and earnings
+
+Factory Agentship manages wholesale and referral orders, consignment custody and settlements, and monthly earnings statements. The Idamans portal uses the scoped Agent Portal API for orders, stock, earnings and referral checkout. Factory Warehouse remains the dispatch, movement and batch authority. See [Factory Agent Programme](docs/domains/factory-agent-programme.md) and the [Idamans portal handoff](docs/contracts/idamans-agent-portal-handoff.md).
+
 ## 2026-11-29 — Agent Management and Portal API v1
 
 Factory Agents reviews applications and manages membership, consignment and versioned agreements. The dedicated portal identity adapter scopes published policy and pricing to the active agent, and Programme Settings previews shared draft pricing across its workflow tabs. See [Factory Agent Programme](docs/domains/factory-agent-programme.md) and the [Idamans portal handoff](docs/contracts/idamans-agent-portal-handoff.md).
