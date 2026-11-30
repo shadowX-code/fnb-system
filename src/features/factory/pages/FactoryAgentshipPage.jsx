@@ -189,6 +189,15 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
       {manage && <div className="flex flex-wrap gap-2">{actions.filter((action) => config[action]).map((action) => <button key={action} type="button"
         className="btn-secondary" onClick={() => show(action)}>{config[action].label}</button>)}</div>}
       <DetailsTable title={family === "earnings" ? "Calculation breakdown" : "Products"} items={row.items || row.lines} />
+      {!!row.retail_receipts?.length && <section><h3 className="type-heading-sm">Wholesale retail sales evidence</h3>
+        <ul className="divide-y">{row.retail_receipts.map((receipt) => <li key={receipt.id} className="space-y-2 py-3">
+          <strong>{receipt.reference}</strong> · {receipt.sold_on} · {receipt.packs} packs · <StatusBadge status={label(receipt.status)} />
+          <p>{receipt.evidence}</p>{receipt.review_note && <p>{receipt.review_note}</p>}
+          {receipt.refunded_packs > 0 && <p>{receipt.refunded_packs} refunded</p>}
+          {manage && <div className="flex flex-wrap gap-2">{(receipt.status === "submitted" ? ["retail_approve","retail_reject"] :
+            receipt.status === "approved" && receipt.packs > receipt.refunded_packs ? ["retail_refund"] : []).map(action =>
+              <button type="button" className="btn-secondary" key={action} onClick={() => show(action,{receipt_id:receipt.id})}>{config[action].label}</button>)}</div>}
+        </li>)}</ul></section>}
       <DetailsTable title="Batch custody" items={row.lots} />
       <DetailsTable title="Approved adjustments" items={row.adjustments} />
       <DetailsTable title={detailAction === "order_detail" ? "Returns and adjustments" : "Stock and sales activity"} items={row.events} eventAction={manage ? show : null} />

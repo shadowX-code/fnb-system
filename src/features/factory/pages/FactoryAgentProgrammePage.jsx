@@ -229,7 +229,8 @@ function PolicyFields({ form, setForm, data, disabled, tab, idamans, edited }) {
         })}><Plus size={15} /> Add Tier</button>}
         {settings.agent_referral && <>
           <Field label="Monthly personal sales qualification (packs)"><input className={inputClass()} type="number" min="1" step="1"
-            value={settings.agent_referral.minimum_personal_packs ?? ""} onChange={(e) => updateSettings({agent_referral: {minimum_personal_packs: numberValue(e.target.value)}})} /></Field>
+            value={settings.agent_referral.minimum_personal_packs ?? ""} onChange={(e) => updateSettings({agent_referral: {...settings.agent_referral, minimum_personal_packs: numberValue(e.target.value)}})} /></Field>
+          {settings.agent_referral.wholesale_sell_through && <p className="type-body-sm">Wholesale qualification requires reviewed retail receipts within paid, delivered stock. Refunds reduce eligible volume.</p>}
           <p className="type-body-sm text-text-secondary">Agent Referral requires verified personal sales. Activation requires owner clearance for evidence, transaction basis and compliance.</p>
           <details><summary className="cursor-pointer font-semibold">Rank pricing overrides</summary>
             <p className="type-body-sm">Leave blank to use programme pricing. Product overrides take priority.</p>

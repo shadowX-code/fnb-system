@@ -62,3 +62,6 @@ verify_jwt = false
 [functions.agent-portal-v1]
 # Validates environment-bound Supabase Auth tokens and the distinct Agent-only role before the service RPC.
 verify_jwt = false
+
+[functions.transactional-email]
+verify_jwt = false

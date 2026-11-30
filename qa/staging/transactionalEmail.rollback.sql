@@ -1,0 +1,28 @@
+begin;
+do $$ declare uid uuid:=gen_random_uuid(); g uuid; mail text; app uuid; batch jsonb; item jsonb; pid text:='qa-'||gen_random_uuid(); actor uuid; issuer text:='https://ujkzdaaadnvcfayuldmh.supabase.co/auth/v1';
+begin
+ assert not has_function_privilege('anon','public.transactional_email_claim()','execute');
+ assert not has_function_privilege('authenticated','public.transactional_email_ack(uuid,uuid,text,text)','execute');
+ assert not has_schema_privilege('service_role','transactional_mail','usage');
+ assert not exists(select from transactional_mail.channels where capture_enabled);
+ select id into strict g from factory_agent_programme.programmes where slug='idamans';
+ mail:='mail-review-'||uid||'@example.test';
+ assert public.factory_agent_portal_auth_identity('idamans',mail,null,true)='new';
+ insert into auth.users(id,aud,role,email,email_confirmed_at,raw_app_meta_data) values(uid,'authenticated','feedx_portal_agent',mail,now(),'{"feedx_identity":"agent_portal_v1","feedx_agent_programme":"idamans"}');
+ set constraints all immediate;
+ update transactional_mail.channels set capture_enabled=true,auth_issuer=issuer where brand='idamans';
+ insert into factory_agent_programme.applications(programme_id,issuer,subject,profile) values(g,issuer,uid::text,'{}') returning id into app;
+ assert (select count(*) from transactional_mail.outbox where source_id=app)=1;
+ batch:=public.transactional_email_claim();
+ select value into strict item from jsonb_array_elements(batch) where value->>'email'=mail;
+ assert item->>'topic'='application' and item->>'brand'='idamans';
+ assert public.transactional_email_claim()='[]';
+ perform public.transactional_email_ack((item->>'id')::uuid,gen_random_uuid(),'accepted',pid);
+ assert not (select finished from transactional_mail.outbox where source_id=app);
+ perform public.transactional_email_ack((item->>'id')::uuid,(item->>'lease')::uuid,'accepted',pid);
+ perform public.transactional_email_event('qa-event',pid,'email.delivered',now());
+ perform public.transactional_email_event('qa-event',pid,'email.delivered',now());
+ assert (select count(*) from transactional_mail.deliveries where provider_id=pid)=1;
+ assert (select finished and outcome='accepted' from transactional_mail.outbox where source_id=app);
+end $$;
+rollback;

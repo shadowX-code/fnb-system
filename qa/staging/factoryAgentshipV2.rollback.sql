@@ -80,7 +80,7 @@ begin
 
   v_terms:=factory_agent_programme.defaults();
   -- Set scenario inputs explicitly so later draft edits cannot change the fixture's expected results.
-  v_terms:=v_terms||'{"agent_referral":{"minimum_personal_packs":10},"referral_rebate":false,"defaults":{"wholesale":{"kind":"percentage","value":20},"consignment":{"kind":"percentage","value":15},"referral":{"kind":"percentage","value":15}},"tiers":[{"key":"starter","name":"Starter","minimum_packs":0,"rebate_percent":0,"agent_referral_percent":1,"consignment_limit_packs":20},{"key":"silver","name":"Silver","minimum_packs":100,"rebate_percent":2,"agent_referral_percent":1,"consignment_limit_packs":50},{"key":"gold","name":"Gold","minimum_packs":500,"rebate_percent":4,"agent_referral_percent":2,"consignment_limit_packs":150},{"key":"platinum","name":"Platinum","minimum_packs":1000,"rebate_percent":5,"agent_referral_percent":3,"consignment_limit_packs":300}]}'::jsonb;
+  v_terms:=v_terms||'{"agent_referral":{"minimum_personal_packs":10,"wholesale_sell_through":true},"referral_rebate":false,"defaults":{"wholesale":{"kind":"percentage","value":20},"consignment":{"kind":"percentage","value":15},"referral":{"kind":"percentage","value":15}},"tiers":[{"key":"starter","name":"Starter","minimum_packs":0,"rebate_percent":0,"agent_referral_percent":1,"consignment_limit_packs":20},{"key":"silver","name":"Silver","minimum_packs":100,"rebate_percent":2,"agent_referral_percent":1,"consignment_limit_packs":50},{"key":"gold","name":"Gold","minimum_packs":500,"rebate_percent":4,"agent_referral_percent":2,"consignment_limit_packs":150},{"key":"platinum","name":"Platinum","minimum_packs":1000,"rebate_percent":5,"agent_referral_percent":3,"consignment_limit_packs":300}]}'::jsonb;
   v_terms := jsonb_set(v_terms,'{products}',jsonb_build_array(jsonb_build_object('sku_id',v_sku,'reference_price',20,'overrides','{}'::jsonb)));
   perform factory_agent_programme.validate_settings(v_terms);
   begin
@@ -165,6 +165,12 @@ begin
   insert into factory_agent_programme.agents(programme_id,id,application_id,status) values(v_programme,child,app,'active');
   update factory_agent_programme.trade_orders set agent_id=child where id=v_wholesale_order;
   assert factory_agent_programme.verified_personal_packs(v_programme,child,v_month)=0;
+  assert factory_agent_programme.earnings_snapshot(v_programme,v_agent,v_month,'agent_referral')='[]';
+  args:=jsonb_build_object('id',v_wholesale_order,'line_id',v_wholesale_item,'reference','QA paid invoice','sold_on',factory_agent_programme.business_day(v_at),'packs',40,'evidence','QA marketplace ledger');
+  facts:=factory_agent_programme.retail_command(v_programme,child,null,'retail_submit',args,v_at);
+  assert factory_agent_programme.verified_personal_packs(v_programme,child,v_month)=0;
+  perform factory_agent_programme.retail_command(v_programme,null,v_employee,'retail_approve',args||jsonb_build_object('receipt_id',facts->'id','reason','Verified against fixture ledger'),v_at);
+  assert factory_agent_programme.verified_personal_packs(v_programme,child,v_month)=40;
   facts:=factory_agent_programme.earnings_snapshot(v_programme,v_agent,v_month,'agent_referral');
   assert jsonb_array_length(facts)=1 and (facts#>>'{0,amount}')::numeric=6.40;
   assert factory_agent_programme.earnings_snapshot(v_programme,v_agent_two,v_month,'agent_referral')='[]';
@@ -216,8 +222,26 @@ begin
     insert into factory_agent_programme.trade_payments(programme_id,order_id,request_id,status,reference,evidence,reviewed_at,reviewed_by)
       values(v_programme,v_order,gen_random_uuid(),'verified',v_label,'QA only',clock_timestamp(),v_employee);
   end loop;
+  select i.id,i.order_id into v_item,v_order from factory_agent_programme.trade_order_items i join factory_agent_programme.trade_orders o on o.id=i.order_id
+   where o.programme_id=v_programme and o.agent_id=v_agent and o.mode='wholesale';
+  args:=jsonb_build_object('id',v_order,'line_id',v_item,'reference','QA-shop-907','packs',10,'sold_on',factory_agent_programme.business_day(now()),'evidence','QA paid shop ledger 907','request_id',gen_random_uuid());
+  facts:=public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','trade','retail_submit',args);
+  assert facts=public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','trade','retail_submit',args);
+  v_retail:=(facts->>'id')::uuid;
+  begin
+   perform public.factory_agentship_portal(v_slug,v_issuer,v_subject_two,'qa2@example.test','trade','retail_submit',args||jsonb_build_object('request_id',gen_random_uuid()));
+   raise exception 'Foreign retail evidence accepted';
+  exception when no_data_found or insufficient_privilege then null; end;
+  perform public.factory_agentship_trade_admin(v_programme,'retail_approve',jsonb_build_object('id',v_order,'receipt_id',v_retail,'reason','Confirmed against redacted invoice','request_id',gen_random_uuid()));
+  perform public.factory_agentship_trade_admin(v_programme,'retail_refund',jsonb_build_object('id',v_order,'receipt_id',v_retail,'packs',2,'reason','Two packs credited','request_id',gen_random_uuid()));
+  assert (select quantity_packs from factory_agent_programme.retail_evidence where source_id=v_retail)=8;
+  begin
+   perform public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','trade','retail_submit',args||jsonb_build_object('packs',28,'reference','QA over-claim','request_id',gen_random_uuid()));
+   raise exception 'Excess stock accepted';
+  exception when sqlstate '55000' then null; end;
+  captured:=jsonb_build_object('retail_detail',public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','trade','order_detail',jsonb_build_object('id',v_order)));
   perform public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','referral_link','{}');
-  captured:=jsonb_build_object('session',public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,'qa1@example.test','session'),
+  captured:=captured||jsonb_build_object('session',public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,'qa1@example.test','session'),
    'workspace',public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','workspace','overview'),
    'earnings',public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','earnings_dashboard'),
    'profile',public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,'qa1@example.test','profile'),
@@ -258,6 +282,26 @@ begin
   assert (facts->>'unit_amount')::numeric=4 and facts->>'rule_source'='product_override';
   assert (factory_agent_programme.resolve_price(v_programme,v_sku,'wholesale',v_at,'starter')->>'unit_amount')::numeric=16;
   assert not factory_agent_programme.referral_enabled(v_policy,clock_timestamp()+interval '3 days');
+  -- Validate the owner's provisional price with the production resolver and calculator, isolated from the real draft.
+  insert into factory_agent_programme.policies(programme_id,version,name,legal_entity_id,effective_from,settings)
+   select v_programme,3,'Provisional-price fixture',v_entity,current_date+5,settings from factory_agent_programme.policies where id=first_policy returning id into v_policy;
+  insert into factory_agent_programme.policy_products(policy_id,sku_id,sku_snapshot,reference_price,overrides)
+   select v_policy,sku_id,sku_snapshot,13.90,'{}' from factory_agent_programme.policy_products where policy_id=first_policy;
+  update factory_agent_programme.policies set published_at=clock_timestamp(),published_by=v_employee,operator_snapshot='{"name":"QA operator"}' where id=v_policy;
+  args:=jsonb_build_object('sku_id',v_sku,'direct_mode','wholesale','wholesale',100,'verified_wholesale',0,'consignment',5,'customer_referral',5,'active_agents',2,'average_packs',10);
+  facts:=factory_agent_programme.simulate(v_programme,v_agent,args,clock_timestamp()+interval '6 days');
+  assert (facts->>'agent_commission')::numeric=0 and (facts->>'total')::numeric=322.27;
+  captured:=captured||jsonb_build_object('provisional_inactive',facts);
+  insert into factory_agent_programme.referral_clearances values(v_policy,clock_timestamp(),'Fixture only','Fixture only','Fixture only');
+  facts:=factory_agent_programme.simulate(v_programme,v_agent,args,clock_timestamp()+interval '6 days');
+  assert (facts->>'total')::numeric=324.49 and (facts->>'verified_packs')::int=10;
+  captured:=captured||jsonb_build_object('provisional_cleared_fixture',facts);
+  facts:=factory_agent_programme.simulate(v_programme,v_agent,args||'{"verified_wholesale":10,"consignment":0,"customer_referral":0}',clock_timestamp()+interval '6 days');
+  assert (facts->>'qualified')::boolean and (facts->>'verified_packs')::int=10;
+  begin
+   perform factory_agent_programme.simulate(v_programme,v_agent,args||'{"verified_wholesale":101}',clock_timestamp()+interval '6 days');
+   raise exception 'Simulator accepted more sell-through than delivered volume';
+  exception when invalid_parameter_value then null; end;
   -- The same source cannot also reward the preceding generation.
   insert into factory_agent_programme.applications(programme_id,issuer,subject,profile,submitted_at)
    values(v_programme,v_issuer,'another-generation',profile_data,v_at-interval '1 day') returning id into app;
