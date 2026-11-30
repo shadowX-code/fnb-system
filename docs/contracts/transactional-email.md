@@ -17,7 +17,7 @@ Base URL is `https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/transactional
 
 | Suffix | Caller and authentication | Behaviour |
 |---|---|---|
-| /auth | Supabase Send Email Auth Hook, raw Standard Webhooks signature and timestamp | Synchronous delivery with stable keys per webhook and recipient. Agent codes and FeedX confirmation, invitation, recovery and security messages preserve their own flows. Both destinations of secure email change are independently signed and delivered. |
+| /auth | Supabase Send Email Auth Hook, raw Standard Webhooks signature and timestamp | Synchronous delivery with stable keys per webhook and recipient. Agent codes and FeedX confirmation, invitation, recovery and security messages preserve their own flows. For Agents the recent server-held password challenge selects registration, setup or reset copy. Legacy verification uses a generic numeric code. Both destinations of secure email change are independently signed and delivered. |
 | /events | Resend, signed Svix payload and timestamp | Records accepted provider events once by event ID. Join provider IDs to auth receipts or workflow deliveries, ordered by provider event time. Supports events arriving before send acknowledgement. |
 | /dispatch | Approved scheduler, dedicated Bearer token | Claims at most eight events with leases. Each provider submission uses a stable outbox key. Retries stop after eight attempts or 24 hours from creation. Review failed, expired or suppressed rows before any manual resend. |
 

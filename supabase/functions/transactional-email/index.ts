@@ -1,6 +1,6 @@
 import { Webhook } from "npm:standardwebhooks@1.0.0";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { authMessages, workflowMessage, resendProvider } from "./mail.mjs";
+import { authBrand, authMessages, workflowMessage, resendProvider } from "./mail.mjs";
 
 const env=(key:string)=>Deno.env.get(key) ?? "";
 const base=env("SUPABASE_URL");
@@ -47,7 +47,9 @@ Deno.serve(async req=>{
     }
     if(env("MAIL_AUTH_ENABLED")!=="true")return reply(503);
     let payload;try{payload=verified(req,raw,env("MAIL_AUTH_HOOK_SECRET"));}catch{return reply(401);}
-    const messages=authMessages(payload,{supabaseUrl:base,origins});
+    const agentPurpose=authBrand(payload.user)==="idamans" && ["signup","magiclink","recovery","email"].includes(payload.email_data.email_action_type)
+      ? await rpc("transactional_agent_mail_purpose",{p_subject:payload.user.id}) : null;
+    const messages=authMessages(payload,{supabaseUrl:base,origins,agentPurpose});
     for(const m of messages)if(!allowed.has(await digest(m.to.trim().toLowerCase())))return reply(403);
     for(const [i,m] of messages.entries()){
       const key="auth/"+await digest(req.headers.get("webhook-id")+"|"+i);

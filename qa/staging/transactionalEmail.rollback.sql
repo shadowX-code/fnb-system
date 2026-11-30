@@ -10,6 +10,13 @@ begin
  assert public.factory_agent_portal_auth_identity('idamans',mail,null,true)='new';
  insert into auth.users(id,aud,role,email,email_confirmed_at,raw_app_meta_data) values(uid,'authenticated','feedx_portal_agent',mail,now(),'{"feedx_identity":"agent_portal_v1","feedx_agent_programme":"idamans"}');
  set constraints all immediate;
+ assert public.transactional_agent_mail_purpose(uid) is null;
+ insert into factory_agent_programme.password_challenges(programme_id,subject,reservation_id,reservation_at,reserved_purpose)
+ values(g,uid,gen_random_uuid(),now(),'setup');
+ assert public.transactional_agent_mail_purpose(uid)='setup';
+ update factory_agent_programme.password_challenges set reservation_at=now()-interval '10 minutes' where subject=uid;
+ assert public.transactional_agent_mail_purpose(uid) is null;
+ assert not has_function_privilege('authenticated','public.transactional_agent_mail_purpose(uuid)','execute');
  update transactional_mail.channels set capture_enabled=true,auth_issuer=issuer where brand='idamans';
  insert into factory_agent_programme.applications(programme_id,issuer,subject,profile) values(g,issuer,uid::text,'{}') returning id into app;
  assert (select count(*) from transactional_mail.outbox where source_id=app)=1;

@@ -30,7 +30,7 @@ export function authBrand(user) {
   if (user.role !== "authenticated" || meta.feedx_identity === "agent_portal_v1" || meta.feedx_agent_programme) throw Error("Unrecognized identity realm");
   return "feedx";
 }
-export function authMessages({user,email_data:d}, {supabaseUrl, origins}) {
+export function authMessages({user,email_data:d}, {supabaseUrl, origins, agentPurpose}) {
   const brand=authBrand(user), type=d.email_action_type, title=subjects[type];
   if (!Object.hasOwn(subjects,type)) throw Error("Unsupported auth action");
   function message(to, token, hash) {
@@ -39,7 +39,9 @@ export function authMessages({user,email_data:d}, {supabaseUrl, origins}) {
     if (type.endsWith("_notification")) template=render(brand,title,"If you did not make this change, contact your account administrator.");
     else if ((brand==="idamans" && ["magiclink","signup","email","recovery"].includes(type)) || type==="reauthentication") {
       if (!/^\d{6,10}$/.test(token)) throw Error("Missing verification code");
-      template=render(brand,brand==="idamans"?"Your Agent verification code":title,"Enter this one-time code in the screen where you started. Never share it with anyone.",{code:token});
+      const agentTitle={register:"Verify your Agent registration",setup:"Set your Agent password",reset:"Reset your Agent password"};
+      const heading=brand==="idamans" ? (agentTitle[agentPurpose] || (type==="recovery" ? agentTitle.reset : "Your Agent verification code")) : title;
+      template=render(brand,heading,"Enter this one-time code in the screen where you started. Never share it with anyone.",{code:token});
     } else {
       const redirect=new URL(d.redirect_to || origins[brand][0]);
       if (!origins[brand].includes(redirect.origin) || redirect.username || redirect.password || !hash) throw Error("Unrecognized confirmation destination");

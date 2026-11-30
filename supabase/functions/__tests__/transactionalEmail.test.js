@@ -15,6 +15,8 @@ describe("Multi-brand mail",()=>{
  it("preserves numeric Agent verification and staff recovery links",()=>{
   const [otp]=authMessages({user:agent,email_data:data},env);
   expect(otp.text).toContain("01234567");expect(otp.html).not.toContain("hash-fixture");
+  const [recovery]=authMessages({user:agent,email_data:data},{...env,agentPurpose:"reset"});
+  expect(recovery.subject).toContain("Reset your Agent password");expect(recovery.text).toContain("01234567");
   const [link]=authMessages({user:staff,email_data:{...data,email_action_type:"recovery",redirect_to:"https://staff.example.test/setup-password"}},env);
   expect(link.text).toContain("type=recovery");expect(link.text).toContain("setup-password");expect(link.html).not.toContain("01234567");
   expect(()=>authMessages({user:staff,email_data:{...data,redirect_to:"https://foreign.example.test/"}},env)).toThrow();
