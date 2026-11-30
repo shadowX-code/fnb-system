@@ -116,6 +116,10 @@ The owner approved permanent activation conditional on two fresh sign-ins. An in
 
 On 1 December 2026 (MYT), the controlled test window closed at 02:28:44. Resend accepted the native FeedX invitation at 02:28:22 and recorded signed delivery at 02:28:24, message `01a22db7-12d2-75b1-b55d-f5591beea018`. The invitation arrived in the owner-controlled Gmail inbox and targeted the Staging verification endpoint and canonical FeedX `/setup-password` redirect.
 
+The native invitation passed on canonical Staging revision `14484b845`. The first browser session used `otp` at 02:36:23 MYT. The tester set the first password, signed out and entered that same password on the standard FeedX sign-in screen. Supabase recorded a distinct session with authentication method `password` at 02:38:09 MYT. The fixture never requested recovery and had zero employee links and workspace grants. Workspace access was denied after both authentications. The privileged Admin check is pending an owner sign-in. The permanent hook remains disabled.
+
+Cleanup removed the disposable identity, its sessions and refresh tokens. GoTrue returned 404 for the fixture. At 02:39 MYT the pilot monitor showed one accepted and delivered FeedX invitation, zero new delivery failures and zero Auth hook errors. The managed hook and both sending switches were off. The mail and Agent gateway recipient lists matched their pre-window values.
+
 ## Operator verification and rollback
 
 **Check provider configuration.** From the repository root run `node qa/staging/transactionalEmailReadiness.mjs --dns-only` for public inventory. It deliberately exits incomplete because DNS cannot identify the owner’s Resend configuration. Use one of the following for a complete provider comparison.
