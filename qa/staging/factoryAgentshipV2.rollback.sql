@@ -53,9 +53,12 @@ begin
   select e.auth_user_id,e.id into strict v_admin,v_employee from public.employees e join public.roles r on r.id=e.role_id
     where e.auth_user_id is not null and e.enable_system_login and e.access_state='active' and coalesce(e.is_active,true)
       and lower(r.name) in ('owner','admin') order by e.id limit 1;
-  select id into strict v_customer from public.factory_customers where status='active' limit 1;
-  select id into strict v_sku from public.factory_finished_goods where status='active' limit 1;
-  select id into strict v_entity from public.legal_entities where is_active limit 1;
+  insert into public.factory_customers(customer_name,status) values(v_label||' buyer','active') returning id into v_customer;
+  insert into public.factory_finished_goods(product_name,product_code,status,packaging_type,uom,current_balance,pack_size_qty,pack_size_uom,base_qty,base_uom)
+    values('QA Sambal retail pack','QA-V2-'||v_slug,'active','Pack','Packs',0,120,'g',0.12,'kg') returning id into v_sku;
+  assert factory_agent_programme.is_idamans_retail_pack((select s from public.factory_finished_goods s where id=v_sku));
+  insert into public.legal_entities(legal_company_name,company_registration_no,registered_address,created_by_employee_id,updated_by_employee_id)
+    values('QA partner operator',v_slug,'Staging fixture',v_employee,v_employee) returning id into v_entity;
   assert not has_function_privilege('anon','public.factory_agent_referral_storefront(text,text,text,jsonb)','EXECUTE');
   assert not has_function_privilege('authenticated','public.factory_agent_referral_storefront(text,text,text,jsonb)','EXECUTE');
   assert has_function_privilege('service_role','public.factory_agent_referral_storefront(text,text,text,jsonb)','EXECUTE');
@@ -222,6 +225,7 @@ begin
     captured:=captured||jsonb_build_object(v_mode||'_detail',public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','trade',
       v_mode||'_detail',jsonb_build_object('id',captured#>>array[v_mode||'_list','items','0','id'])));
   end loop;
+  assert (captured#>>'{catalogue,items,0,packaging,net_quantity}')::numeric=120 and captured#>>'{catalogue,items,0,packaging,net_uom}'='g';
   assert (captured#>>'{consignment_settlement_list,settled_total}')::numeric=204;
   assert captured#>'{catalogue,items,0,prices}'=captured#>'{pricing,items,0,prices}';
   for idx in 0..5 loop
