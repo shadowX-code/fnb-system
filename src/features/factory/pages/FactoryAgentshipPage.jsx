@@ -192,7 +192,7 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
       {!!row.retail_receipts?.length && <section><h3 className="type-heading-sm">Wholesale retail sales evidence</h3>
         <ul className="divide-y">{row.retail_receipts.map((receipt) => <li key={receipt.id} className="space-y-2 py-3">
           <strong>{receipt.reference}</strong> · {receipt.sold_on} · {receipt.packs} packs · <StatusBadge status={label(receipt.status)} />
-          <p>{receipt.evidence}</p>{receipt.review_note && <p>{receipt.review_note}</p>}
+          <p>{receipt.evidence}</p>{receipt.verified_reference && <p>Verified source · {receipt.verified_reference}</p>}{receipt.review_note && <p>{receipt.review_note}</p>}
           {receipt.refunded_packs > 0 && <p>{receipt.refunded_packs} refunded</p>}
           {manage && <div className="flex flex-wrap gap-2">{(receipt.status === "submitted" ? ["retail_approve","retail_reject"] :
             receipt.status === "approved" && receipt.packs > receipt.refunded_packs ? ["retail_refund"] : []).map(action =>

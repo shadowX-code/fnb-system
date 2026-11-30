@@ -4,7 +4,7 @@ const dispatch = { name: "dispatch_id", label: "Completed Factory dispatch", typ
 const review = (label, approve, fields = []) => ({ label, defaults: { approve }, fields });
 
 export const tradeActions = {
-  retail_approve: { label: "Verify retail sale", fields: [reason] },
+  retail_approve: { label: "Verify retail sale", fields: [{ name: "verified_reference", label: "Verified third-party seller and transaction reference", required: true }, reason] },
   retail_reject: { label: "Reject retail evidence", fields: [reason] },
   retail_refund: { label: "Record retail refund", fields: [{ name: "packs", label: "Refunded packs", type: "number", required: true }, reason] },
   order_approve: { label: "Approve order" },

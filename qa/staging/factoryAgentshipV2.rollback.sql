@@ -169,7 +169,7 @@ begin
   args:=jsonb_build_object('id',v_wholesale_order,'line_id',v_wholesale_item,'reference','QA paid invoice','sold_on',factory_agent_programme.business_day(v_at),'packs',40,'evidence','QA marketplace ledger');
   facts:=factory_agent_programme.retail_command(v_programme,child,null,'retail_submit',args,v_at);
   assert factory_agent_programme.verified_personal_packs(v_programme,child,v_month)=0;
-  perform factory_agent_programme.retail_command(v_programme,null,v_employee,'retail_approve',args||jsonb_build_object('receipt_id',facts->'id','reason','Verified against fixture ledger'),v_at);
+  perform factory_agent_programme.retail_command(v_programme,null,v_employee,'retail_approve',args||jsonb_build_object('receipt_id',facts->'id','verified_reference','QA seller invoice 40','reason','Verified against fixture ledger'),v_at);
   assert factory_agent_programme.verified_personal_packs(v_programme,child,v_month)=40;
   facts:=factory_agent_programme.earnings_snapshot(v_programme,v_agent,v_month,'agent_referral');
   assert jsonb_array_length(facts)=1 and (facts#>>'{0,amount}')::numeric=6.40;
@@ -232,13 +232,23 @@ begin
    perform public.factory_agentship_portal(v_slug,v_issuer,v_subject_two,'qa2@example.test','trade','retail_submit',args||jsonb_build_object('request_id',gen_random_uuid()));
    raise exception 'Foreign retail evidence accepted';
   exception when no_data_found or insufficient_privilege then null; end;
-  perform public.factory_agentship_trade_admin(v_programme,'retail_approve',jsonb_build_object('id',v_order,'receipt_id',v_retail,'reason','Confirmed against redacted invoice','request_id',gen_random_uuid()));
+  perform public.factory_agentship_trade_admin(v_programme,'retail_approve',jsonb_build_object('id',v_order,'receipt_id',v_retail,'verified_reference','QA seller 907','reason','Confirmed against redacted invoice','request_id',gen_random_uuid()));
   perform public.factory_agentship_trade_admin(v_programme,'retail_refund',jsonb_build_object('id',v_order,'receipt_id',v_retail,'packs',2,'reason','Two packs credited','request_id',gen_random_uuid()));
   assert (select quantity_packs from factory_agent_programme.retail_evidence where source_id=v_retail)=8;
   begin
    perform public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','trade','retail_submit',args||jsonb_build_object('packs',28,'reference','QA over-claim','request_id',gen_random_uuid()));
    raise exception 'Excess stock accepted';
   exception when sqlstate '55000' then null; end;
+  facts:=public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','trade','retail_submit',
+    args||jsonb_build_object('packs',1,'reference','Alternate agent label','request_id',gen_random_uuid()));
+  begin
+   perform public.factory_agentship_trade_admin(v_programme,'retail_approve',jsonb_build_object('id',v_order,'receipt_id',facts->'id','reason','QA duplicate',
+    'verified_reference','  qa SELLER 907 ','request_id',gen_random_uuid()));
+   raise exception 'Duplicate verified sale accepted';
+  exception when unique_violation then null; end;
+  perform public.factory_agentship_trade_admin(v_programme,'retail_reject',jsonb_build_object('id',v_order,'receipt_id',facts->'id','reason','Duplicate external receipt','request_id',gen_random_uuid()));
+  assert exists(select from jsonb_array_elements(public.factory_agentship_trade_admin(v_programme,'order_detail',jsonb_build_object('id',v_order))->'retail_receipts') r where r->>'verified_reference'='QA seller 907');
+  assert not exists(select from jsonb_array_elements(public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','trade','order_detail',jsonb_build_object('id',v_order))->'retail_receipts') r where r->>'verified_reference' is not null);
   captured:=jsonb_build_object('retail_detail',public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','trade','order_detail',jsonb_build_object('id',v_order)));
   perform public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','referral_link','{}');
   captured:=captured||jsonb_build_object('session',public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,'qa1@example.test','session'),
