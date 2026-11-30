@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-12-01 — Permanent Staging Auth mail cutover
+
+FeedX enabled the shared Staging Send Email Hook after successful first-password staff and privileged Owner sign-ins. An Idamans verification email reached the approved Gmail Inbox through the permanent configuration. [Evidence and rollback](docs/contracts/transactional-email.md#permanent-staging-activation)
+
 ## 2026-11-30 — Branded Staging Auth email
 
 FeedX Staging resolves staff authentication mail through the employee identity and native invitation authorities. Agent and operational delivery retain their scoped recipient lists. Both verified senders passed Gmail SPF, DKIM and DMARC checks under monitoring policies. [Transactional email contract](docs/contracts/transactional-email.md)
