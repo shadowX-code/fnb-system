@@ -58,11 +58,21 @@ async function matchesRecord(resolver, name, record, sending) {
   return answers.includes(expected);
 }
 
-function hasCompleteSendingRecords(sending) {
+function sendingRecords(rows, domain) {
+  const issued = rows.filter(row => ["SPF", "DKIM"].includes(row?.record))
+    .map(row => ({ ...row, host: recordHost(row.name, domain) }));
+  const spf = issued.filter(row => row.record === "SPF");
+  const legacy = spf.some(mx => mx.type === "MX" && mx.host &&
+    spf.some(txt => txt.type === "TXT" && txt.host === mx.host));
+  const cnames = spf.filter(row => row.type === "CNAME" && typeof row.value === "string");
+  const shared = cnames.find(row => hostname(row.value) === "send.forge.rmta.net");
+  const regional = cnames.find(row => /^rsend-[a-z0-9-]+\.forge\.rmta\.net$/.test(hostname(row.value)));
+  // A legacy MX/TXT setup can advertise a separate, optional migration to Forge.
+  // On new Forge domains the shared and regional aliases are both sending records.
+  const sending = legacy && !regional ? issued.filter(row => row !== shared) : issued;
+  const cnameSet = regional ? Boolean(shared && shared.host !== regional.host) : cnames.some(row => row !== shared);
   const dkim = sending.some(row => row.record === "DKIM" && ["TXT", "CNAME"].includes(row.type));
-  const spf = sending.filter(row => row.record === "SPF");
-  return dkim && (spf.some(row => row.type === "CNAME") ||
-    spf.some(mx => mx.type === "MX" && spf.some(txt => txt.type === "TXT" && txt.host === mx.host)));
+  return { sending, complete: dkim && (regional ? cnameSet : legacy || cnameSet) };
 }
 
 export async function checkConfiguration(config, resolver) {
@@ -78,12 +88,8 @@ export async function checkConfiguration(config, resolver) {
     check(entry.status === "verified" && entry.capabilities?.sending === "enabled", domain + " verified for sending");
     check(entry.open_tracking === false && entry.click_tracking === false, domain + " open/click tracking disabled");
     const rows = Array.isArray(entry.records) ? entry.records : [];
-    // Resend also returns its optional Forge activation CNAME as an SPF row.
-    const sending = rows.filter(row => ["SPF", "DKIM"].includes(row?.record))
-      .filter(row => !(row.record === "SPF" && row.type === "CNAME" &&
-        typeof row.value === "string" && hostname(row.value) === "send.forge.rmta.net"))
-      .map(row => ({ ...row, host: recordHost(row.name, domain) }));
-    check(hasCompleteSendingRecords(sending), domain + " provider supplied a complete SPF and DKIM record set");
+    const { sending, complete } = sendingRecords(rows, domain);
+    check(complete, domain + " provider supplied a complete SPF and DKIM record set");
     for (const row of sending) {
       if (!row.host || !["TXT", "MX", "CNAME"].includes(row.type) || typeof row.value !== "string" || !row.value) {
         check(false, domain + " invalid provider sending record");
@@ -135,12 +141,12 @@ async function providerConfiguration(env, fetcher) {
 export async function run(args, { env = process.env, fetcher = fetch, resolver = new Resolver({ timeout: 3000, tries: 2 }), log = console.log } = {}) {
   if (args.length === 1 && args[0] === "--dns-only") {
     for (const domain of domains) {
-      const status = await Promise.all([["send", "MX"], ["send", "TXT"], ["send", "CNAME"],
+      const status = await Promise.all([["rsend", "CNAME"], ["send", "MX"], ["send", "TXT"], ["send", "CNAME"],
         ["resend._domainkey", "TXT"], ["resend._domainkey", "CNAME"]].map(async ([label, type]) =>
         label + " " + type + "=" + (await records(resolver, label + "." + domain, type)).length));
       log(domain + " · " + status.join(", ") + ", DMARC=" + await dmarcPolicy(resolver, domain));
     }
-    log("INCOMPLETE  DNS inventory uses default labels. Supply provider settings to verify actual records and webhook.");
+    log("INCOMPLETE  DNS inventory covers Staging sending labels. Supply provider settings to verify actual records and webhook.");
     return 1;
   }
 

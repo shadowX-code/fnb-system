@@ -57,6 +57,35 @@ test("the optional Forge activation record neither blocks ordinary sending nor s
   assert.ok((await checkConfiguration(config, resolver)).some(row => !row.ok && row.label.includes("complete SPF")));
 });
 
+test("Tokyo CNAME-only sending requires the regional and shared aliases for both brands", async () => {
+  const { config, resolver, answers } = fixtures();
+  const aliases = { rsend: "rsend-apne1.forge.rmta.net", send: "send.forge.rmta.net" };
+  for (const domain of config.domains) {
+    domain.records = [{ record: "DKIM", type: "TXT", name: "resend._domainkey", value: "p=fixture", status: "verified" }];
+    answers["TXT resend._domainkey." + domain.name] = [["p=fixture"]];
+    for (const [name, value] of Object.entries(aliases)) {
+      domain.records.push({ record: "SPF", type: "CNAME", name, value, status: "verified" });
+      answers["CNAME " + name + "." + domain.name] = [value + "."];
+    }
+  }
+  assert.deepEqual((await checkConfiguration(config, resolver)).filter(row => !row.ok), []);
+  for (const domain of config.domains) {
+    for (const [name, target] of Object.entries(aliases)) {
+      const key = "CNAME " + name + "." + domain.name;
+      for (const wrong of [[], ["unrelated.example"]]) {
+        answers[key] = wrong;
+        const failures = (await checkConfiguration(config, resolver)).filter(row => !row.ok);
+        assert.deepEqual(failures.map(row => row.label), [name + "." + domain.name + " CNAME matches provider DNS"]);
+      }
+      answers[key] = [target];
+      const incomplete = structuredClone(config);
+      const entry = incomplete.domains.find(item => item.name === domain.name);
+      entry.records = entry.records.filter(row => row.name !== name);
+      assert.ok((await checkConfiguration(incomplete, resolver)).some(row => !row.ok && row.label.startsWith(domain.name + " provider supplied a complete SPF")));
+    }
+  }
+});
+
 test("fails closed for an incomplete sender, conflicting SPF, stale records, incorrect priority/target and DMARC", async () => {
   const { config, resolver, answers } = fixtures();
   const [feedx, idamans] = config.domains;
