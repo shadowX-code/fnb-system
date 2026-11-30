@@ -80,7 +80,7 @@ function ResolvedPrices({ prices }) {
           {price?.status === "priced" ? `${money(price.unit_amount)} / pack`
             : priceStates[price?.status] || "Calculating…"}
         </dd>
-        {price && <dd className="type-caption text-text-secondary">{price.rule_source === "product_override" ? "Product override" : "Programme default"}</dd>}
+        {price && <dd className="type-caption text-text-secondary">{price.rule_source === "product_override" ? "Product override" : price.rule_source === "rank_override" ? "Rank override" : "Programme default"}</dd>}
       </div>;
     })}
   </dl>;
@@ -205,6 +205,7 @@ function PolicyFields({ form, setForm, data, disabled, tab, idamans, edited }) {
               onChange={(event) => updateTier(tier.key, { name: event.target.value })} /> },
           ...[
             { key: "minimum_packs", label: "Volume threshold (packs)", step: 1, max: 2147483647 },
+            ...(settings.agent_referral ? [{ key: "agent_referral_percent", label: "Agent referral (%)", step: 0.0001, max: 100 }] : []),
             { key: "rebate_percent", label: "Rebate (%)", step: 0.0001, max: 100 },
             { key: "consignment_limit_packs", label: "Consignment limit (packs)", step: 1, max: 2147483647 },
           ].map((column) => ({ ...column, render: (tier) =>
@@ -224,14 +225,32 @@ function PolicyFields({ form, setForm, data, disabled, tab, idamans, edited }) {
               onClick={() => updateSettings({ tiers: settings.tiers.filter((row) => row.key !== tier.key) })}>Remove</button> }] : []),
         ]} />
         {!disabled && <button className="btn-secondary" type="button" onClick={() => updateSettings({
-          tiers: [...settings.tiers, { key: crypto.randomUUID(), name: "", minimum_packs: null, rebate_percent: 0, consignment_limit_packs: 0 }],
+          tiers: [...settings.tiers, { key: crypto.randomUUID(), name: "", minimum_packs: null, ...(settings.agent_referral && { agent_referral_percent: 0 }), rebate_percent: 0, consignment_limit_packs: 0 }],
         })}><Plus size={15} /> Add Tier</button>}
+        {settings.agent_referral && <>
+          <Field label="Monthly personal sales qualification (packs)"><input className={inputClass()} type="number" min="1" step="1"
+            value={settings.agent_referral.minimum_personal_packs ?? ""} onChange={(e) => updateSettings({agent_referral: {minimum_personal_packs: numberValue(e.target.value)}})} /></Field>
+          <p className="type-body-sm text-text-secondary">Agent Referral requires verified personal sales. Activation requires owner clearance for evidence, transaction basis and compliance.</p>
+          <details><summary className="cursor-pointer font-semibold">Rank pricing overrides</summary>
+            <p className="type-body-sm">Leave blank to use programme pricing. Product overrides take priority.</p>
+            <FactoryTable rows={settings.tiers} rowKey={t => t.key} columns={[
+              { key: "name", label: "Rank", render: t => t.name },
+              ...[["wholesale","Wholesale discount"],["consignment","Consignment discount"],["referral","Customer commission"]].map(([mode,title]) => ({
+                key:mode,label:title+" (%)",render:t => <input className={inputClass()} aria-label={t.name+" "+title} type="number" min="0" max="100" step="0.0001"
+                  placeholder="Default" value={t.pricing_percent?.[mode] ?? ""} onChange={e => {
+                    const pricing = {...t.pricing_percent};
+                    if(e.target.value==="") delete pricing[mode]; else pricing[mode]=numberValue(e.target.value);
+                    updateTier(t.key,{pricing_percent:pricing});
+                  }} />
+              }))
+            ]} /></details>
+        </>}
         <Select label="Monthly rebate tier calculation" value={settings.rebate_tier_basis || "monthly_volume"}
           options={[["monthly_volume", "Eligible volume in the month"], ["transaction_tier", "Tier recorded on each transaction"]]}
           onChange={(rebate_tier_basis) => updateSettings({ rebate_tier_basis })} />
         <label className="flex items-center gap-2 type-body-sm font-semibold">
           <input type="checkbox" checked={settings.referral_rebate} onChange={(event) => updateSettings({ referral_rebate: event.target.checked })} />
-          Apply tier rebates to Direct Referral
+          Apply tier rebates to Customer Referral
         </label>
       </Section>
     </div>
@@ -293,7 +312,7 @@ function PricingPreview({ programme, data }) {
     {error && <p role="alert" className="type-body-sm text-danger">{error}</p>}
     {price && <p role="status" className="type-body-sm text-text-secondary">
       <strong className="text-text-primary">{money(price.unit_amount)} per pack</strong>
-      {" · "}{price.rule_source === "product_override" ? "Product override" : "Programme default"}
+      {" · "}{price.rule_source === "product_override" ? "Product override" : price.rule_source === "rank_override" ? "Rank override" : "Programme default"}
       {" · "}Version {price.policy_version} · effective {formatDateDisplay(price.effective_from)}
     </p>}
   </Section>;

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.2.0
+  version: 1.3.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -168,7 +168,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/ProfileInput' }
+            schema: { $ref: '#/components/schemas/ApplicationInput' }
             example: { kind: business, contact_name: Example Contact, business_name: Example Retail, phone: '+60 12 345 6789', sales_channels: [Retail, Online] }
       responses:
         '200': { $ref: '#/components/responses/Application' }
@@ -323,9 +323,20 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/EarningsIntent' }
-            example: { action: earnings_dashboard, data: { month: '2026-11' } }
+            examples:
+              monthlyReport:
+                value: { action: earnings_dashboard, data: { month: '2026-11' } }
+              hypotheticalMonth:
+                value: { action: simulate, data: { sku_id: a402bba2-bc47-4d32-8f5d-13003497bea0, wholesale: 100, consignment: 5, customer_referral: 5, active_agents: 2, average_packs: 10, direct_mode: wholesale } }
       responses:
-        '200': { $ref: '#/components/responses/CommandResult' }
+        '200':
+          description: Action-specific result for the authenticated Agent.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - { $ref: '#/components/schemas/SimulatorResult' }
+                  - { type: object, additionalProperties: true }
         default: { $ref: '#/components/responses/Error' }
   /storefront:
     post:
@@ -430,12 +441,57 @@ components:
           enum: [order_list, order_detail, order_submit, order_payment, order_cancel, order_return_request, consignment_list, consignment_detail, consignment_request, consignment_cancel, consignment_receive, consignment_sale_declare, consignment_disposition_request, consignment_settlement_list, consignment_settlement_detail, consignment_settlement_payment, trade_payment_instructions]
         data: { type: object, additionalProperties: true }
     EarningsIntent:
+      description: agent_invitation accepts empty data and returns the member's persistent invitation code after clearance. simulate accepts SimulatorInput and returns SimulatorResult without recording activity. earnings_dashboard returns separate customer and agent commissions, verified personal packs, direct application statuses and monthly history.
       type: object
       additionalProperties: false
       required: [action, data]
       properties:
-        action: { enum: [earnings_dashboard, earnings_statement, referral_link, notification_read] }
+        action: { enum: [earnings_dashboard, earnings_statement, referral_link, notification_read, agent_invitation, simulate] }
         data: { type: object, additionalProperties: true }
+    SimulatorInput:
+      type: object
+      additionalProperties: false
+      required: [sku_id, wholesale, consignment, customer_referral, active_agents, average_packs, direct_mode]
+      properties:
+        sku_id: { $ref: '#/components/schemas/Id' }
+        wholesale: { $ref: '#/components/schemas/ScenarioQuantity' }
+        consignment: { $ref: '#/components/schemas/ScenarioQuantity' }
+        customer_referral: { $ref: '#/components/schemas/ScenarioQuantity' }
+        active_agents: { $ref: '#/components/schemas/ScenarioQuantity' }
+        average_packs: { $ref: '#/components/schemas/ScenarioQuantity' }
+        direct_mode: { enum: [wholesale, consignment, referral] }
+    ScenarioQuantity: { type: integer, minimum: 0, maximum: 1000000 }
+    SimulatorResult:
+      type: object
+      required: [currency, policy_version, rank, rank_packs, verified_packs, qualified, referral_active, rate, rebate_rate, reference_price, resale_margin, customer_commission, rebate, agent_commission, total]
+      properties:
+        currency: { const: MYR }
+        policy_version: { type: integer }
+        rank: { type: string }
+        rank_packs: { type: integer }
+        verified_packs: { type: integer }
+        qualified: { type: boolean }
+        referral_active: { type: boolean }
+        rate: { type: number }
+        rebate_rate: { type: number }
+        reference_price: { type: number }
+        resale_margin: { type: number }
+        customer_commission: { type: number }
+        rebate: { type: number }
+        agent_commission: { type: number }
+        total: { type: number }
+    Rank:
+      type: object
+      required: [key, name, minimum_packs, rebate_percent, consignment_limit_packs]
+      properties:
+        key: { type: string }
+        name: { type: string }
+        minimum_packs: { type: integer }
+        rebate_percent: { type: number }
+        agent_referral_percent: { type: number }
+        consignment_limit_packs: { type: integer }
+        benefits: { type: array, items: { type: string } }
+        pricing_percent: { type: object, additionalProperties: { type: number } }
     StorefrontIntent:
       type: object
       additionalProperties: false
@@ -469,9 +525,20 @@ components:
         token_type: { type: string }
     Id: { type: string, format: uuid }
     MembershipStatus: { type: string, enum: [pending_activation, active, suspended, terminated] }
-    ProfileInput:
+    ApplicationInput:
+      description: Profile input at first submission, optionally including an original Agent invitation. Retries cannot reassign it.
       type: object
-      additionalProperties: false
+      allOf:
+        - $ref: '#/components/schemas/ProfileFields'
+      properties:
+        invitation_code: { type: string, pattern: '^a-[a-f0-9]{32}$' }
+      unevaluatedProperties: false
+    ProfileInput:
+      allOf:
+        - $ref: '#/components/schemas/ProfileFields'
+      unevaluatedProperties: false
+    ProfileFields:
+      type: object
       required: [kind, contact_name, sales_channels]
       properties:
         kind: { enum: [individual, business] }
@@ -502,6 +569,7 @@ components:
       type: object
       required: [id, version, title, terms, effective_from, accepted_at]
       properties:
+        history: { type: array, items: { type: object, required: [version,title,accepted_at], properties: { version: { type: integer }, title: { type: string }, accepted_at: { type: string, format: date-time } } } }
         id: { $ref: '#/components/schemas/Id' }
         version: { type: integer }
         title: { type: string }
@@ -512,6 +580,10 @@ components:
       type: object
       required: [programme_code, programme_name, policy_version, effective_from, minimum_wholesale_packs, settlement_cycle, tier, consignment_approval, consignment_limit_packs, available_modes]
       properties:
+        ranks: { type: array, items: { $ref: '#/components/schemas/Rank' } }
+        pricing_defaults: { type: object, additionalProperties: { type: object, required: [kind,value], properties: { kind: { enum: [fixed, percentage] }, value: { type: number } } } }
+        agent_referral_active: { type: boolean }
+        agent_referral_minimum: { type: [integer, 'null'] }
         programme_code: { type: string }
         programme_name: { type: string }
         policy_version: { type: integer }

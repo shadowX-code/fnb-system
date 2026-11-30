@@ -249,7 +249,7 @@ function recordActions(detailAction, row) {
 }
 
 const orderTabs = [{ value: "wholesale", label: "Wholesale" }, { value: "referral", label: "Direct referral" }];
-const settlementTabs = [{ value: "consignment", label: "Consignment" }, { value: "rebate", label: "Monthly rebates" }, { value: "commission", label: "Referral commission" }];
+const settlementTabs = [{ value: "consignment", label: "Consignment" }, { value: "rebate", label: "Monthly rebates" }, { value: "commission", label: "Customer referral" }, { value: "agent_referral", label: "Agent referral" }];
 const lists = {
   orders: { list: "order_list", detail: "order_detail", empty: "No orders match these filters" },
   consignment: { list: "consignment_list", detail: "consignment_detail", empty: "No consignment requests match these filters" },

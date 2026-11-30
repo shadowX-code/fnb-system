@@ -102,3 +102,14 @@ An active Agent with the current agreement can read `GET /idamans/workspace`. Th
 - Verify the gateway responses are private and non-cacheable and the portal keeps tokens out of URLs, logs and browser storage.
 
 The Idamans Staging commercial pilot needs an approved Legal Entity, a canonical 120g retail SKU for each eligible product, verified sachet composition, commercial reference prices, an effective agreement and a published policy. The existing S9 Dried Shrimp Sambal 1kg SKU is unsuitable.
+
+
+## V1.3 authenticated workspace
+
+The Idamans server forwards the signed-in Agent's session for every command. Internal Portal navigation retains the shell, revalidates data per route, and rechecks membership when the browser regains visibility or returns from its page cache. Sign-out, revocation and identity changes clear the workspace.
+
+The catalogue includes resolved per-pack prices for allowed modes. Orders accept optional status and mode filters. Consignment lists expose committed, unsold and sold-unpaid quantities. Settlement lists include issued payable balance, nearest due date, confirmed sales awaiting a statement, and historic settled total across the scoped list. The programme response includes effective rank benefits. Agreement history belongs only to the signed-in member.
+
+Use earnings action `agent_invitation` with empty data to obtain a direct Agent invitation after clearance. Share the Agent origin's `/apply?invite=<code>`. Send `invitation_code` alongside the new application profile. Keep the Customer Referral storefront on its existing separate route. The earnings dashboard returns personal verified volume, applicable minimum, direct application statuses, statement history and six months of personal product volume.
+
+Use `simulate` with the eligible SKU, wholesale packs, settled consignment packs, customer referral packs, direct active agent count, average monthly eligible packs per direct agent, and selected direct transaction mode. Model one SKU at a time. The result is hypothetical, uses the caller's effective per-pack prices for scenario assumptions and creates no payable records. Missing policy or reference price returns 404. See the [versioned contract](agent-portal-v1.openapi.yaml) and [rollback acceptance scenarios](../../qa/staging/factoryAgentshipV2.rollback.sql).

@@ -5,7 +5,7 @@ const operations = {
     "consignment_disposition_request", "consignment_settlement_list", "consignment_settlement_detail",
     "consignment_settlement_payment", "trade_payment_instructions",
   ]),
-  earnings: new Set(["earnings_dashboard", "earnings_statement", "referral_link", "notification_read"]),
+  earnings: new Set(["earnings_dashboard", "earnings_statement", "referral_link", "notification_read", "agent_invitation", "simulate"]),
   storefront: new Set(["storefront_catalogue", "storefront_submit", "storefront_status", "storefront_payment"]),
 };
 
