@@ -147,14 +147,17 @@ it("keeps a direct canonical pathname as the requested destination through sign-
   expect(window.location.hash).toBe("");
 });
 
-it("retains password recovery without Admin master-data bootstrap", async () => {
-  visit("#type=recovery&access_token=fixture-access&refresh_token=fixture-refresh");
-  render(<App />);
-  await waitFor(() => expect(window.location.pathname).toBe("/setup-password"));
-  expect(mocks.recovery).toHaveBeenCalledWith({ accessToken: "fixture-access", refreshToken: "fixture-refresh" });
-  expect(mocks.reads).not.toHaveBeenCalled();
-  expect(mocks.crewMount).not.toHaveBeenCalled();
-});
+it.each([["invite", "Create your password"], ["recovery", "Reset your password"]])(
+  "opens the %s password form without Admin master-data bootstrap", async (type, heading) => {
+    visit(`#type=${type}&access_token=fixture-access&refresh_token=fixture-refresh`);
+    render(<App />);
+    await waitFor(() => expect(window.location.pathname).toBe("/setup-password"));
+    expect(await screen.findByRole("heading", { name: heading })).toBeTruthy();
+    expect(mocks.recovery).toHaveBeenCalledWith({ accessToken: "fixture-access", refreshToken: "fixture-refresh" });
+    expect(mocks.reads).not.toHaveBeenCalled();
+    expect(mocks.crewMount).not.toHaveBeenCalled();
+  },
+);
 
 it("discards a pending Admin session restoration when entering Crew", async () => {
   let resolve;

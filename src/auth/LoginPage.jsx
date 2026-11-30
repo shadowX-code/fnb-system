@@ -218,7 +218,9 @@ export default function LoginPage() {
                 </button>
               </div>
 
-              {error ? <div className="feedx-auth-alert feedx-auth-alert-error">{error}</div> : null}
+              {(error || (auth.source === "password-link-error" && auth.error)) ? (
+                <div role="alert" className="feedx-auth-alert feedx-auth-alert-error">{error || auth.error}</div>
+              ) : null}
               {message ? <div className="feedx-auth-alert feedx-auth-alert-success">{message}</div> : null}
 
               <button className="feedx-signin-button group" type="submit" disabled={isSubmitting}>

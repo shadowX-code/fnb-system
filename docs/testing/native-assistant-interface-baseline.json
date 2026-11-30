@@ -434,7 +434,7 @@
     "src/features/sales-purchase/utils/analytics.js": "115e56907e9aeaee3f15c62308464ee7d7363d5027b0847189332d6f5261b5db",
     "src/features/sales-purchase/utils/assetReadModel.js": "95eba52acf0d2bcf2e1dba669c3a8f29389d6eacf57e752d8977a3fb17c77e16",
     "src/features/space-station/SpaceStationPage.jsx": "e1c2ff4713c0bba5927a181ab18610de078c45f137e3dae591ad80a4fd01ade9",
-    "src/lib/supabase.ts": "4dcbefc0498470e9ecfe3ea41dafff0f485d8a27c7e0465ecf16fc438a23d72a",
+    "src/lib/supabase.ts": "a78b6c231c9517463a30bb61c27601ac54f0f078dc067ce4124eb2d3d45acb8c",
     "src/services/assetTrackingService.js": "dbfd75ba2d7b92759614884168d71b467301e79c80a8732b53b28a8c6f27395f",
     "src/services/auditLogService.js": "493aba03d3ae44b8900b4d9683ac9129f658f5233be419a746f1912e60f6524a",
     "src/services/brandService.js": "1afcb16fa77737f8f8a57aca25935a48487e5f27e4ecaf9f5ff7295b26574f77",

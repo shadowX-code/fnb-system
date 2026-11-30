@@ -2,18 +2,11 @@ import { traceFactoryRequest } from "../features/factory/utils/factoryRuntimePer
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { authService } from "./authService.js";
 import { isProtectedRoleProfile } from "./rbac.js";
+import { readPasswordSetupCallback } from "./passwordSetupCallback.js";
 
 const AuthContext = createContext(null);
-
-function readRecoveryCallback() {
-  const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-  const queryParams = new URLSearchParams(window.location.search);
-  const type = hashParams.get("type") || queryParams.get("type");
-  const accessToken = hashParams.get("access_token") || queryParams.get("access_token");
-  const refreshToken = hashParams.get("refresh_token") || queryParams.get("refresh_token");
-  if (!["invite", "recovery"].includes(type) || !accessToken || !refreshToken) return null;
-  return { accessToken, refreshToken };
-}
+const pendingCallback = Symbol("pending password callback");
+const failedCallback = Symbol("failed password callback");
 
 function clearAuthCallbackUrl() {
   window.history.replaceState(null, "", `${window.location.origin}/#dashboard`);
@@ -30,7 +23,7 @@ export function AuthProvider({ children }) {
   const [permissions, setPermissions] = useState([]);
   const [source, setSource] = useState("loading");
   const [passwordRecovery, setPasswordRecovery] = useState(false);
-  const passwordRecoveryRef = useRef(false);
+  const setupSubjectRef = useRef(null);
   const currentUserRef = useRef(null);
   const currentProfileRef = useRef(null);
   const contextRequestRef = useRef(0);
@@ -83,7 +76,7 @@ export function AuthProvider({ children }) {
     } catch (loadError) {
       if (contextRequestRef.current !== requestId) return;
       if (authService.isPasswordSetupRequiredError(loadError)) {
-        passwordRecoveryRef.current = true;
+        setupSubjectRef.current = nextSession.user.id;
         setPasswordRecovery(true);
         setProfile(null);
         setPermissions([]);
@@ -107,30 +100,45 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     let ignore = false;
     let sawAuthEvent = false;
-    const recoveryCallback = readRecoveryCallback();
-    if (recoveryCallback) passwordRecoveryRef.current = true;
+    const recoveryCallback = readPasswordSetupCallback(window.location);
+    if (recoveryCallback) setupSubjectRef.current = pendingCallback;
     const initialLoad = recoveryCallback
-      ? authService.setSessionFromRecoveryTokens(recoveryCallback).then((recoverySession) => {
-          if (ignore) return;
+      ? (async () => {
+          if (recoveryCallback.type === "invalid") throw Error("Invalid password link");
+          const { accessToken, refreshToken } = recoveryCallback;
+          const recoverySession = await authService.setSessionFromRecoveryTokens({ accessToken, refreshToken });
+          if (ignore || setupSubjectRef.current !== pendingCallback) return;
+          if (!recoverySession?.user?.id) throw Error("Missing password setup session");
           setSession(recoverySession);
-          setUser(recoverySession?.user ?? null);
-          passwordRecoveryRef.current = true;
+          setUser(recoverySession.user);
+          setupSubjectRef.current = recoverySession.user.id;
           setPasswordRecovery(true);
           setProfile(null);
           setPermissions([]);
-          setSource("password-recovery");
+          setSource(recoveryCallback.type === "invite" ? "password-invitation" : "password-recovery");
           setSetupPasswordUrl();
           setLoading(false);
           setContextLoading(false);
-        })
+        })()
       : traceFactoryRequest("startup.session", () => authService.getSession(), { kind: "startup" }).then((initialSession) => {
           if (!ignore && !sawAuthEvent) loadContext(initialSession);
         });
 
     initialLoad
       .catch((sessionError) => {
-        console.error("Unable to load auth session", sessionError);
-        if (!ignore && !sawAuthEvent) {
+        if (ignore) return;
+        if (recoveryCallback && setupSubjectRef.current === pendingCallback) {
+          setupSubjectRef.current = failedCallback;
+          setPasswordRecovery(false);
+          setSession(null);
+          setUser(null);
+          setSource("password-link-error");
+          setError("This password link could not be opened. Request a new link to continue.");
+          clearAuthCallbackUrl();
+          setContextLoading(false);
+          setLoading(false);
+        } else if (!recoveryCallback && !sawAuthEvent) {
+          console.error("Unable to load auth session", sessionError);
           setError("Unable to load login session.");
           setLoading(false);
         }
@@ -139,6 +147,8 @@ export function AuthProvider({ children }) {
     const { data } = authService.onAuthStateChange((event, nextSession) => {
       if (ignore) return;
       sawAuthEvent = true;
+      if (recoveryCallback && event === "INITIAL_SESSION") return;
+      if (setupSubjectRef.current === failedCallback && event !== "SIGNED_OUT") return;
       const currentUser = currentUserRef.current;
       const currentProfile = currentProfileRef.current;
       if (import.meta.env.DEV) {
@@ -149,12 +159,12 @@ export function AuthProvider({ children }) {
           hasProfile: Boolean(currentProfile),
         });
       }
-      if (event === "PASSWORD_RECOVERY") {
+      if (event === "PASSWORD_RECOVERY" && nextSession?.user?.id) {
         contextRequestRef.current += 1;
         pendingContextRef.current = null;
         setSession(nextSession);
         setUser(nextSession?.user ?? null);
-        passwordRecoveryRef.current = true;
+        setupSubjectRef.current = nextSession.user.id;
         setPasswordRecovery(true);
         setProfile(null);
         setPermissions([]);
@@ -162,6 +172,14 @@ export function AuthProvider({ children }) {
         setSetupPasswordUrl();
         setLoading(false);
         setContextLoading(false);
+        return;
+      }
+      if (event === "SIGNED_OUT" || (setupSubjectRef.current && setupSubjectRef.current !== pendingCallback &&
+        nextSession?.user?.id && nextSession.user.id !== setupSubjectRef.current)) {
+        if (setupSubjectRef.current) clearAuthCallbackUrl();
+        setupSubjectRef.current = null;
+        setPasswordRecovery(false);
+        loadContext(event === "SIGNED_OUT" ? null : nextSession);
         return;
       }
       if (event === "TOKEN_REFRESHED" && nextSession?.user?.id === currentUser?.id) {
@@ -174,11 +192,12 @@ export function AuthProvider({ children }) {
         setUser(nextSession.user);
         return;
       }
-      if (!passwordRecoveryRef.current) loadContext(nextSession, { force: event === "USER_UPDATED" });
+      if (!setupSubjectRef.current) loadContext(nextSession, { force: event === "USER_UPDATED" });
     });
 
     return () => {
       ignore = true;
+      setupSubjectRef.current = null;
       contextRequestRef.current += 1;
       pendingContextRef.current = null;
       data.subscription.unsubscribe();
@@ -187,22 +206,31 @@ export function AuthProvider({ children }) {
 
   async function completePasswordSetup(newPassword) {
     setError("");
-    await authService.updatePassword(newPassword);
-    const setupSession = await authService.getSession();
-    const setupUser = setupSession?.user ?? user;
-    if (await authService.requiresEmployeePasswordSetup(setupUser)) {
-      await authService.completeEmployeePasswordSetup(setupUser);
+    const subject = setupSubjectRef.current;
+    async function currentSetupSession() {
+      const current = await authService.getSession();
+      if (!current?.user?.id || current.user.id !== subject || setupSubjectRef.current !== subject) {
+        throw Error("Your password setup session has ended. Open a new password link to continue.");
+      }
+      return current;
     }
+    await currentSetupSession();
+    await authService.updatePassword(newPassword);
+    const setupSession = await currentSetupSession();
+    if (await authService.requiresEmployeePasswordSetup(setupSession.user)) {
+      await currentSetupSession();
+      await authService.completeEmployeePasswordSetup(setupSession.user);
+    }
+    const current = await currentSetupSession();
     clearAuthCallbackUrl();
-    passwordRecoveryRef.current = false;
+    setupSubjectRef.current = null;
     setPasswordRecovery(false);
-    const initialSession = await authService.getSession();
-    await loadContext(initialSession);
+    await loadContext(current);
   }
 
   async function cancelPasswordSetup() {
     clearAuthCallbackUrl();
-    passwordRecoveryRef.current = false;
+    setupSubjectRef.current = null;
     setPasswordRecovery(false);
     await signOut();
   }
@@ -225,7 +253,7 @@ export function AuthProvider({ children }) {
     setError("");
     try {
       const result = await authService.signInWithPassword({ email, password });
-      passwordRecoveryRef.current = false;
+      setupSubjectRef.current = null;
       setPasswordRecovery(false);
       await loadContext(result.session);
       return result;
@@ -235,7 +263,7 @@ export function AuthProvider({ children }) {
   }
 
   async function signOut() {
-    passwordRecoveryRef.current = false;
+    setupSubjectRef.current = null;
     setPasswordRecovery(false);
     await authService.signOut();
     await loadContext(null);
