@@ -78,7 +78,10 @@ export async function checkConfiguration(config, resolver) {
     check(entry.status === "verified" && entry.capabilities?.sending === "enabled", domain + " verified for sending");
     check(entry.open_tracking === false && entry.click_tracking === false, domain + " open/click tracking disabled");
     const rows = Array.isArray(entry.records) ? entry.records : [];
+    // Resend also returns its optional Forge activation CNAME as an SPF row.
     const sending = rows.filter(row => ["SPF", "DKIM"].includes(row?.record))
+      .filter(row => !(row.record === "SPF" && row.type === "CNAME" &&
+        typeof row.value === "string" && hostname(row.value) === "send.forge.rmta.net"))
       .map(row => ({ ...row, host: recordHost(row.name, domain) }));
     check(hasCompleteSendingRecords(sending), domain + " provider supplied a complete SPF and DKIM record set");
     for (const row of sending) {

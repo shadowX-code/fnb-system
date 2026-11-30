@@ -48,6 +48,15 @@ test("accepts both DNS forms, priority, case-insensitive hostnames and split TXT
   assert.deepEqual((await checkConfiguration(config, resolver)).filter(row => !row.ok), []);
 });
 
+test("the optional Forge activation record neither blocks ordinary sending nor satisfies its SPF check", async () => {
+  const { config, resolver } = fixtures();
+  const domain = config.domains[0];
+  domain.records.push({ record: "SPF", name: "mail", type: "CNAME", value: "send.forge.rmta.net", status: "not_started" });
+  assert.deepEqual((await checkConfiguration(config, resolver)).filter(row => !row.ok), []);
+  domain.records = domain.records.filter(row => row.type !== "MX" && !(row.record === "SPF" && row.type === "TXT"));
+  assert.ok((await checkConfiguration(config, resolver)).some(row => !row.ok && row.label.includes("complete SPF")));
+});
+
 test("fails closed for an incomplete sender, conflicting SPF, stale records, incorrect priority/target and DMARC", async () => {
   const { config, resolver, answers } = fixtures();
   const [feedx, idamans] = config.domains;
