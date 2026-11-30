@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-11-30 — Branded Staging Auth email
+
+FeedX Staging resolves staff authentication mail through the employee identity and native invitation authorities. Agent and operational delivery retain their scoped recipient lists. Both verified senders passed Gmail SPF, DKIM and DMARC checks under monitoring policies. [Transactional email contract](docs/contracts/transactional-email.md)
+
 ## 2026-11-30 — Idamans V2.0 draft and Agent workspace
 
 Factory Agentship adds direct Agent attribution, policy-specific owner clearance, monthly evidence-backed statements and read-only simulations. The Idamans workspace consumes scoped policy, trade and earnings projections. See [Factory Agent Programme](docs/domains/factory-agent-programme.md) and the [Portal handoff](docs/contracts/idamans-agent-portal-handoff.md).

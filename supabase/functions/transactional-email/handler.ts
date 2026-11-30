@@ -24,6 +24,10 @@ function verified(req: Request, raw: string, secret: string, provider = false) {
 }
 type Rpc = (name: string, args?: Record<string, unknown>, signal?: AbortSignal) => Promise<any>;
 
+function singleMailbox(value: unknown): value is string {
+  return typeof value === "string" && /^[^\s\x00-\x1f\x7f<>@,;:]+@[^\s\x00-\x1f\x7f<>@,;:]+$/u.test(value);
+}
+
 export function createMailHandler(env: (key: string) => string, rpc: Rpc, fetcher = fetch) {
   const base = env("SUPABASE_URL");
   const origins = {
@@ -107,7 +111,42 @@ export function createMailHandler(env: (key: string) => string, rpc: Rpc, fetche
       } catch {
         return reply(400);
       }
-      for (const m of messages) if (!allowed.has(await digest(m.to.trim().toLowerCase()))) return reply(403);
+      const destinations = messages.map((message) => message.to);
+      if (!destinations.every(singleMailbox)) return reply(400);
+      const hashes = await Promise.all(destinations.map((address) => digest(address.toLowerCase())));
+      if (!hashes.every((hash) => allowed.has(hash))) {
+        const { user, email_data: data } = payload;
+        if (
+          brand !== "feedx" || user.is_anonymous === true ||
+          Object.hasOwn(user.app_metadata ?? {}, "feedx_identity") ||
+          Object.hasOwn(user.app_metadata ?? {}, "feedx_agent_programme") ||
+          !singleMailbox(user.email) || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(user.id)
+        ) {
+          return reply(403);
+        }
+        const action = data.email_action_type;
+        if (action === "email_change") {
+          // Both tokens are issued by GoTrue. The authenticated native request can choose
+          // a new inbox only for this confirmation pair; ordinary messages use user.email.
+          if (
+            destinations.length !== 2 || destinations[0] !== user.email ||
+            destinations[1] !== user.new_email ||
+            hashes[0] === hashes[1] || !data.token_hash || !data.token_hash_new
+          ) return reply(403);
+        } else if (
+          destinations.length !== 1 ||
+          destinations[0] !== (action === "email_changed_notification" ? data.old_email : user.email)
+        ) {
+          return reply(403);
+        }
+        const eligible = await rpc("transactional_staff_auth_mail_eligible", {
+          p_subject: user.id,
+          p_email_hash: await digest(user.email.toLowerCase()),
+          p_action: action,
+          p_previous_hash: action === "email_changed_notification" ? hashes[0] : null,
+        }, budget);
+        if (eligible !== true) return reply(403);
+      }
       // Both secure email-change confirmations share Supabase's five-second hook budget.
       const signal = AbortSignal.any([budget, AbortSignal.timeout(2500)]);
       const results = await Promise.allSettled(messages.map(async (m, i) => {

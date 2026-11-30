@@ -1,4 +1,5 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.105.4";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.105.4";
+import { withStaffSetupMailRequest } from "./staffSetupMail.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -17,7 +18,7 @@ function normalizeEmail(value: unknown) {
   return String(value ?? "").trim().toLowerCase();
 }
 
-async function findAuthUsersByEmail(adminClient: ReturnType<typeof createClient>, email: string) {
+async function findAuthUsersByEmail(adminClient: SupabaseClient, email: string) {
   let page = 1;
   const perPage = 100;
   const matches: Array<{ id: string; email?: string }> = [];
@@ -224,8 +225,19 @@ async function handleRequest(request: Request) {
         }
         authUser = authUser ?? data.user;
       } else {
-        const { error } = await userClient.auth.resetPasswordForEmail(email, { redirectTo });
-        if (error) throw error;
+        const recover = async () => {
+          const { error } = await userClient.auth.resetPasswordForEmail(email, { redirectTo });
+          if (error) throw error;
+        };
+        const needsSetupRequest = supabaseUrl === "https://ujkzdaaadnvcfayuldmh.supabase.co" &&
+          Deno.env.get("MAIL_AUTH_ENABLED") === "true" && !employee.auth_user_id &&
+          (!employee.enable_system_login || accessState === "no_access") &&
+          ["no_access","not_sent","invited"].includes(accessState);
+        if (needsSetupRequest) {
+          await withStaffSetupMailRequest((name,args) => adminClient.rpc(name,args), employee.id, authUser.id, recover);
+        } else {
+          await recover();
+        }
       }
     } catch (emailError) {
       const message = emailError instanceof Error ? emailError.message : String(emailError);
@@ -317,7 +329,7 @@ function dataToLink(data: unknown) {
 }
 
 async function generateManualSetupLink(
-  adminClient: ReturnType<typeof createClient>,
+  adminClient: SupabaseClient,
   {
     email,
     employee,
@@ -330,14 +342,10 @@ async function generateManualSetupLink(
     redirectTo?: string;
   },
 ) {
-  const { data, error } = await adminClient.auth.admin.generateLink({
-    type: existingUser ? "recovery" : "invite",
-    email,
-    options: {
-      data: { employee_id: employee.id, full_name: employee.full_name },
-      redirectTo,
-    },
-  });
+  const options = { data: { employee_id: employee.id, full_name: employee.full_name }, redirectTo };
+  const { data, error } = await adminClient.auth.admin.generateLink(
+    existingUser ? {type:"recovery",email,options} : {type:"invite",email,options},
+  );
   if (error) throw error;
 
   const setupUrl = dataToLink(data);

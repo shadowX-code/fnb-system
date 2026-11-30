@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { Webhook } from "npm:standardwebhooks@1.0.0";
 import { createMailHandler } from "../transactional-email/handler.ts";
+import { withStaffSetupMailRequest } from "../employee-auth-onboarding/staffSetupMail.ts";
 
 const staging = "https://ujkzdaaadnvcfayuldmh.supabase.co";
 const sender = { feedx: "FeedX <noreply@feedx.my>", idamans: "Idamans <noreply@idamans.com>" };
@@ -19,7 +20,7 @@ function signingSecret() {
   return "whsec_" + btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
 }
 
-function fixture(overrides: Record<string, string> = {}) {
+function fixture(overrides: Record<string, string> = {}, staffAuthority: true | false | "offline" = false) {
   const authSecret = signingSecret();
   const eventSecret = signingSecret();
   const env: Record<string, string> = {
@@ -40,6 +41,11 @@ function fixture(overrides: Record<string, string> = {}) {
   let deliveryStatus = 200, errorName = "", failReceipt = false;
   const handle = createMailHandler((k) => env[k] ?? "", async (name, args = {}, signal) => {
     calls.push({ name, args });
+    if (name === "transactional_staff_auth_mail_eligible") {
+      assert.ok(signal instanceof AbortSignal);
+      if (staffAuthority === "offline") throw Error("Fixture lookup unavailable");
+      return staffAuthority;
+    }
     if (["transactional_agent_mail_purpose", "transactional_auth_receipt"].includes(name)) {
       assert.ok(signal instanceof AbortSignal);
     }
@@ -244,4 +250,96 @@ Deno.test("worker retries transient Resend errors with the same key and terminat
   assert.equal(f.calls.at(-1)?.args.p_outcome, "suppressed");
   assert.equal(f.sent.length, cases.length);
   assert.doesNotMatch(JSON.stringify(f.calls), /Sensitive provider diagnostic|fixture-hash/);
+});
+
+Deno.test("unlisted staff mail requires trusted Auth origin, exact native destinations and a positive authority read", async () => {
+  const user = {
+    ...staff,
+    id: crypto.randomUUID(),
+    email: "ordinary@example.test",
+    new_email: "next@example.test",
+  };
+  const change = {
+    ...data,
+    email_action_type: "email_change",
+    token_new: "99334400",
+    token_hash_new: "signed-current",
+  };
+  const f = fixture({}, true);
+  for (
+    const action of ["invite", "signup", "recovery", "reauthentication", "password_changed_notification"]
+  ) {
+    assert.equal(
+      (await f.handle(f.request("auth", { user, email_data: { ...data, email_action_type: action } })))
+        .status,
+      200,
+    );
+  }
+  assert.equal((await f.handle(f.request("auth", { user, email_data: change }))).status, 200);
+  assert.deepEqual(f.sent.slice(-2).map((m) => m.body.to[0]).sort(), [user.email, user.new_email].sort());
+  const oldNotice = {
+    user: { ...user, email: user.new_email },
+    email_data: { email_action_type: "email_changed_notification", old_email: user.email },
+  };
+  assert.equal((await f.handle(f.request("auth", oldNotice))).status, 200);
+  assert.equal(f.sent.at(-1)?.body.to[0], user.email);
+  const authCalls = f.calls.filter((x) => x.name === "transactional_staff_auth_mail_eligible");
+  assert.deepEqual(authCalls.at(-1)?.args, {
+    p_subject: user.id,
+    p_email_hash: hash(user.new_email),
+    p_previous_hash: hash(user.email),
+    p_action: "email_changed_notification",
+  });
+  assert.doesNotMatch(JSON.stringify(authCalls), /example\.test|signed-current|99334400/);
+  for (
+    const payload of [
+      { user, email_data: { ...change, token_new: undefined } },
+      { user: { ...user, new_email: user.email }, email_data: change },
+      { user, email_data: { email_action_type: "email_changed_notification" } },
+      { user: { ...user, role: "feedx_portal_agent", app_metadata: agent.app_metadata }, email_data: change },
+      { user: { ...user, app_metadata: { feedx_identity: "unrecognized_external" } }, email_data: data },
+      { user: { ...user, is_anonymous: true }, email_data: data },
+      { user: { ...user, new_email: "Name <someone@example.test>" }, email_data: change },
+    ]
+  ) {
+    assert.ok([400, 403].includes((await f.handle(f.request("auth", payload))).status));
+  }
+  assert.equal(f.sent.length, 8);
+  for (const decision of [false, "offline"] as const) {
+    const denied = fixture({}, decision);
+    assert.equal(
+      (await denied.handle(denied.request("auth", { user, email_data: change }))).status,
+      decision === false ? 403 : 503,
+    );
+    assert.equal(denied.sent.length, 0);
+  }
+});
+
+Deno.test("staff onboarding recovery closes its own request after success and rejection", async () => {
+  for (const fail of [false, true]) {
+    const calls: string[] = [];
+    const rpc = async (name: string, args: Record<string, string>) => {
+      calls.push(name);
+      if (name === "transactional_staff_setup_begin") {
+        assert.deepEqual(args, { p_employee: "employee", p_subject: "subject" });
+        return { data: "unique-request", error: null };
+      }
+      assert.deepEqual(args, { p_request: "unique-request" });
+      return { data: null, error: null };
+    };
+    const attempt = withStaffSetupMailRequest(rpc, "employee", "subject", async () => {
+      calls.push("send");
+      if (fail) throw Error("Fixture rejection");
+    });
+    if (fail) await assert.rejects(attempt, /Fixture rejection/);
+    else await attempt;
+    assert.deepEqual(calls, ["transactional_staff_setup_begin", "send", "transactional_staff_setup_end"]);
+  }
+  let sent = false;
+  await assert.rejects(
+    withStaffSetupMailRequest(async () => ({ data: null, error: true }), "employee", "subject", async () => {
+      sent = true;
+    }),
+  );
+  assert.equal(sent, false);
 });

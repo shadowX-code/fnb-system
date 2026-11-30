@@ -24,9 +24,27 @@ In Namecheap, open **Domain List → idamans.com → Manage → Advanced DNS →
 | CNAME | `rsend` | `rsend-apne1.forge.rmta.net` |
 | CNAME | `send` | `send.forge.rmta.net` |
 
-## Optional DMARC monitoring
+<a id="optional-dmarc-monitoring"></a>
 
-The DNS owner can approve an initial monitoring policy separately for each domain. If the domain has no policy, add TXT host `_dmarc`, TTL **Auto**, value `v=DMARC1; p=none;`. Include an aggregate-report address only when a monitored destination is approved. A missing monitoring record permits controlled transport testing. [Resend DMARC guidance](https://resend.com/docs/dashboard/domains/dmarc)
+## Published DMARC monitoring
+
+Both zones received an owner-approved monitoring policy on 30 November 2026. Each zone has one TXT record at the relative host `_dmarc` with the exact value `v=DMARC1; p=none;`. The policies request monitoring and specify no aggregate or forensic report destination. A future `rua` address needs a monitored recipient and the domain owner’s approval. [Resend DMARC guidance](https://resend.com/docs/dashboard/domains/dmarc)
+
+| Zone | Published TTL | Public verification at 13:45 UTC |
+|---|---:|---|
+| `feedx.my` | 14,440 seconds | All three Exabytes authorities, Google Public DNS and Cloudflare returned one matching TXT. |
+| `idamans.com` | 1,799 seconds (Namecheap Automatic) | Both Namecheap authorities, Google Public DNS and Cloudflare returned one matching TXT. |
+
+### Known mail sources and routing
+
+| Domain | Documented outbound sources | Existing inbound or forwarding service |
+|---|---|---|
+| `feedx.my` | FeedX Staging sends through Resend as `noreply@feedx.my`. Verified Gmail evidence shows DKIM signing by `feedx.my` and the `rsend.feedx.my` return path. | Apex MX priority 0 points to `feedx.my`. No apex SPF record was observed. |
+| `idamans.com` | The Idamans portal requests mail through the FeedX Agent gateway. FeedX sends through Resend as `noreply@idamans.com`, with DKIM signing by `idamans.com` and the `rsend.idamans.com` return path. | Five Namecheap forwarding MX hosts. The apex policy is `v=spf1 include:spf.efwd.registrar-servers.com ~all`. |
+
+FeedX also invokes managed Supabase Auth for invitation and recovery. Closing the Staging Send Email Hook restores the previous Supabase delivery path. The two repositories identify Resend as the branded outbound service. Public DNS and repository configuration cannot enumerate independently operated mailboxes or third-party sends. The domain owners should confirm any such senders before adopting an enforcement policy. [Branded sends and Gmail evidence](../contracts/transactional-email.md#staging-verification-on-30-november-2026)
+
+At 13:40 UTC, before publication, all five authoritative servers returned NXDOMAIN for both TXT and CNAME at their respective `_dmarc` hosts. The negative-cache lifetime advertised in the SOA was 86,400 seconds for FeedX and 3,601 seconds for Idamans. Following publication, checks of all five authorities confirmed the original apex NS, MX and SPF, exact DKIM public keys and both sending CNAME targets. During a policy change, check for exactly one matching TXT on every authority, then on independent recursive resolvers. A resolver can serve its cached negative response until it expires. Verify fresh receiving-provider headers after public resolution. [DNS negative caching](https://www.rfc-editor.org/rfc/rfc2308.html#section-5)
 
 ## Check before and after publication
 
