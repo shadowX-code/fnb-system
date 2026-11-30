@@ -34,6 +34,8 @@ describe("Multi-brand mail",()=>{
    const [,init]=mock.mock.lastCall;
    expect(JSON.parse(init.body).from).toBe("Idamans <noreply@idamans.com>");expect(init.headers["Idempotency-Key"]).toBe("workflow/fixture-"+topic);
   }
+  const staffMail=workflowMessage({brand:"feedx",email:staff.email,topic:"order",state:"approved"},env.origins.feedx[0]);
+  expect(staffMail.text).toContain("https://staff.example.test/factory/agent-programme/orders");
   const unavailable=resendProvider(()=>"",mock);
   await expect(unavailable({brand:"feedx"},"qa")).rejects.toThrow();
  });

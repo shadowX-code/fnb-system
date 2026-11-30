@@ -29,7 +29,7 @@ Deno.serve(async req=>{
       await Promise.all(jobs.map(async(job:any)=>{
         let outcome="suppressed",provider=null;
         if(job.email && allowed.has(await digest(job.email.trim().toLowerCase()))){
-          try{provider=await send(workflowMessage(job,origins.idamans[0]),"workflow/"+job.id);outcome="accepted";}
+          try{provider=await send(workflowMessage(job,origins[job.brand as keyof typeof origins][0]),"workflow/"+job.id);outcome="accepted";}
           catch(error){outcome=(error as {permanent?:boolean}).permanent?"failed":"retry";}
         }
         await rpc("transactional_email_ack",{p_id:job.id,p_lease:job.lease,p_outcome:outcome,p_provider:provider});

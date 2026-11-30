@@ -10,6 +10,10 @@ const subjects = {
   identity_linked_notification: "A sign-in method was added", identity_unlinked_notification: "A sign-in method was removed",
   mfa_factor_enrolled_notification: "An authentication factor was added", mfa_factor_unenrolled_notification: "An authentication factor was removed",
 };
+const factoryPaths = {
+  application:"agents",membership:"agents",order:"orders",payment:"settlements",consignment:"consignment",
+  settlement:"settlements",rebate:"settlements",customer_referral:"settlements",agent_referral:"settlements",
+};
 const topics = {
   application: ["Application update", "/"], membership: ["Membership update", "/"],
   order: ["Order update", "/portal/orders"], payment: ["Payment update", "/portal/payments"],
@@ -59,8 +63,9 @@ export function authMessages({user,email_data:d}, {supabaseUrl, origins, agentPu
 }
 export function workflowMessage({brand,email,topic,state},origin) {
   if (!Object.hasOwn(topics,topic) || !Object.hasOwn(brands,brand) || !/^[a-z_]{1,40}$/.test(state)) throw Error("Invalid event");
-  const [title,path]=topics[topic];
-  return {brand,to:email,...render(brand,title,"Current status: "+state.replaceAll("_"," ")+". Sign in to see the details.",{url:new URL(path,origin).href,action:"View in portal"})};
+  const [title,portalPath]=topics[topic];
+  const path=brand==="feedx"?"/factory/agent-programme/"+factoryPaths[topic]:portalPath;
+  return {brand,to:email,...render(brand,title,"Current status: "+state.replaceAll("_"," ")+". Sign in to see the details.",{url:new URL(path,origin).href,action:brand==="feedx"?"View in Factory":"View in portal"})};
 }
 export function resendProvider(keyForBrand,fetcher=fetch) {
   return async function deliver({brand,to,subject,html,text},key) {
