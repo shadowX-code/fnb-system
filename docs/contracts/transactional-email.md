@@ -72,7 +72,7 @@ At 12:49 UTC all six proposed names returned authoritative NXDOMAIN for A, AAAA,
 | Idamans Agent | The Agent Portal redeemed both genuine eight-digit codes. Registration reached the application screen. The Agent recovered the account, signed in using the new password, retained its session on reload and signed out. Testing stopped before application submission. |
 | Resend transport rehearsal | Real provider run `1796044190573-01ce09435f` returned HTTP 200 for all four simulator submissions and their same-run replays. Four unique submission receipts correlated with eight signed events in the Staging ledger. Both senders recorded `email.sent` for each route. FeedX recorded `email.delivered` and `email.bounced` at 13:10:02 and 13:10:05 UTC. Idamans recorded the same outcomes at 13:10:06 UTC. The provider simulator accepted the run. Real inbox results are recorded below. |
 
-**Inbox placement and sender isolation.** All four messages reached the intended Gmail Inbox with the correct From and To. Gmail showed `noreply@idamans.com` for Idamans and `noreply@feedx.my` for FeedX. On an inspected message from each brand, Gmail reported TLS and the corresponding signed-by and mailed-by domains (`idamans.com` / `rsend.idamans.com` for Idamans and `feedx.my` / `rsend.feedx.my` for FeedX). All four were redeemed through the appropriate Staging origin. Secure two-address email-change redemption remains a separate acceptance scenario.
+**Inbox placement and sender isolation.** All four messages reached the intended Gmail Inbox with the correct From and To. Gmail showed `noreply@idamans.com` for Idamans and `noreply@feedx.my` for FeedX. On an inspected message from each brand, Gmail reported TLS and the corresponding signed-by and mailed-by domains (`idamans.com` / `rsend.idamans.com` for Idamans and `feedx.my` / `rsend.feedx.my` for FeedX). All four were redeemed through the appropriate Staging origin. The later staff-eligibility rehearsal below verified both halves of secure email change.
 
 **Receiving-provider authentication.** Before DMARC publication, Gmail reported SPF PASS, DKIM PASS and DMARC FAIL for both recovery messages. On 30 November 2026, all five authoritative nameservers, Google Public DNS and Cloudflare returned one `_dmarc` TXT record with `v=DMARC1; p=none;` for each domain. The existing inbound MX, apex SPF, Resend DKIM and sending CNAME records matched the pre-publication inventory. [Published DMARC records and mail sources](../testing/resend-staging-sender-dns.md#published-dmarc-monitoring)
 
@@ -91,6 +91,22 @@ Two fresh Staging notifications then reached the approved Gmail Inbox. **Show or
 | FeedX recovery | `01a22c99-7ccc-7584-ad93-e61651cee451` | 13:16:26.383 | 13:16:28.059 |
 
 **Cleanup after the invitation and recovery windows.** GoTrue returned 404 for both disposable QA identities. The checks found zero fixture sessions, staff refresh tokens, Agent challenges or throttles, staff grants, Agent applications or memberships. The two existing Agent accounts remained distinct and confirmed. The mail allowlist returned to its original six recipient fingerprints and the Agent gateway to its original two. Final readback showed the shared hook disabled with its prior empty URI and signing configuration, both Edge delivery flags absent, and capture disabled for both operational channels. The durable Staging sender keys and signing secrets were retained. Before the subsequent DMARC delivery checks, the ledger contained eight Auth receipts, sixteen signed delivery events and zero operational outbox rows.
+
+### Staff eligibility and secure email-change acceptance
+
+Migration `20261130120700` and the Staging `transactional-email` v23 and `employee-auth-onboarding` v93 functions were verified on 30 November 2026. The email service retains signed endpoint authentication and employee onboarding retains its JWT requirement. A read-only check of the installed recipient authority accepted all seven active, linked staff and the existing native invitation at their own addresses. It denied the three uninvited fixtures, both external Agents and all thirteen mismatched addresses. The test sent no email to the existing staff population.
+
+The owner approved two disposable addresses outside the QA list. GoTrue invoked the shared Send Email Hook for three time-limited windows. Each window ended after the requested send. The tester redeemed the delivered links after the original Staging mail path had been restored.
+
+| Action | Hook window (UTC) | Resend message ID | Signed delivery (UTC) |
+|---|---|---|---|
+| Native staff invitation | 14:04:12–14:04:56 | `01a22cc5-a57c-7d0b-8b7d-5000e29bcab7` | 14:04:42.087 |
+| Native staff recovery | 14:09:35–14:10:11 | `01a22cca-a44e-7001-9a43-a73e9df39dc6` | 14:10:09.200 |
+| Secure change, two confirmations | 14:14:30–14:15:31 | `01a22ccf-6015-736f-8dd1-8f0968248db0`, `01a22ccf-6017-7f15-9622-12c2df309a74` | 14:15:20.019 and 14:15:19.444, respectively |
+
+The genuine invitation and recovery opened the native FeedX password form. Fresh sign-in with the recovered password succeeded. The ordinary signed-in client requested an email change. Gmail delivered a distinct confirmation to each intended address. After the first link, the original address was still current and the new address remained pending. After the second link, the same Auth subject owned the new address and the pending change cleared. Fresh sign-in rejected the old address, accepted the new address for the same subject, and global sign-out succeeded. The fixture had zero employee or workspace role grants throughout. After cleanup, GoTrue returned 404 for its subject. Neither address matched an Auth or employee record, and checks found zero fixture sessions, refresh tokens or role grants.
+
+The shared Staging hook was disabled again with its prior empty URI and signing settings. The original mail and Agent recipient hashes matched their pre-test values. Both sending switches were absent and capture was off for both channels. The final ledger held 14 Auth receipts, 28 signed provider events, zero operational outbox rows and zero staff setup authorizations. Permanent Staging activation requires a separate owner decision. The QA recipient restrictions for Agent and operational mail still apply.
 
 ## Operator verification and rollback
 
