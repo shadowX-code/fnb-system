@@ -1128,6 +1128,7 @@
     "supabase/migrations/20261129083400_factory_agent_management.sql": "23ea3d55f49e04ff46e1b9328650cfc56cc08b4440bf8f61fb6e52d2f4d17752",
     "supabase/migrations/20261130090000_factory_agentship_trade.sql": "92da698f16cb2edb7dd6676592fbbd46f53cdc18eee9952cb3cabe506ea9dc3a",
     "supabase/migrations/20261130091000_factory_agentship_earnings.sql": "bac39a428b5cf5e584e26d1bbdbf6417131efac97fa6799b8677f3bc2164559b",
-    "supabase/migrations/20261130091100_factory_agentship_referral_storefront.sql": "fe53f03cf2e6c5745d92f14d44f81149e82e251bd7b3a385076d6286e8a5b8c4"
+    "supabase/migrations/20261130091100_factory_agentship_referral_storefront.sql": "fe53f03cf2e6c5745d92f14d44f81149e82e251bd7b3a385076d6286e8a5b8c4",
+    "supabase/migrations/20261130120700_staff_auth_mail_eligibility.sql": "f9ee1d11eb0f8179fd9cda0cc769953cd8151641b2f91562de2380f223bfb8ab"
   }
 }
