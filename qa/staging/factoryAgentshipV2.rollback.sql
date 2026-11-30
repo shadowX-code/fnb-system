@@ -171,6 +171,15 @@ begin
   update factory_agent_programme.agents set tier_key='platinum' where programme_id=v_programme and id=v_agent;
   assert (factory_agent_programme.earnings_snapshot(v_programme,v_agent,v_month,'agent_referral')#>>'{0,rate}')::numeric=1;
   assert (public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','trade','consignment_list','{}')->>'limit_packs')::numeric=0;
+  args:=jsonb_build_object('sku_id',v_sku,'wholesale',0,'consignment',1,'customer_referral',0,'active_agents',0,'average_packs',0,'direct_mode','wholesale');
+  begin
+    perform public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','simulate',args);
+    raise exception 'Unapproved personal consignment quote';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','simulate',args||'{"consignment":0,"direct_mode":"consignment","active_agents":1,"average_packs":1}');
+    raise exception 'Unapproved direct consignment quote';
+  exception when invalid_parameter_value then null; end;
   update factory_agent_programme.agents set consignment_approval='approved',consignment_limit_packs=45 where programme_id=v_programme and id=v_agent;
   facts:=public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','trade','consignment_list','{}');
   assert (facts->>'limit_packs')::int=45 and (facts#>>'{exposure_breakdown,sold_unpaid}')::int=6;
