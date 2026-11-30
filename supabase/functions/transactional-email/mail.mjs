@@ -68,15 +68,47 @@ export function workflowMessage({brand,email,topic,state},origin) {
   return {brand,to:email,...render(brand,title,"Current status: "+state.replaceAll("_"," ")+". Sign in to see the details.",{url:new URL(path,origin).href,action:brand==="feedx"?"View in Factory":"View in portal"})};
 }
 export function resendProvider(keyForBrand,fetcher=fetch) {
-  return async function deliver({brand,to,subject,html,text},key) {
-    const token=keyForBrand(brand);
+  return async function deliver({brand,to,subject,html,text},key,signal=AbortSignal.timeout(4500)) {
+    if (!Object.hasOwn(brands,brand)) throw Error("Unrecognized sender");
+    const token = keyForBrand(brand);
     if (!token) throw Error("Provider unavailable");
-    const sender=brands[brand];
-    const response=await fetcher("https://api.resend.com/emails",{method:"POST",signal:AbortSignal.timeout(4500),
-      headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json","Idempotency-Key":key},
-      body:JSON.stringify({from:sender.name+" <"+sender.address+">",to:[to],subject,html,text})});
-    if (!response.ok) { const e=new Error("Delivery unavailable"); e.permanent=[400,422].includes(response.status); throw e; }
-    const {id}=await response.json(); if(typeof id!=="string" || !id) throw Error("Missing delivery receipt");
+    const sender = brands[brand];
+    const response = await fetcher("https://api.resend.com/emails", {
+      method: "POST", signal, redirect: "error",
+      headers: {"Authorization":"Bearer "+token,"Content-Type":"application/json","Idempotency-Key":key},
+      body: JSON.stringify({
+        from: sender.name+" <"+sender.address+">", to:[to], subject, html, text,
+        tags: [{name:"feedx_service",value:stagingService}, {name:"feedx_brand",value:brand}],
+      }),
+    });
+    if (!response.ok) {
+      const error = new Error("Delivery unavailable");
+      let name;
+      if (response.status === 409) name = (await response.json().catch(()=>null))?.name;
+      error.permanent = [400,422].includes(response.status) || name === "invalid_idempotent_request";
+      throw error;
+    }
+    const {id} = await response.json();
+    if (typeof id !== "string" || !id) throw Error("Missing delivery receipt");
     return id;
   };
+}
+
+const stagingService = "transactional_email_staging";
+export const trackedEvents = Object.freeze([
+  "email.sent", "email.delivered", "email.delivery_delayed", "email.bounced",
+  "email.complained", "email.failed", "email.suppressed",
+]);
+
+// A Resend team can send webhook events for other senders and environments.
+export function stagingDeliveryEvent(event, eventId) {
+  const data = event?.data;
+  const brand = data?.tags?.feedx_brand;
+  if (!trackedEvents.includes(event?.type) || data?.tags?.feedx_service !== stagingService || !Object.hasOwn(brands,brand)) return null;
+  const sender = brands[brand];
+  if (data.from !== sender.address && data.from !== sender.name + " <" + sender.address + ">") return null;
+  if (!eventId || typeof data.email_id !== "string" || !data.email_id || !Number.isFinite(Date.parse(event.created_at))) {
+    throw Error("Invalid provider event");
+  }
+  return {p_event:eventId, p_provider:data.email_id, p_type:event.type, p_at:event.created_at};
 }
