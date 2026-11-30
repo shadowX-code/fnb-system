@@ -12,7 +12,7 @@ const host = url ? new URL(url).hostname : "";
 const staging = host === stagingHost;
 const testEmailAccess = stagingAgentEmailAccess(Deno.env.get("AGENT_PORTAL_STAGING_TEST_EMAIL_SHA256"));
 const allowed = key && publicKey && (staging ? testEmailAccess.enabled : host === productionHost);
-const opts = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } };
+const opts = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, flowType: "implicit" as const } };
 const service = allowed ? createClient(url, key, opts) : null;
 const programmes = new Set(allowed ? (Deno.env.get("AGENT_PORTAL_ENABLED_PROGRAMMES") || "").split(",").map((value) => value.trim()).filter(Boolean) : []);
 const identity = createPortalIdentity({
@@ -20,6 +20,31 @@ const identity = createPortalIdentity({
   allowsEmail: staging ? testEmailAccess.allows : undefined,
   authClient: () => createClient(url, publicKey, opts).auth,
   createUser: (attributes: AdminUserAttributes) => service!.auth.admin.createUser(attributes),
+  passwordAuth: {
+    async attempt(programme: string, email: string, operation: string) {
+      const { data, error } = await service!.rpc("factory_agent_portal_password_attempt", {
+        p_slug: programme, p_email: email, p_operation: operation,
+      });
+      if (error) throw Error("Agent password rate check failed.");
+      return data === true;
+    },
+    async challenge(programme: string, email: string, purpose: string, step: string,
+      evidence: { reservation?: string; fingerprint?: string } = {}) {
+      const { data, error } = await service!.rpc("factory_agent_portal_password_challenge", {
+        p_slug: programme, p_email: email, p_purpose: purpose, p_step: step,
+        p_reservation: evidence.reservation ?? null, p_fingerprint: evidence.fingerprint ?? null,
+      });
+      if (error) throw Error("Agent password challenge failed.");
+      return data;
+    },
+    async activeSession(programme: string, email: string, subject: string, session: string) {
+      const { data, error } = await service!.rpc("factory_agent_portal_password_session", {
+        p_slug: programme, p_email: email, p_subject: subject, p_session: session,
+      });
+      return !error && data === true;
+    },
+    update: (subject: string, attributes: AdminUserAttributes) => service!.auth.admin.updateUserById(subject, attributes),
+  },
   lookup: async (programme: string, email: string, subject: string | null = null, issue = false) => {
     const { data, error } = await service!.rpc("factory_agent_portal_auth_identity", {
       p_slug: programme, p_email: email, p_subject: subject, p_issue: issue,

@@ -3,6 +3,9 @@ import { readCommerceCommand } from "./commerce.mjs";
 const routes = {
   "POST auth/start": "start_auth",
   "POST auth/verify": "verify_auth",
+  "POST auth/password/sign-in": "sign_in_password",
+  "POST auth/password/start": "start_password",
+  "POST auth/password/complete": "complete_password",
   "POST applications": "register",
   "GET application": "application",
   "GET session": "session",
@@ -19,6 +22,27 @@ const routes = {
   "POST storefront": "storefront",
 };
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const passwordFields = {
+  sign_in_password: ["email", "password"],
+  start_password: ["email", "purpose"],
+  complete_password: ["email", "purpose", "code", "password"],
+};
+const passwordPurposes = new Set(["register", "setup", "reset"]);
+
+function normalizedEmail(email) {
+  if (typeof email !== "string" || email.length > 254 || !/^[^\s@]+@[^\s@]+[.][^\s@]+$/.test(email.trim())) throw Error();
+  return email.trim().toLowerCase();
+}
+
+function readPasswordAuth(action, data) {
+  const fields = passwordFields[action];
+  if (Object.keys(data).length !== fields.length || fields.some((field) => !Object.hasOwn(data, field))) throw Error();
+  if ("purpose" in data && !passwordPurposes.has(data.purpose)) throw Error();
+  if ("code" in data && (typeof data.code !== "string" || !/^\d{6,10}$/.test(data.code))) throw Error();
+  if ("password" in data && (typeof data.password !== "string" || !data.password.isWellFormed() ||
+    [...data.password].length < 12 || new TextEncoder().encode(data.password).length > 72)) throw Error();
+  return { ...data, email: normalizedEmail(data.email) };
+}
 
 async function readJson(request) {
   if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json" || !request.body) throw Error();
@@ -41,7 +65,10 @@ async function readJson(request) {
   return data;
 }
 
-export function createPortalHandler({ programmes, authenticate, startAuth, verifyAuth, command, commerce, verifyStorefront, storefront }) {
+export function createPortalHandler({
+  programmes, authenticate, startAuth, verifyAuth, signInPassword, startPassword, completePassword,
+  command, commerce, verifyStorefront, storefront,
+}) {
   return async (request) => {
     const request_id = crypto.randomUUID();
     const json = (status, data) => Response.json(data, { status, headers: {
@@ -81,7 +108,7 @@ export function createPortalHandler({ programmes, authenticate, startAuth, verif
     }
 
     const url = new URL(request.url);
-    const path = url.pathname.match(/^(?:\/functions\/v1)?\/agent-portal-v1\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\/([a-z/]+)$/);
+    const path = url.pathname.match(/^(?:\/functions\/v1)?\/agent-portal-v1\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\/([a-z/-]+)$/);
     const action = path && routes[`${request.method} ${path[2]}`];
     if (!action) return error(404, "not_found", "Endpoint unavailable.");
     if (request.headers.has("origin")) return error(403, "forbidden", "Use the Agent Portal server.");
@@ -117,6 +144,43 @@ export function createPortalHandler({ programmes, authenticate, startAuth, verif
         // Provider and identity errors share the same sign-in result.
       }
       return error(401, "unauthorized", "The sign-in code is invalid or expired.");
+    }
+
+    if (Object.hasOwn(passwordFields, action)) {
+      if (!programmes.has(programme)) return error(503, "unavailable", "Portal sign-in is unavailable for this programme.");
+      let data;
+      try {
+        if (url.search) throw Error();
+        data = readPasswordAuth(action, await readJson(request));
+      } catch {
+        return error(400, "invalid_request", "Check the sign-in details. Passwords must be at least 12 characters and at most 72 UTF-8 bytes.");
+      }
+
+      let result;
+      try {
+        switch (action) {
+          case "sign_in_password":
+            result = await signInPassword(programme, data.email, data.password);
+            break;
+          case "start_password":
+            result = await startPassword(programme, data.email, data.purpose);
+            break;
+          case "complete_password":
+            result = await completePassword(programme, data.email, data.code, data.password, data.purpose);
+            break;
+        }
+      } catch {
+        // Provider and identity errors share the same result as an ineligible address.
+      }
+      if (result === "limited") return error(429, "rate_limited", "Too many requests. Try again later.");
+      if (action === "start_password") return json(202, { state: "code_requested" });
+      if (result === "weak_password") return error(400, "invalid_request", "Choose a different password and request a fresh code.");
+      if (result === "unavailable") return unavailable();
+      if (result) return json(200, result);
+      const message = action === "complete_password"
+        ? "The verification code is invalid or expired."
+        : "The email or password is incorrect.";
+      return error(401, "unauthorized", message);
     }
 
     if (action === "storefront") {

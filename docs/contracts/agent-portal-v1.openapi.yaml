@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.1.0
+  version: 1.2.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -15,8 +15,9 @@ paths:
   /auth/start:
     post:
       operationId: startEmailAuth
+      deprecated: true
       security: []
-      summary: Request a FeedX Auth email code for a portal-only identity. A 202 response does not disclose account existence or delivery.
+      summary: Legacy email-only authentication for portal identities that have yet to set a password.
       requestBody:
         required: true
         content:
@@ -39,8 +40,9 @@ paths:
   /auth/verify:
     post:
       operationId: verifyEmailAuth
+      deprecated: true
       security: []
-      summary: Exchange an email code for a server-held Supabase session restricted to this programme.
+      summary: Exchange a legacy email code for a portal session before the identity sets a password.
       requestBody:
         required: true
         content:
@@ -65,6 +67,86 @@ paths:
                   refresh_token: { type: string }
                   expires_in: { type: integer }
                   token_type: { type: string }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/password/sign-in:
+    post:
+      operationId: signInWithPassword
+      security: []
+      summary: Sign in to this programme with email and password.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                password: { $ref: '#/components/schemas/AgentPassword' }
+      responses:
+        '200':
+          description: Programme-verified Supabase session for the portal server.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthSession' }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/password/start:
+    post:
+      operationId: requestPasswordVerificationCode
+      security: []
+      summary: Request a numeric email code for registration, password setup or password recovery.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, purpose]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                purpose: { $ref: '#/components/schemas/PasswordPurpose' }
+            example: { email: agent@example.test, purpose: register }
+      responses:
+        '202':
+          description: Request accepted. The same response is used for ineligible addresses and does not confirm delivery.
+          content:
+            application/json:
+              schema: { type: object, required: [state], properties: { state: { const: code_requested } } }
+        '429': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/password/complete:
+    post:
+      operationId: completePasswordVerification
+      security: []
+      summary: Verify email ownership for the requested purpose and set the password on the same portal identity.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, code, password, purpose]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                code: { type: string, pattern: '^[0-9]{6,10}$' }
+                password: { $ref: '#/components/schemas/AgentPassword' }
+                purpose: { $ref: '#/components/schemas/PasswordPurpose' }
+      responses:
+        '200':
+          description: Registration returns a portal server session. Setup and recovery return a signal to sign in with the new password.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/AuthSession'
+                  - { type: object, required: [state], properties: { state: { const: password_updated } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
   /session:
     get:
@@ -367,6 +449,24 @@ components:
             code: { type: string, pattern: '^[a-f0-9]{32}$' }
             lookup_token: { type: string, pattern: '^[a-f0-9]{64}$' }
           additionalProperties: true
+    AgentPassword:
+      type: string
+      format: password
+      minLength: 12
+      maxLength: 72
+      description: At least 12 characters and at most 72 UTF-8 bytes. Spaces are preserved.
+    PasswordPurpose:
+      type: string
+      enum: [register, setup, reset]
+      description: Register starts a new application. Setup adds a password to a current email-only account. Reset replaces an existing password.
+    AuthSession:
+      type: object
+      required: [access_token, refresh_token, expires_in, token_type]
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        expires_in: { type: integer }
+        token_type: { type: string }
     Id: { type: string, format: uuid }
     MembershipStatus: { type: string, enum: [pending_activation, active, suspended, terminated] }
     ProfileInput:

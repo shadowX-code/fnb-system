@@ -15,18 +15,18 @@ The Agent Portal lives in `~/Dev/idamans/modules/agent` in the canonical `shadow
 
 The portal uses the same Supabase Auth infrastructure already assigned to its FeedX environment. The verifier derives the issuer from `FEEDX_AUTH_URL` plus `/auth/v1` and uses Supabase's native `authenticated` audience. The dedicated Auth role `feedx_portal_agent` and protected programme metadata provide authorization isolation. FeedX Auth verifies tokens directly. No separate issuer, API audience, JWKS or Auth hook is required. Keep Staging and Production URLs and publishable keys paired with their own environment. Staging requires both gateway settings and checks the authorized mailbox at OTP start, verification and authenticated requests. Provision only approved test addresses and enter neither addresses nor digests in Git.
 
-The portal backend holds access and refresh tokens in the server session. Its browser uses the portal's own session cookie and same-origin requests. The FeedX gateway accepts server-to-server calls and rejects browser Origin requests. The Agent Portal needs no FeedX Admin token, Supabase service key or direct database access. An agent signs in with a separate email address if their address already belongs to a FeedX employee or Admin account. Use the same environment's public Auth client to refresh **only** the portal session obtained from the verification endpoint, and discard it if FeedX later denies it.
+The portal backend holds access and refresh tokens in the server session. Its browser uses a host-only session cookie and same-origin requests. The FeedX gateway accepts server-to-server calls and rejects browser Origin requests. The Agent Portal needs no FeedX Admin token, Supabase service key or direct database access. An agent signs in with a separate email address if their address already belongs to a FeedX employee or Admin account. Refresh portal-issued tokens through the same environment's public Auth client and discard a session FeedX denies. The public programme remains on Corporate `/agent`. Sign-in, applications, password setup and recovery are on the Agent origin.
 
 ### Staging email templates
 
-Supabase Auth uses **Confirm Signup** when the portal account email is unconfirmed and **Magic Link** for later sign-ins. In FeedX Staging, both templates use an exact recipient check against the approved Agent QA addresses. That branch uses the subject `Idamans Agent sign-in code` and renders `{{ .Token }}` as the numeric code. The fallback branch retains each previously configured subject and body verbatim for other recipients. Keep the recipient branch synchronized with the gateway allowlist. Record the four prior template fields before editing so they can be restored individually. Keep the addresses, digests and codes out of the repository.
+Supabase Auth uses **Confirm Signup** when the portal account email is unconfirmed and **Magic Link** for later ownership checks. The established FeedX Staging templates use an exact recipient check against the approved Agent QA addresses. That branch uses the subject `Idamans Agent sign-in code` and renders `{{ .Token }}` as the numeric code. The fallback branch retains each previously configured subject and body verbatim for other recipients. Password recovery uses the same Agent code path and keeps shared reset templates untouched. Keep the recipient branch synchronized with the gateway allowlist and keep addresses, digests and codes out of the repository.
 
 An accepted auth-start request deliberately returns the same response for unknown or blocked email addresses. Verify delivery at the approved inbox, then submit the numeric code to the portal. Test both the first confirmation email and a later sign-in email. Templates affect message presentation only. The dedicated Auth role and FeedX programme metadata still govern access.
 
 ## Flow
 
-1. Send `POST /idamans/auth/start` with the email. FeedX reserves a portal-only Supabase Auth account for new eligible addresses and requests an email code. A generic response prevents employee or account discovery.
-2. Send `POST /idamans/auth/verify` with the email and code. Keep the returned session server-side. Call `GET /idamans/session` using its access token.
+1. Existing password users sign in with `POST /idamans/auth/password/sign-in` using email and password. The gateway confirms the Agent role and programme. For new applicants, collect email and a password, then send `POST /idamans/auth/password/start` with purpose `register`. FeedX can reserve a new portal-only Auth account and request an email code. Responses are generic across eligible and ineligible addresses.
+2. Send `POST /idamans/auth/password/complete` with the email, code, chosen password and the original purpose. Only registration returns a session. Existing passwordless agents use `setup` and password users use `reset`. Both flows require a fresh code and keep the original Auth subject and membership. On success, send the user to password sign-in. Store tokens server-side, then call `GET /idamans/session` with the access token to resolve the user's destination. Keep pending passwords only in browser memory. Use at least 12 characters and at most 72 UTF-8 bytes, preserving spaces. Legacy email-only routes are deprecated and are available only until the identity sets its password.
 3. For `registration_required`, collect contact/business details and sales channels. Submit `POST /idamans/applications`. Use `GET /idamans/application` for the caller's current status. Verified sign-in supplies the email.
 4. In FeedX Factory → Agentship → Agents → Applications, an authorized reviewer approves or rejects the application. Approval creates a separate membership pending activation and can link an existing Factory Customer.
 5. For `agreement_required`, fetch `GET /idamans/agreement`, display the exact version and text, then submit `POST /idamans/agreement/accept` with its agreement ID and explicit acceptance. For `agreement_unavailable`, display operator setup pending.
@@ -36,18 +36,20 @@ An accepted auth-start request deliberately returns the same response for unknow
 ### Request and response examples
 
 ```http
-POST /functions/v1/agent-portal-v1/idamans/auth/start HTTP/1.1
+POST /functions/v1/agent-portal-v1/idamans/auth/password/start HTTP/1.1
 Host: ujkzdaaadnvcfayuldmh.supabase.co
 Content-Type: application/json
 
-{"email":"agent@example.test"}
+{"email":"agent@example.test","purpose":"register"}
 ```
 
 ```json
 {"state":"code_requested"}
 ```
 
-The verification request uses `{"email":"agent@example.test","code":"<email-code>"}`. On success the server receives `access_token`, `refresh_token`, `expires_in` and `token_type`.
+`POST /auth/password/complete` accepts `{"email":"agent@example.test","purpose":"register","code":"012345","password":"<chosen-password>"}`. Registration and successful `POST /auth/password/sign-in` return `access_token`, `refresh_token`, `expires_in` and `token_type` only to the portal server. `setup` and `reset` complete with `{"state":"password_updated"}`. The portal must never expose FeedX tokens to the browser.
+
+Staging acceptance covers successful registration and application continuation, wrong or expired codes, wrong credentials, password login after setup, reset requiring a fresh code, old password denial, cookie refresh and logout. Check that anonymous and cross-origin calls fail, a second Agent cannot access the first Agent's application or commerce data, and Employee, Crew and Admin credentials cannot enter the Agent programme. Do not reuse existing business accounts as password fixtures.
 
 ```http
 POST /functions/v1/agent-portal-v1/idamans/applications HTTP/1.1

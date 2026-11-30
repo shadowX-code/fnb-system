@@ -10,11 +10,16 @@ function setup() {
   const command = vi.fn().mockResolvedValue({ data: { state: "submitted" } });
   const startAuth = vi.fn().mockResolvedValue(undefined);
   const verifyAuth = vi.fn().mockResolvedValue(null);
+  const signInPassword = vi.fn().mockResolvedValue(null);
+  const startPassword = vi.fn().mockResolvedValue(undefined);
+  const completePassword = vi.fn().mockResolvedValue(null);
   const commerce = vi.fn().mockResolvedValue({ data: { items: [] } });
   const verifyStorefront = vi.fn().mockResolvedValue(undefined);
   const storefront = vi.fn().mockResolvedValue({ data: { items: [] } });
-  const handler = createPortalHandler({ programmes: new Set(["idamans"]), authenticate, startAuth, verifyAuth, command, commerce, verifyStorefront, storefront });
-  return { handler, authenticate, command, startAuth, verifyAuth, commerce, verifyStorefront, storefront };
+  const handler = createPortalHandler({ programmes: new Set(["idamans"]), authenticate, startAuth, verifyAuth,
+    signInPassword, startPassword, completePassword, command, commerce, verifyStorefront, storefront });
+  return { handler, authenticate, command, startAuth, verifyAuth, signInPassword, startPassword, completePassword,
+    commerce, verifyStorefront, storefront };
 }
 
 describe("Agent Portal gateway", () => {
@@ -55,6 +60,32 @@ describe("Agent Portal gateway", () => {
     expect((await handler(request("start", { email: "example@example.test" }))).status).toBe(429);
     expect((await handler(request("verify", { email: "example@example.test", code: "000000" }))).status).toBe(401);
     expect(verifyAuth).toHaveBeenCalledWith("idamans", "example@example.test", "000000");
+  });
+
+  it("normalizes only the email and validates password lengths and exact request shapes", async () => {
+    const { handler, signInPassword, startPassword, completePassword } = setup();
+    const post = (path, body) => new Request(`${base}/idamans/auth/password/${path}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+    const email = " Agent@Example.test ";
+    const password = "  demo-password  ";
+    expect((await handler(post("sign-in", { email, password }))).status).toBe(401);
+    expect(signInPassword).toHaveBeenCalledExactlyOnceWith("idamans", "agent@example.test", password);
+    for (const invalid of ["12345678901", "é".repeat(37), "\ud800".repeat(12)]) {
+      expect((await handler(post("sign-in", { email, password: invalid }))).status).toBe(400);
+    }
+    expect((await handler(post("start", { email, purpose: "legacy" }))).status).toBe(400);
+    expect((await handler(post("start", { email, purpose: "reset", programme: "other" }))).status).toBe(400);
+    const request = await handler(post("start", { email, purpose: "reset" }));
+    expect(request.status).toBe(202);
+    expect(await request.json()).toEqual({ state: "code_requested" });
+    expect(startPassword).toHaveBeenCalledExactlyOnceWith("idamans", "agent@example.test", "reset");
+    completePassword.mockResolvedValueOnce({ state: "password_updated" });
+    const response = await handler(post("complete", { email, purpose: "reset", code: "00123456", password }));
+    expect(await response.json()).toEqual({ state: "password_updated" });
+    expect(completePassword).toHaveBeenCalledExactlyOnceWith("idamans", "agent@example.test", "00123456", password, "reset");
+    startPassword.mockResolvedValueOnce("limited");
+    expect((await handler(post("start", { email, purpose: "register" }))).status).toBe(429);
   });
 
   it("does not expose dependency errors or accept invalid product IDs", async () => {
