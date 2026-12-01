@@ -11,6 +11,7 @@ const layoutClasses = {
 
 export default function DashboardSection({
   title,
+  ariaLabel,
   subtitle,
   action,
   children,
@@ -20,7 +21,7 @@ export default function DashboardSection({
   contentClassName = "",
 }) {
   return (
-    <section className={`card ${densityClasses[density] ?? densityClasses.standard} ${className}`}>
+    <section aria-label={ariaLabel} className={`card ${densityClasses[density] ?? densityClasses.standard} ${className}`}>
       {(title || subtitle || action) ? (
         <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">

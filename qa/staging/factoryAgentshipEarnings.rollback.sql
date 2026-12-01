@@ -156,7 +156,19 @@ begin
   v_ref_code := (public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','referral_link'))->>'code';
   v_two_code := (public.factory_agentship_portal(v_slug,v_issuer,v_subject_two,'qa2@example.test','earnings','referral_link'))->>'code';
   assert v_ref_code<>v_two_code and v_ref_code=(public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','referral_link'))->>'code';
-  v_details := public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','earnings_dashboard',jsonb_build_object('month',v_month_label));
+  v_details := public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','earnings_dashboard',jsonb_build_object('month',v_month_label,'workspace',true));
+  assert (v_details#>>'{workspace,margins,wholesale,estimate}')::numeric=210;
+  assert (v_details#>>'{workspace,margins,consignment,estimate}')::numeric=60;
+  assert v_details#>'{workspace,margins,wholesale,verified_actual}'='null'::jsonb;
+  assert (v_details#>>'{workspace,qualifying_packs,wholesale}')::numeric=35
+    and (v_details#>>'{workspace,qualifying_packs,consignment}')::numeric=12;
+  assert coalesce(v_details#>'{workspace,rewards,agent_referral}','null')='null'::jsonb;
+  assert (v_details#>>'{workspace,approved_pending_payout}')::numeric=14.80;
+  assert (v_details#>>'{workspace,payout_received}')::numeric=41.25;
+  assert (v_details#>>'{workspace,estimated_total}')::numeric=326.05;
+  assert jsonb_array_length(v_details->'statements')=2 and jsonb_array_length(v_details#>'{workspace,trend}')=6;
+  assert (public.factory_agentship_portal(v_slug,v_issuer,v_subject_two,'qa2@example.test','earnings','earnings_dashboard',
+    jsonb_build_object('month',v_month_label,'workspace',true))#>>'{workspace,estimated_total}')::numeric=0;
   assert v_details#>>'{materials,0,title}'='QA Retail Sheet';
   assert (v_details#>>'{progress,packs}')::numeric=47 and (v_details#>>'{progress,estimated_commission}')::numeric=40;
   assert jsonb_array_length(v_details->'notifications')=4;

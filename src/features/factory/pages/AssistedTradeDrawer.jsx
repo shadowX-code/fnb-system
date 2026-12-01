@@ -6,6 +6,9 @@ import { factoryService } from "../../../services/factoryService.js";
 import useResource from "../hooks/useAgentshipResource.js";
 import { money } from "../utils/factoryFormatters.js";
 import TradeLineItems, { validQuantity } from "./TradeLineItems.jsx";
+import DashboardSection from "../../../components/layout/DashboardSection.jsx";
+import StatusBadge from "../../../components/ui/StatusBadge.jsx";
+import TradeAddressFields, { emptyTradeAddress, validTradeAddress } from "../components/TradeAddressFields.jsx";
 
 const sources = [["phone","Phone"],["whatsapp","WhatsApp"],["email","Email"],["in_person","In person"],["other","Other"]];
 const noPolicy = "No published policy is currently effective. Product selection is unavailable.";
@@ -32,12 +35,29 @@ function Summary({ values }) {
     <div key={label}><dt className="type-caption text-text-secondary">{label}</dt><dd className="type-body-sm font-semibold tabular-nums">{value}</dd></div>)}</dl>;
 }
 
+function TradeCapacity({ policy, count, remaining }) {
+  const limit = Number(policy?.limit) || 0;
+  const exposure = Number(policy?.exposure) || 0;
+  return <DashboardSection title="Consignment capacity" contentClassName="space-y-3">
+    <StatusBadge status={policy?.approval || "pending"}>{policy?.approval === "approved" ? "Approved" : "Approval required"}</StatusBadge>
+    <Summary values={[["Approved limit",limit + " packs"],["Current exposure",exposure + " packs"],
+      ["Available headroom",(policy?.headroom ?? 0) + " packs"],["Requested quantity",count + " packs"],
+      ["Remaining headroom",Math.max(0, remaining || 0) + " packs"]]} />
+    {limit > 0 && <div className="space-y-1">
+      <progress className="block h-2 w-full accent-[var(--theme-primary)]" aria-label="Consignment capacity after this request"
+        max={limit} value={Math.min(exposure + count,limit)} />
+      <p className="type-caption text-text-secondary">{exposure + count} of {limit} packs after this request</p>
+    </div>}
+  </DashboardSection>;
+}
+
 export default function AssistedTradeDrawer({ programme, mode, close, completed }) {
   const [search, setSearch] = useState("");
   const [agent, setAgent] = useState(null);
   const [quantities, setQuantities] = useState({});
   const [source, setSource] = useState("");
   const [method, setMethod] = useState("");
+  const [address, setAddress] = useState(emptyTradeAddress);
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -73,19 +93,20 @@ export default function AssistedTradeDrawer({ programme, mode, close, completed 
   else if (consignment && remaining < 0) validation = "Requested quantity exceeds available headroom.";
   else if (consignment && !policy?.headroom && policy?.limit > 0) validation = "No consignment headroom is available.";
   else if (mode === "wholesale" && rows.length && count < minimum) validation = `Add ${minimum - count} more packs to meet the wholesale minimum.`;
-  const canSubmit = !pending && !message && !validation && rows.length > 0 && validMethod;
+  const addressReady = referral || method !== "delivery" || validTradeAddress(address);
+  const canSubmit = !pending && !message && !validation && rows.length > 0 && validMethod && addressReady && Boolean(source);
   async function submit(event) {
     event.preventDefault();
     if (!canSubmit) return;
     const inputs = Object.fromEntries(new FormData(event.currentTarget));
-    const address = inputs.destination?.trim();
-    const fulfilment = referral ? "Delivery · " + address : method === "pickup" ? { method } : {
-      method, address: Object.fromEntries(deliveryFields.map(([key]) => [key, inputs[key].trim()])),
+    const destination = inputs.destination?.trim();
+    const fulfilment = referral ? "Delivery · " + destination : method === "pickup" ? { method } : {
+      method, address: Object.fromEntries(Object.entries(address).map(([key,value]) => [key,value.trim()])),
     };
     const data = { mode, agent_id: agentId, source, items: rows.map((p) => ({ sku_id: p.sku_id, quantity: Number(p.quantity) })),
       fulfilment, notes: inputs.notes };
     if (referral) Object.assign(data, { referral_code: inputs.code.trim(), attribution_evidence: inputs.evidence,
-      customer: { name: inputs.name, email: inputs.email, phone: inputs.phone, address } });
+      customer: { name: inputs.name, email: inputs.email, phone: inputs.phone, address:destination } });
     const fingerprint = JSON.stringify(data);
     if (receipt.current?.fingerprint !== fingerprint) receipt.current = { fingerprint, id: crypto.randomUUID() };
     setPending(true); setError("");
@@ -98,6 +119,7 @@ export default function AssistedTradeDrawer({ programme, mode, close, completed 
     footer={<><button type="button" className="btn-secondary" disabled={pending} onClick={close}>Cancel</button>
       <button type="submit" form="assisted-trade" className="btn-primary" disabled={!canSubmit}>{title}</button></>}>
     <form id="assisted-trade" onSubmit={submit}><fieldset className="space-y-4" disabled={pending}>
+      <DashboardSection title="Agent & pricing" contentClassName="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <SelectField label="Agent" required searchable searchPlaceholder="Search active agents" onSearchChange={setSearch}
           placeholder={agent?.name || "Select an agent"} value={agentId || ""} disabled={pending}
@@ -105,36 +127,26 @@ export default function AssistedTradeDrawer({ programme, mode, close, completed 
           options={(list.data?.agents || []).map((a) => ({ value: a.id, label: a.name }))}
           onChange={(id) => {
             if (id === agentId) return;
-            setAgent(list.data.agents.find((a) => a.id === id)); setQuantities({}); setError("");
+            setAgent(list.data.agents.find((a) => a.id === id)); setQuantities({}); setAddress(emptyTradeAddress); setError("");
           }} />
         <SelectField label="Order source" required value={source} options={sources.map(([value,label]) => ({ value,label }))} onChange={setSource} />
       </div>
       {policy?.state === "ready" && <Summary values={[["Applicable rank",policy.rank],["Pricing policy",`Version ${policy.policy_version}`],
         ...(mode === "wholesale" ? [["Minimum order",minimum + " packs"]] : [])]} />}
+      </DashboardSection>
+      {consignment && agentId && policy && <TradeCapacity policy={policy} count={count} remaining={remaining} />}
       <TradeLineItems title={consignment ? "Consignment Items" : "Order Items"} products={products} rows={rows}
         quantities={quantities} update={setQuantities} message={message} pending={pending}
         error={Boolean(context.error || (!agent && list.error))} retry={() => setAttempt((n) => n+1)} />
-      {policy?.state === "ready" && <section className="space-y-2"><h3 className="type-heading-sm">Transaction summary</h3>
-        <Summary values={[
-          ...(consignment ? [["Approval",policy.approval],["Approved limit",policy.limit + " packs"],
-            ["Current exposure",policy.exposure + " packs"],["Available headroom",policy.headroom + " packs"]] : []),
-          ["Requested quantity",invalid ? "—" : count + " packs"],
-          ...(consignment ? [["Remaining headroom",invalid ? "—" : Math.max(0, remaining) + " packs"]] : []),
-          [consignment ? "Requested stock value" : "Product subtotal",invalid ? "—" : money(cents / 100)],
-          ...(!referral && method ? [["Delivery fee", fee == null ? "Awaiting quotation" : money(fee)],
-            ...(!consignment ? [["Total payable", fee == null ? "Awaiting quotation" : money((cents + Math.round(fee * 100)) / 100)]] : [])] : []),
-        ]} />
-        {consignment && <p className="type-caption text-text-secondary">No payment is due on this request. Confirmed sales are payable through settlement statements.</p>}
-        {validation && <p role="status" className="type-body-sm text-danger">{validation}</p>}
-      </section>}
-      {referral && <div className="grid gap-3 sm:grid-cols-2">
+      {validation && <p role="status" className="type-body-sm text-danger">{validation}</p>}
+      {referral && <DashboardSection title="Referral & buyer details" contentClassName="grid gap-3 sm:grid-cols-2">
         <Field label="Buyer-provided referral code"><input name="code" className="control w-full" required maxLength={32} /></Field>
         <Field label="Attribution evidence"><input name="evidence" className="control w-full" required maxLength={1000} /></Field>
         <Field label="Buyer name"><input name="name" className="control w-full" required maxLength={120} /></Field>
         <Field label="Buyer email"><input name="email" type="email" className="control w-full" required maxLength={254} /></Field>
         <Field label="Buyer phone (optional)"><input name="phone" type="tel" className="control w-full" maxLength={32} /></Field>
-      </div>}
-      <section className="space-y-3"><h3 className="type-heading-sm">Shipping &amp; Collection</h3>
+      </DashboardSection>}
+      <DashboardSection title="Shipping & Collection" contentClassName="space-y-3">
         {referral ? <Field label="Delivery address"><textarea name="destination" className="control w-full" required minLength={5} maxLength={500} /></Field> :
           <>{fulfilmentRead.loading && <p role="status">Loading fulfilment methods…</p>}
             {fulfilmentRead.error && <p role="alert" className="text-danger">{fulfilmentRead.error}</p>}
@@ -143,17 +155,28 @@ export default function AssistedTradeDrawer({ programme, mode, close, completed 
               options={[...(delivery ? [{ value:"delivery",label:"Delivery" }] : []), ...(pickup ? [{ value:"pickup",label:"Self Pickup" }] : [])]} />}
             {method === "pickup" && pickup && <Summary values={[[pickup.name, pickup.address], ["Collection hours", pickup.hours], ["Contact", pickup.contact],
               ...(pickup.instructions ? [["Instructions", pickup.instructions]] : [])]} />}
-            {method === "delivery" && delivery && <div className="grid gap-3 sm:grid-cols-2">{deliveryFields.map(([key,label,max,pattern]) =>
-              <Field label={label} key={key}><input name={key} className="control w-full" type={key === "phone" ? "tel" : "text"} maxLength={max} pattern={pattern} required={key !== "line2"} /></Field>)}</div>}
+            {method === "delivery" && delivery && <>
+              <TradeAddressFields key={agentId || "unselected"} address={address} onChange={setAddress}
+                savedAddresses={policy?.addresses || []} disabled={pending} />
+              {!addressReady && <p className="type-caption text-text-secondary">Complete the recipient, address and postcode to continue.</p>}
+            </>}
           </>}
         <Field label="Notes (optional)"><textarea name="notes" className="control w-full" maxLength={1000} /></Field>
-      </section>
+      </DashboardSection>
+      {policy?.state === "ready" && <DashboardSection title={consignment ? "Stock request summary" : "Financial summary"} contentClassName="space-y-3">
+        {!consignment && !referral && <div>
+          <p className="type-caption text-text-secondary">Total payable</p>
+          <p className="type-section-title font-bold tabular-nums">{invalid || !rows.length ? "—" :
+            !method ? "Choose a delivery method" : fee == null ? "Awaiting shipping quote" : money((cents + Math.round(fee * 100)) / 100)}</p>
+        </div>}
+        <Summary values={[
+          ["Requested quantity",invalid ? "—" : count + " packs"],
+          [consignment ? "Requested stock value" : "Product subtotal",invalid ? "—" : money(cents / 100)],
+          ...(!referral && method ? [["Delivery fee",fee == null ? "Awaiting quotation" : money(fee)]] : []),
+        ]} />
+        {consignment && <p className="type-caption text-text-secondary">No payment is due on requested stock. Confirmed sales are paid through settlement statements.</p>}
+      </DashboardSection>}
       {error && <p role="alert" className="text-danger">{error}</p>}
     </fieldset></form>
   </Drawer>;
 }
-
-const deliveryFields = [
-  ["recipient", "Recipient name", 120], ["phone", "Phone", 32], ["line1", "Address line 1", 160], ["line2", "Address line 2 (optional)", 160],
-  ["city", "City", 80], ["state", "State", 80], ["postcode", "Postcode", 5, "[0-9]{5}"],
-];

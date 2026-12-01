@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.12.0
+  version: 1.13.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -454,6 +454,53 @@ components:
     WholesalePaymentReadiness:
       description: order_list and order_detail project this state as payment_readiness for wholesale orders. A qualifying new Wholesale submission may immediately return ready_to_pay. Pay Now is available only for ready_to_pay. A missing instruction snapshot must be resolved with the operator.
       enum: [awaiting_approval, awaiting_shipping_quote, payment_instructions_missing, ready_to_pay, under_review, paid, unavailable, expired]
+    AgentEarningsWorkspace:
+      type: object
+      description: Available from earnings_dashboard when data.workspace is true. Monthly financial estimates and statement stages are scoped to the Agent and Malaysia business month.
+      required: [estimated_total, sales_margin_estimate, company_rewards, estimated_rewards, approved_pending_payout, payout_received, margins, rewards, qualifying_packs, trend]
+      properties:
+        estimated_total: { type: number }
+        sales_margin_estimate: { type: number }
+        company_rewards: { type: number }
+        estimated_rewards: { type: number }
+        approved_pending_payout: { type: number }
+        payout_received: { type: number }
+        margins:
+          type: object
+          required: [wholesale, consignment]
+          properties:
+            wholesale: { $ref: '#/components/schemas/AgentResaleMargin' }
+            consignment: { $ref: '#/components/schemas/AgentResaleMargin' }
+        rewards:
+          type: object
+          additionalProperties:
+            type: object
+            required: [amount, status]
+            properties:
+              amount: { type: number }
+              status: { type: string, enum: [estimate, approved, settled] }
+        qualifying_packs:
+          type: object
+          additionalProperties: { type: number }
+        trend:
+          type: array
+          items:
+            type: object
+            required: [month, estimate, sales_margin_estimate, company_rewards]
+            properties:
+              month: { type: string }
+              estimate: { type: number }
+              sales_margin_estimate: { type: number }
+              company_rewards: { type: number }
+    AgentResaleMargin:
+      type: object
+      required: [estimate, packs, unpriced_packs, verified_actual, verified_resale_packs]
+      properties:
+        estimate: { type: [number, 'null'], description: Margin at the reference price saved on eligible product lines. }
+        packs: { type: number }
+        unpriced_packs: { type: number }
+        verified_actual: { type: [number, 'null'], description: Null when no verified end-customer proceeds exist. }
+        verified_resale_packs: { type: number }
     PaymentsWorkspaceRequest:
       type: object
       description: Filters apply to rows only. The summary always covers all payment records of the signed-in Agent within the programme.
@@ -593,7 +640,7 @@ components:
           type: array
           items: { $ref: '#/components/schemas/DeliveryAddress' }
     EarningsIntent:
-      description: agent_invitation accepts empty data and returns the member's persistent invitation code after clearance. simulate accepts SimulatorInput and returns SimulatorResult without recording activity. earnings_dashboard returns separate customer and agent commissions, verified personal packs, direct application statuses and monthly history.
+      description: agent_invitation accepts empty data and returns the member's persistent invitation code after clearance. simulate accepts SimulatorInput and returns SimulatorResult without recording activity. earnings_dashboard returns separate customer and agent commissions, verified personal packs, direct application statuses and monthly history. Set data.workspace to true to include AgentEarningsWorkspace.
       type: object
       additionalProperties: false
       required: [action, data]

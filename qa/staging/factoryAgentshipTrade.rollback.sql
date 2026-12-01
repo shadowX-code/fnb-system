@@ -531,6 +531,8 @@ begin
 
     assert (factory_agent_programme.trade_command(programme,agent,'trade_fulfilment_options','{}')->'addresses'->0)=address;
     assert factory_agent_programme.trade_command(programme,other_agent,'trade_fulfilment_options','{}')->'addresses'='[]'::jsonb;
+    assert (public.factory_agentship_trade_admin(programme,'staff_options',jsonb_build_object('agent_id',agent,'mode','wholesale'))->'addresses'->0)=address;
+    assert public.factory_agentship_trade_admin(programme,'staff_options',jsonb_build_object('agent_id',other_agent,'mode','wholesale'))->'addresses'='[]'::jsonb;
     begin
       perform public.factory_agentship_trade_admin(programme,'order_approve',jsonb_build_object('id',fee_order,'request_id',gen_random_uuid()));
       raise exception 'Manual review bypassed an unconfirmed fee.';
