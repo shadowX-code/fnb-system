@@ -63,7 +63,7 @@ export default function FactoryWorkspaceRoutes({
       <FactoryAgentshipPage key={initialTab} view={initialTab.slice("agentship-".length)} />
     </LazyFactoryRoute>;
   }
-  if (initialTab === "agent-programme") return <LazyFactoryRoute route={initialTab} Page={FactoryAgentProgrammePage} onReady={onReady}><FactoryAgentProgrammePage onConfirm={ui?.confirm} /></LazyFactoryRoute>;
+  if (initialTab === "agent-programme") return <LazyFactoryRoute route={initialTab} Page={FactoryAgentProgrammePage} onReady={onReady}><FactoryAgentProgrammePage /></LazyFactoryRoute>;
   if (initialTab === "product-feedback") return <LazyFactoryRoute route={initialTab} Page={FactoryProductFeedbackPage} onReady={onReady}><FactoryProductFeedbackPage auth={auth} onNotify={notify} /></LazyFactoryRoute>;
   if (initialTab === "petty-cash") return <LazyFactoryRoute route={initialTab} Page={FactoryPettyCashPage} onReady={onReady}><FactoryPettyCashPage auth={auth} onNotify={notify} onConfirm={ui?.confirm} /></LazyFactoryRoute>;
   if (initialTab === "internal-transfer") return <LazyFactoryRoute route={initialTab} Page={FactoryInternalTransferPage} onReady={onReady}><FactoryInternalTransferPage onNotify={notify} /></LazyFactoryRoute>;

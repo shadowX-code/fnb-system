@@ -12,8 +12,7 @@ export function formatSupabaseError(error) {
     .replace(/\bpayload\b/gi, "data")
     .replace(/\bmigration\b/gi, "setup update")
     .replace(/\bdatabase\b/gi, "records")
-    .replace(/\bquery\b/gi, "request")
-    .replace(/\bpolicy\b/gi, "access rule");
+    .replace(/\bquery\b/gi, "request");
   const parts = [
     error.message ? clean(error.message) : "",
     error.details ? `Details: ${clean(error.details)}` : "",

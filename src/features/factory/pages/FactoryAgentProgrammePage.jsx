@@ -1,5 +1,5 @@
 import ProgrammePaymentSettings from "./ProgrammePaymentSettings.jsx";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import Modal from "../../../components/feedback/Modal.jsx";
 import PageHeader from "../../../components/layout/PageHeader.jsx";
@@ -33,7 +33,7 @@ function NumberField({ label, value, onChange, required = true, min = 0, max, st
   </Field>;
 }
 
-function PolicyFields({ form, setForm, data, disabled, tab, edited }) {
+function PolicyFields({ form, setForm, data, disabled, tab, edited, dateError, dateButton, clearDateError }) {
   const { settings } = form;
   const operators = form.operator_snapshot ? [named({ ...form.operator_snapshot, active: true })] : data.operators.map(named);
   const snapshots = new Map((form.product_snapshots || []).map((sku) => [sku.id, sku]));
@@ -52,9 +52,10 @@ function PolicyFields({ form, setForm, data, disabled, tab, edited }) {
               <SearchableSelect value={form.legal_entity_id || ""} options={[{ value: "", label: "Select Legal Entity" }, ...operators]}
                 ariaLabel="Operating Legal Entity" disabled={disabled} onChange={(id) => setForm({ ...form, legal_entity_id: id || null })} />
             </Field>
-            <Field label="Effective from" helper="Malaysia business date">
+            <Field label="Effective from" helper="Malaysia business date. Required for publication." error={dateError && <span id="policy-date-error" role="alert">{dateError}</span>}>
               <FeedXDatePicker placeholder="Select effective date" value={form.effective_from || ""} disabled={disabled}
-                onChange={(date) => setForm({ ...form, effective_from: date || null })} />
+                buttonRef={dateButton} error={!!dateError} describedBy={dateError ? "policy-date-error" : undefined}
+                onChange={(date) => { clearDateError(); setForm({ ...form, effective_from: date || null }); }} />
             </Field>
           </div>
         </DashboardSection>
@@ -125,7 +126,7 @@ function NewProgrammeModal({ onClose, onCreate, busy, error }) {
   </Modal>;
 }
 
-export default function FactoryAgentProgrammePage({ onConfirm }) {
+export default function FactoryAgentProgrammePage() {
   const { can } = useFactoryPermissions();
   const manage = can("factory_agent_programme.manage");
   const [data, setData] = useState(null);
@@ -137,7 +138,12 @@ export default function FactoryAgentProgrammePage({ onConfirm }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
-  const [refreshNeeded, setRefreshNeeded] = useState(false);
+  const [recovery, setRecovery] = useState(null);
+  const [confirming, setConfirming] = useState(false);
+  const [dateError, setDateError] = useState("");
+  const dateControl = useRef(null);
+  const header = useRef(null);
+  const dateButton = useCallback((node) => { dateControl.current = node; }, []);
 
   const refresh = useCallback(async (selectedId) => {
     const next = await factoryService.readAgentProgrammeSettings();
@@ -147,7 +153,8 @@ export default function FactoryAgentProgrammePage({ onConfirm }) {
       setPolicyId(selectedId);
     }
     setEdited(null);
-    setRefreshNeeded(false);
+    setRecovery(null);
+    setDateError("");
   }, []);
 
   useEffect(() => {
@@ -160,7 +167,7 @@ export default function FactoryAgentProgrammePage({ onConfirm }) {
   const policy = programme?.policies.find((item) => item.id === policyId) || draft || currentPolicy || programme?.policies[0];
   const form = edited || policy;
   const dirty = !!edited && JSON.stringify(edited) !== JSON.stringify(policy);
-  const limited = busy || refreshNeeded;
+  const limited = busy || !!recovery;
   const editable = manage && policy && !policy.published_at;
 
   const policyState = (item) => {
@@ -169,45 +176,62 @@ export default function FactoryAgentProgrammePage({ onConfirm }) {
     return item.id === currentPolicy?.id ? "Active" : "Superseded";
   };
 
+  // Wait for General to be visible and the busy fieldset to be enabled before moving focus.
+  useEffect(() => {
+    if (busy || creating || (!dateError && !error)) return;
+    header.current?.scrollIntoView?.({ block: "start" });
+    if (dateError) dateControl.current?.focus();
+  }, [dateError, error, busy, creating]);
+
   async function run(action, payload, isNew = false) {
     setBusy(true);
     setError("");
+    setDateError("");
     setStatus("");
+    setConfirming(false);
     try {
       const resultId = await factoryService.saveAgentProgrammePolicy(action, isNew ? null : programme?.id, policy, payload);
+      if (action === "validate_publication") {
+        setConfirming(true);
+        return;
+      }
       setCreating(false);
       setEdited(null);
-      setRefreshNeeded(true);
+      setRecovery({ id: resultId });
       setStatus({ start: "Draft created.", save: "Draft saved.", publish: "Policy published." }[action]);
       await refresh(resultId);
     } catch (cause) {
-      setError(cause.message);
+      if (cause.details === "effective_from") {
+        setTab("general");
+        setDateError(cause.cause?.message || cause.message);
+      } else if (cause.details === "policy_conflict") {
+        setRecovery({ id: policy?.id, conflict: true });
+        setError(cause.cause?.message || cause.message);
+      } else {
+        setError(cause.message);
+      }
     } finally {
       setBusy(false);
     }
   }
 
-  async function publish() {
-    const request = { title: "Publish this policy?", message: `Version ${policy.version} takes effect ${formatDateDisplay(policy.effective_from)}. Publishing locks its settings.`, confirmLabel: "Publish Policy", tone: "warning" };
-    const accepted = onConfirm ? await onConfirm(request) : window.confirm(request.message);
-    if (accepted) await run("publish");
-  }
-
-  async function reload() {
+  async function recover() {
     setBusy(true);
     setError("");
-    try { await refresh(); }
+    try { await refresh(recovery?.id); }
     catch (cause) { setError(cause.message); }
     finally { setBusy(false); }
   }
 
   return <div className="space-y-5">
-    <PageHeader section="Agentship" title="Programme Settings" description="Manage eligible products, pricing and policy versions."
-      actions={manage && <button className="btn-secondary" type="button" disabled={limited || dirty}
-        onClick={() => { setError(""); setCreating(true); }}><Plus size={15} /> New Programme</button>} />
+    <div ref={header} className={(dateError || error) && !creating ? "sticky top-0 z-20 bg-surface py-1" : undefined}><PageHeader section="Agentship" title="Programme Settings" description="Manage eligible products, pricing and policy versions."
+      actions={manage && <button className="btn-secondary" type="button" disabled={limited || dirty || !data}
+        onClick={() => { setError(""); setCreating(true); }}><Plus size={15} /> New Programme</button>} /></div>
     {error && !creating && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 type-body-sm">
       <span>{error}</span>
-      <button className="btn-secondary" type="button" disabled={busy} onClick={reload}>Reload Settings</button>
+      {(recovery || !data) && <button className="btn-secondary" type="button" disabled={busy} onClick={recover}>
+        {recovery?.conflict ? (dirty ? "Discard edits and load latest" : "Load latest version") : "Retry"}
+      </button>}
     </div>}
     {status && <p role="status" className="type-body-sm font-semibold text-text-secondary">{status}</p>}
     {!data && !error && <p role="status" className="card p-4 type-body-sm">Loading programme settings…</p>}
@@ -216,12 +240,12 @@ export default function FactoryAgentProgrammePage({ onConfirm }) {
       <section aria-label="Policy versions" className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
           <Select wrapValue label="Programme" value={programme.id} disabled={limited || dirty}
             options={data.programmes.map((item) => [item.id, item.policies[0]?.name || item.slug])}
-            onChange={(id) => { setProgrammeId(id); setPolicyId(""); setEdited(null); setError(""); setStatus(""); }} />
+            onChange={(id) => { setProgrammeId(id); setPolicyId(""); setEdited(null); setDateError(""); setError(""); setStatus(""); }} />
           {policy && <Select wrapValue label="Policy version" value={policy.id} disabled={limited || dirty}
             options={programme.policies.map((item) => [
               item.id, `Version ${item.version} · ${policyState(item)}${item.effective_from ? ` · ${formatDateDisplay(item.effective_from)}` : ""}`,
             ])}
-            onChange={(id) => { setPolicyId(id); setEdited(null); setError(""); setStatus(""); }} />}
+            onChange={(id) => { setPolicyId(id); setEdited(null); setDateError(""); setError(""); setStatus(""); }} />}
         {manage && policy && !draft && <button className="btn-secondary" disabled={limited} type="button" onClick={() => run("start")}>Start Next Draft</button>}
       </section>
       {!policy && <p role="status">No policy version is available for this programme.</p>}
@@ -243,17 +267,24 @@ export default function FactoryAgentProgrammePage({ onConfirm }) {
         if (editable && dirty && !limited) run("save", { name: form.name, legal_entity_id: form.legal_entity_id, effective_from: form.effective_from, settings: form.settings });
       }}>
         <PolicyFields key={policy.id} form={form} setForm={setEdited} data={data} disabled={!editable || limited}
-          tab={tab} edited={dirty} />
+          tab={tab} edited={dirty} dateError={dateError} dateButton={dateButton} clearDateError={() => setDateError("")} />
         {editable && <div className="sticky bottom-2 z-10 flex flex-wrap items-center justify-end gap-2 rounded-control border border-border bg-surface p-2 shadow-sm">
           {dirty && <button type="button" className="btn-secondary" disabled={limited} onClick={() => setEdited(null)}>Discard changes</button>}
           <button type="submit" className="btn-primary" disabled={limited || !dirty}>Save Draft</button>
-          <button type="button" className="btn-secondary" disabled={limited || dirty || !policy.effective_from || !policy.legal_entity_id || !policy.settings.products.length}
-            onClick={publish}>Publish Policy</button>
+          <button type="button" className="btn-secondary" disabled={limited || dirty}
+            onClick={() => run("validate_publication")}>Publish Policy</button>
         </div>}
       </form>
       {tab === "general" && <ProgrammePaymentSettings key={programme.id} programme={programme.id} manage={manage} />}
       </>}
     </>}
+    {confirming && <Modal title="Publish Policy" onClose={() => setConfirming(false)} footer={<>
+      <button type="button" className="btn-secondary" onClick={() => setConfirming(false)}>Cancel</button>
+      <button type="button" className="btn-primary" onClick={() => run("publish")}>Publish Policy</button>
+    </>}>
+      <p>Publish {policy.name} version {policy.version} with an effective date of {formatDateDisplay(policy.effective_from)}?
+        {" "}Publication locks this version.</p>
+    </Modal>}
     {creating && <NewProgrammeModal busy={busy} error={error} onClose={() => { setCreating(false); setError(""); }}
       onCreate={(payload) => run("start", payload, true)} />}
   </div>;

@@ -17,6 +17,10 @@ declare
   v_payload jsonb;
   v_admin_data jsonb;
   scenario jsonb;
+  operation text;
+  detail text;
+  staff uuid;
+  agreement uuid;
   v_today date := factory_agent_programme.business_day(clock_timestamp());
   v_before timestamptz := clock_timestamp();
 begin
@@ -70,12 +74,14 @@ begin
   from jsonb_array_elements(public.factory_agent_programme_admin_read()->'programmes') g
   cross join lateral jsonb_array_elements(g->'policies') p where (p->>'id')::uuid = v_policy;
 
+  assert exists (select from jsonb_array_elements(public.factory_agent_programme_admin_read()->'programmes') g,
+    jsonb_array_elements(g->'policies') p where (p->>'id')::uuid=v_policy and (p->>'effective_from')::date=v_today), 'initial Malaysia date';
   assert (v_settings->>'minimum_wholesale_packs')::int = 10, 'wholesale minimum';
   assert v_settings->>'settlement_cycle' = 'weekly', 'settlement cycle';
   assert (v_settings#>>'{tiers,3,rebate_percent}')::numeric = 6, 'seed Platinum rebate';
   v_settings := jsonb_set(v_settings,'{products}',jsonb_build_array(jsonb_build_object(
     'sku_id',v_sku, 'qualifying_packs_per_unit',1,'reference_price',19.95, 'overrides','{"consignment":{"kind":"fixed","value":12.5}}'::jsonb)));
-  v_payload := jsonb_build_object('name','QA Agent Programme','legal_entity_id',v_entity,'effective_from',v_today,'settings',v_settings);
+  v_payload := jsonb_build_object('name','QA Agent Programme','legal_entity_id',v_entity,'effective_from',v_today-7,'settings',v_settings);
 
   begin
     perform public.factory_agent_programme_admin_save('publish',v_programme,v_policy,1);
@@ -128,6 +134,47 @@ begin
     raise exception 'A draft was used for pricing.';
   exception when no_data_found then null;
   end;
+  -- Validate and publish must reject the same affected history. A nested rollback removes only QA evidence.
+  execute 'reset role';
+  select id into strict staff from public.employees where auth_user_id=v_auth;
+  insert into factory_agent_programme.agreements(programme_id,version,title,terms,effective_from,published_by)
+    values (v_programme,1,'Fixture agreement','Fixture terms',v_today+2,staff) returning id into agreement;
+  insert into factory_agent_programme.agents(programme_id, customer_id) values (v_programme, v_customer) returning id into v_agent;
+  begin
+    insert into factory_agent_programme.trade_settlements(programme_id, agent_id, number, amount, due_date, created_by)
+      values (v_programme, v_agent, v_agent::text, 12, v_today, staff);
+    foreach operation in array array['validate_publication','publish'] loop
+      begin
+        perform public.factory_agent_programme_admin_save(operation,v_programme,v_policy,2);
+        raise exception 'Historical settlement was ignored.';
+      exception when invalid_parameter_value then
+        get stacked diagnostics detail = pg_exception_detail;
+        assert detail = 'effective_from' and sqlerrm like '%consignment settlement%';
+      end;
+    end loop;
+    raise sqlstate 'ZX001';
+  exception when sqlstate 'ZX001' then null;
+  end;
+  begin
+    insert into factory_agent_programme.trade_orders(programme_id, agent_id, customer_id, mode, number,
+      policy_id, quantity, amount, submission_request, submission_input, created_at, updated_at)
+      values(v_programme, v_agent, v_customer, 'wholesale', v_agent::text, v_policy, 1, 10, gen_random_uuid(), '{}', clock_timestamp(), clock_timestamp());
+    begin
+      perform public.factory_agent_programme_admin_save('validate_publication',v_programme,v_policy,2);
+      raise exception 'Historical order was ignored.';
+    exception when invalid_parameter_value then
+      assert sqlerrm like '%existing order%';
+    end;
+    raise sqlstate 'ZX001';
+  exception when sqlstate 'ZX001' then null;
+  end;
+  execute 'set local role authenticated';
+  assert public.factory_agent_programme_admin_save('validate_publication',v_programme,v_policy,2) = v_policy;
+  execute 'reset role';
+  assert not exists (select from factory_agent_programme.policy_products where policy_id=v_policy);
+  assert exists (select from factory_agent_programme.policies where id=v_policy and published_at is null and revision=2 and effective_from=v_today-7);
+  assert not exists (select from public.audit_logs where metadata->>'policy_id'=v_policy::text and action like '%validate_publication%');
+  execute 'set local role authenticated';
   assert public.factory_agent_programme_admin_save('publish',v_programme,v_policy,2) = v_policy;
   assert public.factory_agent_programme_admin_save('publish',v_programme,v_policy,2) = v_policy;
   v_result := public.factory_agent_programme_admin_preview(v_programme,v_sku,'wholesale',v_today);
@@ -157,6 +204,16 @@ begin
   v_payload := v_payload || jsonb_build_object('effective_from',v_today+1);
   perform public.factory_agent_programme_admin_save('save',v_programme,v_next,2,v_payload);
   perform public.factory_agent_programme_admin_save('publish',v_programme,v_next,3);
+  declare third uuid := public.factory_agent_programme_admin_save('start',v_programme);
+  begin
+    perform public.factory_agent_programme_admin_save('save',v_programme,third,1,v_payload);
+    begin
+      perform public.factory_agent_programme_admin_save('validate_publication',v_programme,third,2);
+      raise exception 'Scheduled effective date reused.';
+    exception when invalid_parameter_value then
+      assert sqlerrm like ('Choose ' || (v_today+2)::text || '%');
+    end;
+  end;
   v_result := public.factory_agent_programme_admin_preview(v_programme,v_sku,'wholesale',v_today);
   assert (v_result->>'unit_amount')::numeric = 13.97 and (v_result->>'policy_id')::uuid = v_policy, 'scheduled version became active early';
   v_result := public.factory_agent_programme_admin_preview(v_programme,v_sku,'wholesale',v_today+1);
@@ -187,7 +244,10 @@ begin
   end;
 
   select id into strict v_other_programme from factory_agent_programme.programmes where slug = 'idamans';
-  insert into factory_agent_programme.agents(programme_id,customer_id) values (v_programme,v_customer) returning id into v_agent;
+  assert (factory_agent_programme.applicable_policy(v_programme, v_before)).id is null, 'retroactive commercial access';
+  assert (factory_agent_programme.applicable_agreement(v_programme,clock_timestamp())).id is null, 'commercial date advanced agreement access';
+  assert (factory_agent_programme.applicable_agreement(v_programme,(v_today+2)::timestamp at time zone 'Asia/Kuala_Lumpur')).id=agreement;
+  assert not exists (select from factory_agent_programme.agreement_acceptances where programme_id=v_programme);
   begin
     insert into factory_agent_programme.portal_members(programme_id,agent_id,issuer,subject)
       values (v_other_programme,v_agent,'qa-issuer','qa-subject');

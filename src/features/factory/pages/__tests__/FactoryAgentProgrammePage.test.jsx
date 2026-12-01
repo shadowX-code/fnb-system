@@ -28,10 +28,10 @@ function read(policy) {
   };
 }
 
-function renderPage(canManage, onConfirm) {
+function renderPage(canManage) {
   vi.spyOn(factoryService, "agentPaymentSettings").mockResolvedValue({ instructions: "Quote order number" });
   render(<FactoryPermissionsProvider permissionSet={[]} can={() => canManage}>
-    <FactoryAgentProgrammePage onConfirm={onConfirm} />
+    <FactoryAgentProgrammePage />
   </FactoryPermissionsProvider>);
 }
 
@@ -44,8 +44,7 @@ it("saves operational rules and product exceptions across tabs, then publishes t
     .mockResolvedValueOnce(read(draft)).mockResolvedValueOnce(read(saved))
     .mockResolvedValue(read({ ...saved, published_at: "2026-11-29T08:00:00Z" }));
   const command = vi.spyOn(factoryService, "saveAgentProgrammePolicy").mockResolvedValue(draft.id);
-  const confirm = vi.fn().mockResolvedValue(true);
-  renderPage(true, confirm);
+  renderPage(true);
 
   vi.spyOn(factoryService, "readAgentPayoutPreview").mockResolvedValue({
     ranks: { starter: { status: "priced", rate: 0, amounts: { total: { channel_amount: 140 }, unit: { channel_amount: 14 } } } },
@@ -75,8 +74,13 @@ it("saves operational rules and product exceptions across tabs, then publishes t
 
   await waitFor(() => expect(screen.getByRole("button", { name: "Publish Policy" }).disabled).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "Publish Policy" }));
+  const modal = within(await screen.findByRole("dialog", { name: "Publish Policy" }));
+  expect(command).toHaveBeenLastCalledWith("validate_publication", "programme-1", saved, undefined);
+  fireEvent.click(modal.getByRole("button", { name: "Cancel" }));
+  expect(command.mock.calls.some(([action]) => action === "publish")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Publish Policy" }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Publish Policy" }));
   await screen.findByText("Policy published.");
-  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Publish this policy?" }));
   expect(command).toHaveBeenLastCalledWith("publish", "programme-1", saved, undefined);
   fireEvent.click(screen.getByRole("tab", { name: "Ranks" }));
   await screen.findByText("RM140.00");
@@ -214,4 +218,40 @@ it("opens published enrolment details read-only", async () => {
   const dialog = within(screen.getByRole("dialog", { name: "Product Details" }));
   expect(dialog.getByRole("spinbutton", { name: /Reference retail price/ }).closest("fieldset").disabled).toBe(true);
   expect(dialog.queryByRole("button", { name: "Apply changes" })).toBeNull();
+});
+
+it.each(["validate_publication", "publish"])("shows the server's effective-date blocker inline on %s", async (failure) => {
+  vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue(read(draft));
+  const message = "The proposed date overlaps an existing consignment settlement.";
+  const command = vi.spyOn(factoryService, "saveAgentProgrammePolicy").mockImplementation(async (action) => {
+    if (action === failure) throw Object.assign(new Error(message), { details: "effective_from" });
+    return draft.id;
+  });
+  renderPage(true);
+  fireEvent.click(await screen.findByRole("tab", { name: "Products" }));
+  fireEvent.click(screen.getByRole("button", { name: "Publish Policy" }));
+  if (failure === "publish") fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Publish Policy" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(message);
+  const date = screen.getByRole("button", { name: "Select effective date" });
+  expect(document.activeElement).toBe(date);
+  expect(date.getAttribute("aria-invalid")).toBe("true");
+  expect(date.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
+  expect(screen.getByRole("heading", { name: "Programme Settings" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Reload|Retry/ })).toBeNull();
+  expect(command.mock.calls.some(([action]) => action === "save")).toBe(false);
+});
+
+it("preserves unsaved edits on revision conflict until the manager chooses the latest version", async () => {
+  const reader = vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValueOnce(read(draft))
+    .mockResolvedValue(read({ ...draft, revision: 3, name: "Updated by another manager" }));
+  vi.spyOn(factoryService, "saveAgentProgrammePolicy").mockRejectedValue(Object.assign(new Error("The draft changed."), { details: "policy_conflict" }));
+  renderPage(true);
+  const name = await screen.findByRole("textbox", { name: "Programme name" });
+  fireEvent.change(name, { target: { value: "My edits" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+  const recover = await screen.findByRole("button", { name: "Discard edits and load latest" });
+  expect(name.value).toBe("My edits");
+  expect(reader).toHaveBeenCalledTimes(1);
+  fireEvent.click(recover);
+  await waitFor(() => expect(name.value).toBe("Updated by another manager"));
 });
