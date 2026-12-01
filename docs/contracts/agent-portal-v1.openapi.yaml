@@ -469,8 +469,8 @@ components:
         currency: { const: MYR }
         policy_version: { type: integer }
         rank: { type: string }
-        rank_packs: { type: integer }
-        verified_packs: { type: integer }
+        rank_packs: { type: number }
+        verified_packs: { type: number }
         qualified: { type: boolean }
         referral_active: { type: boolean }
         rate: { type: number }
@@ -492,6 +492,7 @@ components:
         agent_referral_percent: { type: number }
         consignment_limit_packs: { type: integer }
         benefits: { type: array, items: { type: string } }
+        pricing_rules: { type: object, additionalProperties: { type: object, required: [kind, value], properties: { kind: { enum: [fixed, percentage] }, value: { type: number } } } }
         pricing_percent: { type: object, additionalProperties: { type: number } }
     StorefrontIntent:
       type: object
@@ -621,6 +622,7 @@ components:
               packaging:
                 type: object
                 properties:
+                  qualifying_packs_per_unit: { type: number, minimum: 0, description: Frozen qualifying volume for one physical sale unit. Historical mappings default to one. }
                   inventory_units_per_pack: { type: integer }
                   inventory_packaging_type: { type: [string, 'null'] }
                   net_quantity: { type: [number, 'null'] }

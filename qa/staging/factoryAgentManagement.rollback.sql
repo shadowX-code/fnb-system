@@ -107,7 +107,7 @@ begin
 
   v_settings := factory_agent_programme.defaults();
   v_settings := jsonb_set(v_settings,'{tiers,0,consignment_limit_packs}','20');
-  v_settings := jsonb_set(v_settings,'{products}',jsonb_build_array(jsonb_build_object('sku_id',v_sku,'reference_price',19.95,
+  v_settings := jsonb_set(v_settings,'{products}',jsonb_build_array(jsonb_build_object('sku_id',v_sku,'qualifying_packs_per_unit',1,'reference_price',19.95,
     'overrides','{"consignment":{"kind":"fixed","value":12.5}}'::jsonb)));
   execute 'set local role authenticated';
   assert public.factory_agents_admin_command(v_programme,'activate',v_agent,1)->>'status'='active';
@@ -164,6 +164,10 @@ begin
     raise exception 'Published agreement evidence was edited.';
   exception when object_not_in_prerequisite_state then null;
   end;
+  assert (select factory_agent_programme.sale_unit_available('idamans',
+    factory_agent_programme.pack_configuration(s)||'{"qualifying_packs_per_unit":0.25}',s) from public.factory_finished_goods s where product_code='S9' limit 1);
+  assert not (select factory_agent_programme.sale_unit_available('idamans',
+    factory_agent_programme.pack_configuration(s)||'{"qualifying_packs_per_unit":0.25,"net_quantity":0}',s) from public.factory_finished_goods s where product_code='S9' limit 1);
   assert not factory_agent_programme.is_idamans_retail_pack((select s from public.factory_finished_goods s where product_code='S9' limit 1));
   assert factory_agent_programme.is_idamans_retail_pack(jsonb_populate_record(null::public.factory_finished_goods,
     '{"packaging_type":"Pack","pack_size_qty":120,"pack_size_uom":"g","base_qty":0.12,"base_uom":"kg"}'));

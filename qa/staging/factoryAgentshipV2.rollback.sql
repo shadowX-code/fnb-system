@@ -312,6 +312,18 @@ begin
    perform factory_agent_programme.simulate(v_programme,v_agent,args||'{"verified_wholesale":101}',clock_timestamp()+interval '6 days');
    raise exception 'Simulator accepted more sell-through than delivered volume';
   exception when invalid_parameter_value then null; end;
+  -- One physical unit can earn a fractional qualifying pack. Physical margins and
+  -- commissions continue to use the number of goods actually sold.
+  insert into factory_agent_programme.policies(programme_id,version,name,legal_entity_id,effective_from,settings)
+   select v_programme,4,'Weighted unit fixture',v_entity,current_date+7,
+    jsonb_set(settings,'{products,0,qualifying_packs_per_unit}','0.25') from factory_agent_programme.policies where id=first_policy returning id into v_policy;
+  insert into factory_agent_programme.policy_products(policy_id,sku_id,sku_snapshot,reference_price,overrides)
+   select v_policy,sku_id,sku_snapshot,13.90,'{}' from factory_agent_programme.policy_products where policy_id=first_policy;
+  update factory_agent_programme.policies set published_at=clock_timestamp(),published_by=v_employee,operator_snapshot='{"name":"QA operator"}' where id=v_policy;
+  facts:=factory_agent_programme.simulate(v_programme,v_agent,args,clock_timestamp()+interval '8 days');
+  assert (facts->>'rank_packs')::numeric=26.25 and (facts->>'verified_packs')::numeric=2.5 and not (facts->>'qualified')::boolean;
+  assert (facts->>'resale_margin')::numeric=288.40 and (facts->>'customer_commission')::numeric=10.45;
+  assert (facts->>'rebate')::numeric=0 and facts->>'rank'='Starter';
   -- The same source cannot also reward the preceding generation.
   insert into factory_agent_programme.applications(programme_id,issuer,subject,profile,submitted_at)
    values(v_programme,v_issuer,'another-generation',profile_data,v_at-interval '1 day') returning id into app;

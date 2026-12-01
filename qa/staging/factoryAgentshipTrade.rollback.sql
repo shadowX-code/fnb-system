@@ -64,7 +64,7 @@ begin
   policy:=public.factory_agent_programme_admin_save('start',null,null,null,jsonb_build_object('slug',slug,'name','QA ONLY Agentship'));
   select id into strict programme from factory_agent_programme.programmes p where p.slug=('qa-agentship-trade-'||suffix);
   settings:=jsonb_set(factory_agent_programme.defaults(),'{tiers,0,consignment_limit_packs}','20');
-  settings:=jsonb_set(settings,'{products}',jsonb_build_array(jsonb_build_object('sku_id',sku,'reference_price',20,'overrides','{}'::jsonb)));
+  settings:=jsonb_set(settings,'{products}',jsonb_build_array(jsonb_build_object('sku_id',sku,'qualifying_packs_per_unit',1,'reference_price',20,'overrides','{}'::jsonb)));
   perform public.factory_agent_programme_admin_save('save',programme,policy,1,
     jsonb_build_object('name','QA ONLY Agentship','legal_entity_id',entity,'effective_from',day,'settings',settings));
   perform public.factory_agent_programme_admin_save('publish',programme,policy,2);

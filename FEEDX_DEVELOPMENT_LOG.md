@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-12-01 — Agentship rank pricing and SKU enrolment
+
+Programme Settings shares one draft across General, Products and Ranks. New Finished Goods enrolments record their qualifying volume. The product preview and transaction resolver share the same rank and product exception precedence. [Factory Agent Programme](docs/domains/factory-agent-programme.md)
+
 ## 2026-12-01 — Permanent Staging Auth mail cutover
 
 FeedX enabled the shared Staging Send Email Hook after successful first-password staff and privileged Owner sign-ins. An Idamans verification email reached the approved Gmail Inbox through the permanent configuration. [Evidence and rollback](docs/contracts/transactional-email.md#permanent-staging-activation)

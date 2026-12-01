@@ -28,6 +28,10 @@ begin
   select id into strict v_sku from public.factory_finished_goods where status = 'active' order by id limit 1;
   select id into strict v_customer from public.factory_customers order by id limit 1;
 
+  assert factory_agent_programme.qualifying_volume(3,'{"product":{"qualifying_packs_per_unit":0.25}}')=0.75;
+  assert factory_agent_programme.qualifying_volume(3,'{"product":{"qualifying_packs_per_unit":0}}')=0;
+  assert factory_agent_programme.qualifying_volume(3,'{"product":{}}')=3;
+  assert not has_function_privilege('anon','public.factory_agent_programme_rank_preview(uuid,uuid,jsonb)','execute');
   assert not has_schema_privilege('authenticated','factory_agent_programme','usage'), 'private schema grant';
   assert not has_schema_privilege('service_role','factory_agent_programme','usage'), 'service role bypass grant';
   assert not has_function_privilege('anon','public.factory_agent_programme_admin_read()','execute'), 'anonymous read grant';
@@ -62,7 +66,7 @@ begin
   assert v_settings->>'settlement_cycle' = 'weekly', 'settlement cycle';
   assert (v_settings#>>'{tiers,3,rebate_percent}')::numeric = 6, 'seed Platinum rebate';
   v_settings := jsonb_set(v_settings,'{products}',jsonb_build_array(jsonb_build_object(
-    'sku_id',v_sku, 'reference_price',19.95, 'overrides','{"consignment":{"kind":"fixed","value":12.5}}'::jsonb)));
+    'sku_id',v_sku, 'qualifying_packs_per_unit',1,'reference_price',19.95, 'overrides','{"consignment":{"kind":"fixed","value":12.5}}'::jsonb)));
   v_payload := jsonb_build_object('name','QA Agent Programme','legal_entity_id',v_entity,'effective_from',v_today,'settings',v_settings);
 
   begin
@@ -70,6 +74,16 @@ begin
     raise exception 'Incomplete draft published.';
   exception when invalid_parameter_value then null;
   end;
+  begin
+    perform public.factory_agent_programme_admin_save('save',v_programme,v_policy,1,v_payload #- '{settings,products,0,qualifying_packs_per_unit}');
+    raise exception 'New SKU accepted without a qualifying volume mapping.';
+  exception when invalid_parameter_value then null;
+  end;
+  v_settings:=jsonb_set(v_settings,'{tiers,1,pricing_rules}','{"wholesale":{"kind":"fixed","value":8.75},"consignment":{"kind":"percentage","value":33}}');
+  v_payload:=jsonb_set(v_payload,'{settings}',v_settings);
+  v_result:=public.factory_agent_programme_rank_preview(v_policy,v_sku,v_settings);
+  assert (v_result#>>'{silver,wholesale,unit_amount}')::numeric=8.75 and v_result#>>'{silver,wholesale,rule_source}'='rank_override';
+  assert (v_result#>>'{silver,consignment,unit_amount}')::numeric=12.50 and v_result#>>'{silver,consignment,rule_source}'='product_override';
   assert public.factory_agent_programme_admin_save('save',v_programme,v_policy,1,v_payload) = v_policy;
   assert public.factory_agent_programme_admin_save('save',v_programme,v_policy,2,v_payload) = v_policy;
   begin

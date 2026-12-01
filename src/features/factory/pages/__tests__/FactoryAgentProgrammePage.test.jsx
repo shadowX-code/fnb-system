@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { factoryService } from "../../../../services/factoryService.js";
 import { FactoryPermissionsProvider } from "../../context/FactoryPermissionsContext.jsx";
@@ -23,7 +23,8 @@ function read(policy) {
   return {
     today: "2026-11-29", programmes: [{ id: "programme-1", slug: "idamans", policies: [policy] }],
     operators: [{ id: "legal-entity-1", name: "QA Operator", active: true }],
-    skus: [{ id: "sku-1", name: "QA Pack", code: "PACK", active: true }],
+    skus: [{ id: "sku-1", name: "QA Pack", code: "PACK", active: true },
+      { id: "sku-2", name: "Bulk sambal", code: "BULK", inventory_packaging_type: "Bag", net_quantity: 1, net_uom: "kg", active: true }],
   };
 }
 
@@ -35,7 +36,7 @@ function renderPage(canManage, onConfirm) {
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-it("saves edited defaults and overrides, then publishes the saved revision", async () => {
+it("saves operational rules and product exceptions across tabs, then publishes the saved revision", async () => {
   const saved = { ...draft, revision: 2, settings: { ...draft.settings, minimum_wholesale_packs: 15,
     products: [{ ...draft.settings.products[0], overrides: { wholesale: { kind: "fixed", value: 11.25 } } }] } };
   const reader = vi.spyOn(factoryService, "readAgentProgrammeSettings")
@@ -45,22 +46,22 @@ it("saves edited defaults and overrides, then publishes the saved revision", asy
   const confirm = vi.fn().mockResolvedValue(true);
   renderPage(true, confirm);
 
-  vi.spyOn(factoryService, "readAgentProgrammePrices").mockResolvedValue({
-    "sku-1": { wholesale: { status: "priced", unit_amount: 14, rule_source: "programme_default" } },
+  vi.spyOn(factoryService, "readAgentRankPrices").mockResolvedValue({
+    starter: { wholesale: { status: "priced", unit_amount: 14, rule_source: "programme_default" } },
   });
-  fireEvent.click(await screen.findByRole("tab", { name: "Order & Settlement" }));
-  const minimum = screen.getByRole("spinbutton", { name: "Minimum wholesale order (packs)" });
+  fireEvent.click(await screen.findByRole("tab", { name: "General" }));
+  const minimum = screen.getByRole("spinbutton", { name: "Minimum wholesale order (sale units)" });
   expect(minimum.value).toBe("10");
   expect(screen.getByRole("button", { name: "Save Draft" }).disabled).toBe(true);
   fireEvent.change(minimum, { target: { value: "15" } });
-  fireEvent.click(screen.getByRole("tab", { name: "Pricing & Products" }));
-  expect(await screen.findByText("RM14.00 / pack")).toBeTruthy();
-  const overrides = screen.getByText(/Product pricing overrides/);
+  fireEvent.click(screen.getByRole("tab", { name: "Products" }));
+
+  const overrides = screen.getByText(/Advanced pricing exceptions/);
   expect(overrides.closest("details").open).toBe(false);
   fireEvent.click(overrides);
-  fireEvent.click(screen.getAllByRole("button", { name: "Wholesale rule" })[1]);
-  fireEvent.click(screen.getByRole("option", { name: "Purchase price (RM / pack)" }));
-  fireEvent.change(screen.getByRole("spinbutton", { name: "Wholesale purchase price (rm / pack)" }), { target: { value: "11.25" } });
+  fireEvent.click(screen.getByRole("button", { name: "Wholesale" }));
+  fireEvent.click(screen.getByRole("option", { name: "Fixed price" }));
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Wholesale (RM / sale unit)" }), { target: { value: "11.25" } });
   expect(screen.getByRole("button", { name: "Publish Policy" }).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
   await waitFor(() => expect(reader).toHaveBeenCalledTimes(2));
@@ -73,7 +74,8 @@ it("saves edited defaults and overrides, then publishes the saved revision", asy
   await screen.findByText("Policy published.");
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Publish this policy?" }));
   expect(command).toHaveBeenLastCalledWith("publish", "programme-1", saved, undefined);
-  await screen.findByRole("heading", { name: "Published price preview" });
+  fireEvent.click(screen.getByRole("tab", { name: "Ranks" }));
+  await screen.findByText(/RM\s?14.00/);
   expect(screen.queryByRole("button", { name: "Save Draft" })).toBeNull();
 });
 
@@ -82,8 +84,59 @@ it("renders settings without management controls for a viewer", async () => {
   renderPage(false);
   await screen.findByRole("heading", { level: 1, name: "Programme Settings" });
   await screen.findByRole("region", { name: "Policy versions" });
-  fireEvent.click(await screen.findByRole("tab", { name: "Order & Settlement" }));
-  expect(screen.getByRole("spinbutton", { name: "Minimum wholesale order (packs)" }).closest("fieldset").disabled).toBe(true);
+  fireEvent.click(await screen.findByRole("tab", { name: "General" }));
+  expect(screen.getByRole("spinbutton", { name: "Minimum wholesale order (sale units)" }).closest("fieldset").disabled).toBe(true);
   expect(screen.queryByRole("button", { name: "Publish Policy" })).toBeNull();
   expect(screen.queryByRole("button", { name: "New Programme" })).toBeNull();
+});
+
+
+it("enrols an active canonical SKU only after explicit volume mapping and preserves inherited terms", async () => {
+  vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue(read(draft));
+  vi.spyOn(factoryService, "readAgentRankPrices").mockResolvedValue({});
+  const save = vi.spyOn(factoryService, "saveAgentProgrammePolicy").mockResolvedValue(draft.id);
+  renderPage(true);
+  fireEvent.click(await screen.findByRole("tab", { name: "Products" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add Product" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Add Product" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Finished Goods SKU" }));
+  expect(screen.queryByRole("option", { name: /QA Pack/ })).toBeNull();
+  fireEvent.click(screen.getByRole("option", { name: /Bulk sambal/ }));
+  expect(dialog.getByRole("button", { name: "Add Product" }).disabled).toBe(true);
+  fireEvent.change(dialog.getByRole("spinbutton"), { target: { value: "0.25" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Add Product" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("button", { name: "Add Product" }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("tab", { name: "Ranks" }));
+  expect(screen.getByRole("spinbutton", { name: "Starter Wholesale (%)" }).value).toBe("30");
+  fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  const { settings } = save.mock.calls[0][3];
+  expect(settings.products[0]).toEqual(draft.settings.products[0]);
+  expect(settings.products[1]).toMatchObject({ sku_id: "sku-2", qualifying_packs_per_unit: 0.25 });
+  expect(settings.defaults).toEqual(draft.settings.defaults);
+  expect(settings.tiers).toEqual(draft.settings.tiers);
+});
+
+
+it("retains fixed inherited prices and saves a new rank with its own rule and benefits", async () => {
+  const settings = { ...draft.settings, defaults: { ...draft.settings.defaults, wholesale: { kind: "fixed", value: 8.25 } } };
+  vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue(read({ ...draft, settings }));
+  vi.spyOn(factoryService, "readAgentRankPrices").mockResolvedValue({});
+  const save = vi.spyOn(factoryService, "saveAgentProgrammePolicy").mockResolvedValue(draft.id);
+  renderPage(true);
+  fireEvent.click(await screen.findByRole("tab", { name: "Ranks" }));
+  expect(screen.getByRole("spinbutton", { name: "Starter Wholesale (RM)" }).value).toBe("8.25");
+  fireEvent.click(screen.getByRole("button", { name: "Add Rank" }));
+  fireEvent.change(screen.getAllByRole("textbox", { name: "Rank name" })[1], { target: { value: "Partner" } });
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Partner Monthly target (packs)" }), { target: { value: "42" } });
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Partner Wholesale (RM)" }), { target: { value: "7.75" } });
+  fireEvent.click(screen.getByRole("button", { name: "Rank details for Partner" }));
+  fireEvent.change(screen.getByRole("textbox", { name: /Partner benefits/ }), { target: { value: "Priority support" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  const next = save.mock.calls[0][3].settings;
+  expect(next.defaults).toEqual(settings.defaults);
+  expect(next.tiers[0]).toEqual(settings.tiers[0]);
+  expect(next.tiers[1]).toMatchObject({ name: "Partner", minimum_packs: 42, benefits: ["Priority support"], pricing_rules: { wholesale: { kind: "fixed", value: 7.75 } } });
 });
