@@ -62,20 +62,24 @@ function useCustomerResolution(programme, kind, id, enabled) {
   const [manual, setManual] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [response, setResponse] = useState(null);
-  const key = JSON.stringify([programme, kind, id, search, refresh]);
+  const target = JSON.stringify([programme, kind, id]);
+  const key = JSON.stringify([target, search, refresh]);
   useEffect(() => {
     if (!enabled) return undefined;
     let current = true;
     const timer = setTimeout(() => {
       factoryService.readAgentCustomerResolution(programme, kind, id, search || null).then(
-        data => { if (current) setResponse({ key, data }); },
-        cause => { if (current) setResponse({ key, error: cause.message }); },
+        data => { if (current) setResponse({ target, key, data }); },
+        cause => { if (current) setResponse({ target, key, error: cause.message }); },
       );
     }, search ? 180 : 0);
     return () => { current = false; clearTimeout(timer); };
-  }, [enabled, key, programme, kind, id, search]);
+  }, [enabled, target, key, programme, kind, id, search]);
   const result = response?.key === key ? response : null;
-  return { data: result?.data, error: result?.error, search, setSearch, manual, setManual, reload: () => setRefresh(value => value + 1) };
+  return {
+    data: result?.data, previousData: !result && response?.target === target ? response.data : undefined,
+    error: result?.error, search, setSearch, manual, setManual, reload: () => setRefresh(value => value + 1),
+  };
 }
 
 const customerReadiness = {
@@ -104,7 +108,8 @@ function customerDecision(resolution, customerId, evidence, createDistinct, allo
 }
 
 function CustomerResolutionPanel({ resolution, customerId, setCustomerId, evidence, setEvidence, createDistinct, setCreateDistinct, disabled, embedded = false }) {
-  const { data, error, search, setSearch, reload, manual, setManual } = resolution;
+  const { previousData, error, search, setSearch, reload, manual, setManual } = resolution;
+  const data = resolution.data ?? previousData;
   if (error) return <div role="alert" className="space-y-2"><p className={errorClass}>{error}</p>
     <button className="btn-secondary" type="button" onClick={reload}>Retry customer check</button></div>;
   if (!data && !search) return <p role="status">Checking for an existing Factory Customer…</p>;
@@ -131,7 +136,7 @@ function CustomerResolutionPanel({ resolution, customerId, setCustomerId, eviden
       <AdminSearchField label="Find a Factory Customer" placeholder="Customer name or code" maxLength={120} value={search}
         onChange={value => { setSearch(value); setCustomerId(""); setEvidence(""); }} />
       <Field label="Verified Factory Customer">
-        <SearchableSelect ariaLabel="Verified Factory Customer" searchable={false} disabled={disabled || createDistinct || !data}
+        <SearchableSelect ariaLabel="Verified Factory Customer" searchable={false} disabled={disabled || createDistinct || !resolution.data}
           value={customerId} onChange={value => { setCustomerId(value); setEvidence(""); }}
           options={[{ value: "", label: "Select a verified customer" }, ...options]} />
       </Field>
@@ -257,17 +262,18 @@ function AgentDetails({ record, programme, manage, busy, error, onClose, onSave,
 
   const candidate = resolution.data?.candidates?.find(item => item.id === customerId || (!customerId && !resolution.manual && item.verified_match));
   const customer = detail?.customer;
-  const state = customer ? (customer.status === "active" ? "linked" : "inactive") : resolution.data?.state ?? "unlinked";
+  const readiness = resolution.data ?? resolution.previousData;
+  const state = customer ? (customer.status === "active" ? "linked" : "inactive") : readiness?.state ?? "unlinked";
   const badge = customerBadges[state] ?? customerBadges.unlinked;
   const decision = customerDecision(resolution, customerId, evidence, createDistinct);
   const link = !createDistinct && !!(
     customerId || (state === "reuse" && !resolution.manual)
   );
   const action = link || resolution.manual || (state === "review" && !createDistinct) ? "Link Existing" : "Create & Link Customer";
-  const legalEntity = resolution.data?.legal_entity || detail?.operating_entity;
+  const legalEntity = readiness?.legal_entity || detail?.operating_entity;
   const displayCustomer = customer || candidate;
   const customerMessage = {
-    review: resolution.data?.can_create_distinct
+    review: readiness?.can_create_distinct
       ? "Verify an existing match or confirm a separate customer." : "Verify an existing match before linking.",
     identity_unverified: customerReadiness.identity_unverified,
     scope_unavailable: customerReadiness.scope_unavailable,

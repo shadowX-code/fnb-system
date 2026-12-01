@@ -55,6 +55,10 @@ it("requires explicit verification when resolving an unlinked active Agent", asy
   expect(drawer.getByRole("heading", { name: "Trade Readiness" })).toBeTruthy();
   await drawer.findByText("Review required");
   expect(drawer.getByRole("button", { name: "Link Existing" }).disabled).toBe(true);
+  const search = drawer.getByRole("searchbox", { name: "Find a Factory Customer" });
+  fireEvent.change(search, { target: { value: "Existing" } });
+  expect(drawer.getByRole("searchbox", { name: "Find a Factory Customer" })).toBe(search);
+  await waitFor(() => expect(drawer.getByRole("button", { name: "Verified Factory Customer" }).disabled).toBe(false));
   fireEvent.click(drawer.getByRole("button", { name: "Verified Factory Customer" }));
   fireEvent.click(await screen.findByRole("option", { name: /Existing Factory Customer/ }));
   expect(drawer.getByRole("button", { name: "Link Existing" }).disabled).toBe(true);
