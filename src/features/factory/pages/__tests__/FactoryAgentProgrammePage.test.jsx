@@ -46,8 +46,8 @@ it("saves operational rules and product exceptions across tabs, then publishes t
   const confirm = vi.fn().mockResolvedValue(true);
   renderPage(true, confirm);
 
-  vi.spyOn(factoryService, "readAgentRankPrices").mockResolvedValue({
-    starter: { wholesale: { status: "priced", unit_amount: 14, rule_source: "programme_default" } },
+  vi.spyOn(factoryService, "readAgentPayoutPreview").mockResolvedValue({
+    ranks: { starter: { status: "priced", rate: 0, amounts: { total: { channel_amount: 140 }, unit: { channel_amount: 14 } } } },
   });
   fireEvent.click(await screen.findByRole("tab", { name: "General" }));
   const minimum = screen.getByRole("spinbutton", { name: "Minimum wholesale order (sale units)" });
@@ -75,7 +75,9 @@ it("saves operational rules and product exceptions across tabs, then publishes t
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Publish this policy?" }));
   expect(command).toHaveBeenLastCalledWith("publish", "programme-1", saved, undefined);
   fireEvent.click(screen.getByRole("tab", { name: "Ranks" }));
-  await screen.findByText(/RM\s?14.00/);
+  await screen.findByText("RM140.00");
+  fireEvent.click(screen.getByRole("tab", { name: "Per unit" }));
+  await screen.findByText("RM14.00");
   expect(screen.queryByRole("button", { name: "Save Draft" })).toBeNull();
 });
 
@@ -93,7 +95,7 @@ it("renders settings without management controls for a viewer", async () => {
 
 it("enrols an active canonical SKU only after explicit volume mapping and preserves inherited terms", async () => {
   vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue(read(draft));
-  vi.spyOn(factoryService, "readAgentRankPrices").mockResolvedValue({});
+  vi.spyOn(factoryService, "readAgentPayoutPreview").mockResolvedValue({});
   const save = vi.spyOn(factoryService, "saveAgentProgrammePolicy").mockResolvedValue(draft.id);
   renderPage(true);
   fireEvent.click(await screen.findByRole("tab", { name: "Products" }));
@@ -122,7 +124,7 @@ it("enrols an active canonical SKU only after explicit volume mapping and preser
 it("retains fixed inherited prices and saves a new rank with its own rule and benefits", async () => {
   const settings = { ...draft.settings, defaults: { ...draft.settings.defaults, wholesale: { kind: "fixed", value: 8.25 } } };
   vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue(read({ ...draft, settings }));
-  vi.spyOn(factoryService, "readAgentRankPrices").mockResolvedValue({});
+  vi.spyOn(factoryService, "readAgentPayoutPreview").mockResolvedValue({});
   const save = vi.spyOn(factoryService, "saveAgentProgrammePolicy").mockResolvedValue(draft.id);
   renderPage(true);
   fireEvent.click(await screen.findByRole("tab", { name: "Ranks" }));
@@ -132,11 +134,32 @@ it("retains fixed inherited prices and saves a new rank with its own rule and be
   fireEvent.change(screen.getByRole("spinbutton", { name: "Partner Monthly target (packs)" }), { target: { value: "42" } });
   fireEvent.change(screen.getByRole("spinbutton", { name: "Partner Wholesale (RM)" }), { target: { value: "7.75" } });
   fireEvent.click(screen.getByRole("button", { name: "Rank details for Partner" }));
-  fireEvent.change(screen.getByRole("textbox", { name: /Partner benefits/ }), { target: { value: "Priority support" } });
+  fireEvent.change(screen.getByRole("textbox", { name: /Additional Benefits \(Optional\)/ }), { target: { value: "Priority support" } });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
   fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
   await waitFor(() => expect(save).toHaveBeenCalled());
   const next = save.mock.calls[0][3].settings;
   expect(next.defaults).toEqual(settings.defaults);
   expect(next.tiers[0]).toEqual(settings.tiers[0]);
   expect(next.tiers[1]).toMatchObject({ name: "Partner", minimum_packs: 42, benefits: ["Priority support"], pricing_rules: { wholesale: { kind: "fixed", value: 7.75 } } });
+});
+
+it("switches rule mode in the cell, restores inheritance and keeps preview inputs outside the policy form", async () => {
+  vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue(read(draft));
+  const preview = vi.spyOn(factoryService, "readAgentPayoutPreview").mockResolvedValue({ ranks: {} });
+  renderPage(true);
+  fireEvent.click(await screen.findByRole("tab", { name: "Ranks" }));
+  const mode = screen.getByRole("button", { name: "Starter Customer Referral pricing mode" });
+  fireEvent.click(mode);
+  fireEvent.click(screen.getByRole("option", { name: "Commission (RM)" }));
+  expect(screen.getByRole("spinbutton", { name: "Starter Customer Referral (RM)" }).value).toBe("");
+  fireEvent.click(mode);
+  fireEvent.click(screen.getByRole("option", { name: "Default (%)" }));
+  expect(screen.getByRole("spinbutton", { name: "Starter Customer Referral (%)" }).value).toBe("20");
+  expect(screen.getByRole("button", { name: "Save Draft" }).disabled).toBe(true);
+  const quantity = screen.getByRole("spinbutton", { name: "Quantity (sale units)" });
+  expect(quantity.form).toBeNull();
+  fireEvent.change(quantity, { target: { value: "3" } });
+  fireEvent.click(screen.getByRole("tab", { name: "Customer Referral" }));
+  await waitFor(() => expect(preview).toHaveBeenLastCalledWith(draft.id, "sku-1", "referral", 3, null));
 });

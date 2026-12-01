@@ -16,6 +16,7 @@ declare
   v_settings jsonb;
   v_payload jsonb;
   v_admin_data jsonb;
+  scenario jsonb;
   v_today date := factory_agent_programme.business_day(clock_timestamp());
   v_before timestamptz := clock_timestamp();
 begin
@@ -31,6 +32,7 @@ begin
   assert factory_agent_programme.qualifying_volume(3,'{"product":{"qualifying_packs_per_unit":0.25}}')=0.75;
   assert factory_agent_programme.qualifying_volume(3,'{"product":{"qualifying_packs_per_unit":0}}')=0;
   assert factory_agent_programme.qualifying_volume(3,'{"product":{}}')=3;
+  assert not has_function_privilege('anon','public.factory_agent_programme_payout_preview(uuid,uuid,text,integer,jsonb)','execute');
   assert not has_function_privilege('anon','public.factory_agent_programme_rank_preview(uuid,uuid,jsonb)','execute');
   assert not has_schema_privilege('authenticated','factory_agent_programme','usage'), 'private schema grant';
   assert not has_schema_privilege('service_role','factory_agent_programme','usage'), 'service role bypass grant';
@@ -84,6 +86,23 @@ begin
   v_result:=public.factory_agent_programme_rank_preview(v_policy,v_sku,v_settings);
   assert (v_result#>>'{silver,wholesale,unit_amount}')::numeric=8.75 and v_result#>>'{silver,wholesale,rule_source}'='rank_override';
   assert (v_result#>>'{silver,consignment,unit_amount}')::numeric=12.50 and v_result#>>'{silver,consignment,rule_source}'='product_override';
+  -- Preview only: same physical line, saved rank price, product override and weighted monthly qualification.
+  scenario:=jsonb_set(v_settings,'{products,0,qualifying_packs_per_unit}','0.5');
+  v_result:=public.factory_agent_programme_payout_preview(v_policy,v_sku,'wholesale',99,scenario);
+  assert v_result->>'monthly_rank'='Starter' and (v_result->>'qualifying_packs')::numeric=49.5;
+  assert (v_result#>>'{ranks,silver,rate}')::numeric=0 and (v_result#>>'{ranks,silver,amounts,total,payout}')::numeric=0;
+  v_result:=public.factory_agent_programme_payout_preview(v_policy,v_sku,'wholesale',100,scenario);
+  assert v_result->>'monthly_rank'='Silver' and (v_result#>>'{ranks,silver,amounts,total,rebate}')::numeric=17.50;
+  assert (v_result#>>'{ranks,silver,amounts,unit,rebate}')::numeric=0.18;
+  assert (v_result#>>'{ranks,silver,amounts,total,margin}')::numeric=1120 and (v_result#>>'{ranks,silver,amounts,total,proceeds}')::numeric=857.5;
+  scenario:=jsonb_set(scenario,'{tiers,1,consignment_limit_packs}','50')||'{"rebate_tier_basis":"transaction_tier"}';
+  v_result:=public.factory_agent_programme_payout_preview(v_policy,v_sku,'consignment',3,scenario);
+  assert v_result#>>'{ranks,silver,source}'='product_override' and (v_result#>>'{ranks,silver,amounts,total,payout}')::numeric=.75;
+  v_result:=public.factory_agent_programme_payout_preview(v_policy,v_sku,'referral',3,scenario);
+  assert (v_result->>'qualifying_packs')::numeric=0 and (v_result#>>'{ranks,silver,amounts,total,payout}')::numeric=11.97;
+  v_result:=public.factory_agent_programme_payout_preview(v_policy,v_sku,'referral',3,scenario||'{"referral_rebate":true}');
+  assert (v_result#>>'{ranks,silver,amounts,total,payout}')::numeric=13.17 and (v_result#>>'{ranks,silver,amounts,total,proceeds}')::numeric=46.68;
+  assert (v_result#>>'{ranks,silver,amounts,total,earnings}')::numeric=13.17;
   assert public.factory_agent_programme_admin_save('save',v_programme,v_policy,1,v_payload) = v_policy;
   assert public.factory_agent_programme_admin_save('save',v_programme,v_policy,2,v_payload) = v_policy;
   begin

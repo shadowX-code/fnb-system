@@ -1993,6 +1993,14 @@ const factoryServiceDefinition = {
     return data;
   },
 
+  async readAgentPayoutPreview(policy, sku, channel, quantity, draft) {
+    const { data, error } = await supabase.rpc("factory_agent_programme_payout_preview", {
+      p_policy: policy, p_sku: sku, p_channel: channel, p_quantity: quantity, p_draft: draft,
+    });
+    throwFactorySupabaseError("factory.readAgentPayoutPreview", error);
+    return data;
+  },
+
   async readAgentRankPrices(policy, sku, draft) {
     const { data, error } = await supabase.rpc("factory_agent_programme_rank_preview", { p_policy: policy, p_sku: sku, p_draft: draft });
     throwFactorySupabaseError("factory.readAgentRankPrices", error);

@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import DashboardSection from "../../../components/layout/DashboardSection.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
 import { FactoryTable } from "../components/FactoryDataDisplay.jsx";
-import { factoryService } from "../../../services/factoryService.js";
-import { money } from "../utils/factoryFormatters.js";
-import { productLabel, salesModes } from "./ProgrammeProducts.jsx";
+import Drawer from "../../../components/ui/Drawer.jsx";
+import Field from "../../../components/forms/AdminFormField.jsx";
+import { createPortal } from "react-dom";
+import { salesModes } from "./ProgrammeProducts.jsx";
 
 function effectiveRule(settings, rank, mode) {
   const percent = rank.pricing_percent?.[mode];
@@ -27,7 +28,8 @@ export function RankMatrix({ settings, disabled, update }) {
   const numericColumn = (key, label, max, step) => ({ key, label, render: (rank) =>
     numberCell(`${rank.name} ${label}`, rank[key] ?? (key === "agent_referral_percent" && !settings.agent_referral ? 0 : null), max, step,
       (value) => setRank(rank.key, { [key]: value }), key === "agent_referral_percent" && !settings.agent_referral) });
-  return <DashboardSection title="Rank Policy Matrix" action={!disabled && <button type="button" className="btn-secondary" onClick={() => {
+  const selected = settings.tiers.find((rank) => rank.key === details);
+  return <DashboardSection className="min-w-0" title="Rank Policy Matrix" action={!disabled && <button type="button" className="btn-secondary" onClick={() => {
     const rank = { key: crypto.randomUUID(), name: "", minimum_packs: null, rebate_percent: 0, consignment_limit_packs: 0 };
     if (settings.agent_referral) rank.agent_referral_percent = 0;
     update({ tiers: [...settings.tiers, rank] });
@@ -36,54 +38,42 @@ export function RankMatrix({ settings, disabled, update }) {
       { key: "name", label: "Rank", render: (rank) => <input className="control w-full sm:min-w-24" aria-label="Rank name" value={rank.name}
         required maxLength={80} disabled={disabled} onChange={(event) => setRank(rank.key, { name: event.target.value })} /> },
       numericColumn("minimum_packs", "Monthly target (packs)", 2147483647, 1),
-      ...Object.entries(salesModes).map(([mode, name]) => ({ key: mode, label: mode === "referral" ? "Customer Referral (%)" : `${name} discount (%)`, render: (rank) => {
-        const rule = effectiveRule(settings, rank, mode), fixed = rule.kind === "fixed";
-        return <>{fixed && <small className="block">Fixed RM / unit</small>}{numberCell(`${rank.name} ${name} ${fixed ? "(RM)" : "(%)"}`, rule.value, fixed ? 9999999999.99 : 100,
-          fixed ? ".01" : ".0001", (value) => setRule(rank, mode, { kind: rule.kind, value }))}</>;
+      ...Object.entries(salesModes).map(([mode, name]) => ({ key: mode, label: name, render: (rank) => {
+        const rule = effectiveRule(settings, rank, mode);
+        const fixed = rule.kind === "fixed";
+        const kind = rank.pricing_rules?.[mode]?.kind ?? (rank.pricing_percent?.[mode] != null ? "percentage" : "");
+        return <div className="grid gap-1 sm:min-w-32">
+          <SelectField ariaLabel={`${rank.name} ${name} pricing mode`} value={kind} disabled={disabled}
+            buttonClassName="admin-select-wrap" options={[
+              { value: "", label: `Default (${settings.defaults[mode].kind === "fixed" ? "RM" : "%"})` },
+              { value: "percentage", label: mode === "referral" ? "Commission (%)" : "Discount (%)" },
+              { value: "fixed", label: mode === "referral" ? "Commission (RM)" : "Price (RM)" },
+            ]}
+            onChange={(next) => setRule(rank, mode, next ? { kind: next, value: next === rule.kind ? rule.value : null } : null)} />
+          {numberCell(`${rank.name} ${name} ${fixed ? "(RM)" : "(%)"}`, rule.value, fixed ? 9999999999.99 : 100,
+            fixed ? ".01" : ".0001", (value) => setRule(rank, mode, { kind: rule.kind, value }))}
+        </div>;
       }})),
       numericColumn("agent_referral_percent", "Agent Referral (%)", 100, ".0001"), numericColumn("rebate_percent", "Rebate (%)", 100, ".0001"),
       numericColumn("consignment_limit_packs", "Consignment limit (packs)", 2147483647, 1),
       { key: "actions", label: "Actions", render: (rank) => <button type="button" className="btn-secondary" aria-expanded={details === rank.key}
         aria-label={`Rank details for ${rank.name || "new rank"}`} onClick={() => setDetails(details === rank.key ? null : rank.key)}>Details</button> },
-    ]} renderAfterRow={(rank) => details === rank.key && <div className="space-y-3 p-3">
-      <label className="admin-form-field"><span className="admin-form-field-label">{rank.name} benefits · one per line</span>
-        <textarea className="control w-full" rows={2} disabled={disabled} maxLength={1127} value={rank.benefits?.join("\n") || ""}
-          onChange={(event) => setRank(rank.key, { benefits: event.target.value.split("\n") })}
-          onBlur={(event) => { const lines = event.target.value.split("\n").map((line) => line.trim()).filter(Boolean);
-            if (lines.join("\n") !== event.target.value) setRank(rank.key, { benefits: lines }); }} /></label>
-      <div className="grid gap-3 sm:grid-cols-3">{Object.entries(salesModes).map(([mode, name]) => <SelectField key={mode} label={name + " rule"} disabled={disabled}
-        value={rank.pricing_rules?.[mode]?.kind ?? (rank.pricing_percent?.[mode] != null ? "percentage" : "")}
-        options={[{ value: "", label: "Inherit default" }, { value: "percentage", label: "Percentage" }, { value: "fixed", label: "Fixed amount" }]}
-        onChange={(kind) => setRule(rank, mode, kind ? { kind, value: effectiveRule(settings, rank, mode).kind === kind ? effectiveRule(settings, rank, mode).value : null } : null)} />)}</div>
-      {!disabled && <button type="button" className="btn-secondary" disabled={settings.tiers.length <= 1}
-        onClick={() => { update({ tiers: settings.tiers.filter((row) => row.key !== rank.key) }); setDetails(null); }}>Remove rank</button>}
-    </div>} />
-  </DashboardSection>;
-}
-
-const priceStates = { disabled: "Disabled", incomplete_rule: "Incomplete rule", reference_price_required: "Reference price needed" };
-export function RankPreview({ policyId, settings, skus, dirty }) {
-  const [selection, setSelection] = useState(""), [response, setResponse] = useState(null);
-  const product = settings.products.find((row) => row.sku_id === selection) || settings.products[0];
-  const skuId = product?.sku_id;
-  useEffect(() => {
-    if (!skuId) return;
-    let active = true;
-    const timer = setTimeout(async () => {
-      try {
-        const prices = await factoryService.readAgentRankPrices(policyId, skuId, dirty ? settings : null);
-        if (active) setResponse({ skuId, settings, prices });
-      } catch (cause) { if (active) setResponse({ skuId, settings, error: cause.message }); }
-    }, dirty ? 200 : 0);
-    return () => { active = false; clearTimeout(timer); };
-  }, [policyId, skuId, settings, dirty]);
-  const resolved = response?.settings === settings && response.skuId === skuId ? response : null;
-  return <DashboardSection title="Product Pricing Preview" contentClassName="space-y-3">
-    {skuId ? <><SelectField label="Preview product" className="max-w-md" value={skuId} onChange={setSelection}
-      options={settings.products.map(({ sku_id }) => ({ value: sku_id, label: productLabel(skus.find((sku) => sku.id === sku_id)) || "Unavailable product" }))} />
-      {resolved?.error ? <p role="alert">{resolved.error}</p> : <FactoryTable mobileLayout="stack" rows={settings.tiers} rowKey={(rank) => rank.key} columns={[
-        { key: "name", label: "Rank" }, ...Object.entries(salesModes).map(([mode, label]) => ({ key: mode, label: label + (mode === "referral" ? " commission" : " price"),
-          render: (rank) => { const price = resolved?.prices?.[rank.key]?.[mode]; return price?.status === "priced" ? money(price.unit_amount) : priceStates[price?.status] || (resolved ? "Unavailable" : "Calculating…"); } })),
-      ]} />}</> : <p className="type-body-sm">Enrol a product to preview its prices.</p>}
+    ]} />
+    {selected && createPortal(<Drawer title="Rank Details" eyebrow={selected.name || "New rank"} width="sm" onClose={() => setDetails(null)}
+      footer={<>
+        {!disabled && <button type="button" className="btn-secondary mr-auto" disabled={settings.tiers.length <= 1} onClick={() => {
+          update({ tiers: settings.tiers.filter((rank) => rank.key !== selected.key) }); setDetails(null);
+        }}>Remove rank</button>}
+        <button type="button" className="btn-primary" onClick={() => setDetails(null)}>Done</button>
+      </>}>
+      <Field label="Additional Benefits (Optional)" helper="One benefit per line. Agents see these in their policy comparison.">
+        <textarea className="control w-full" rows={5} disabled={disabled} maxLength={1127} value={selected.benefits?.join("\n") || ""}
+          onChange={(event) => setRank(selected.key, { benefits: event.target.value.split("\n") })}
+          onBlur={(event) => {
+            const benefits = event.target.value.split("\n").map((line) => line.trim()).filter(Boolean);
+            if (benefits.join("\n") !== event.target.value) setRank(selected.key, { benefits });
+          }} />
+      </Field>
+    </Drawer>, document.body)}
   </DashboardSection>;
 }
