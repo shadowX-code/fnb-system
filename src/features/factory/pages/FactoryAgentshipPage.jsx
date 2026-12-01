@@ -41,6 +41,7 @@ const wholesaleReview = {
 };
 function tradeStatus(row) {
   if (row.mode !== "wholesale") return label(row.status);
+  if (row.payment_readiness === "expired") return "Payment expired";
   if (row.payment_readiness === "ready_to_pay") return "Awaiting payment";
   if (row.payment_readiness === "under_review") return "Payment under review";
   if (row.status === "submitted") return wholesaleReview[row.confirmation_review_reason]?.[0] || "Order under review";
@@ -237,7 +238,9 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
           ["Collection location", pickup && [pickup.name, pickup.address].join(" · ")], ["Collection hours", pickup?.hours],
           ["Collection contact", pickup?.contact], ["Collection instructions", pickup?.instructions],
           ["Payment date", payment?.paid_on], ["Method", payment?.method && label(payment.method)], ["Payment notes", payment?.notes], ["Recorded by", payment?.recorded_by],
-          ["Payment", label(row.payment_status ?? payment?.status)], ["Payment reference", payment?.reference || row.payment_reference || row.settlement_reference],
+          ["Payment", label(row.payment_status ?? payment?.status)],
+          ["Payment deadline", row.payment_readiness === "ready_to_pay" && row.payment_due_at && date(row.payment_due_at)],
+          ["Payment expired", row.payment_expired_at && date(row.payment_expired_at)], ["Payment reference", payment?.reference || row.payment_reference || row.settlement_reference],
           ["Payment evidence", payment?.has_slip ? <DownloadPaymentSlip programme={programme} payment={payment} /> : payment?.evidence || row.payment_evidence], ["Payment rejection reason", payment?.rejection_reason], ["Dispatch", row.dispatch_number || row.dispatch_no],
           ["Settled", row.settled_at && date(row.settled_at)], ["Due", row.due_date || row.due_on], ["Reason", row.reason], ["Customer contact", row.customer_snapshot?.contact_name || row.customer_snapshot?.email],
           ["Delivery address", deliveryAddress ? [deliveryAddress.recipient, deliveryAddress.phone, deliveryAddress.line1, deliveryAddress.line2,
@@ -342,6 +345,7 @@ function recordActions(detailAction, row) {
     if (status === "approved") return ["earnings_settle"];
   }
   if (detailAction === "order_detail") {
+    if (row.payment_readiness === "expired") return [];
     return [
       ...(status === "submitted" ? [
         ...(!pendingFee && !["payment_instructions_missing", "shipping_details_required"].includes(row.confirmation_review_reason) ? ["order_approve"] : []),

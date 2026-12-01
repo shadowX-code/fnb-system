@@ -49,12 +49,17 @@ export function DispatchStockAvailability({ sku, availability, onRetry }) {
       {availability.errorKind === "load" && onRetry ? <button className="text-xs font-bold text-primary hover:underline" type="button" onClick={onRetry}>Retry</button> : null}
     </div>
   );
-  const allocatable = Number(availability.data.allocatable_batch_balance || 0);
+  const allocatable = Number(availability.data.available_to_commit ?? availability.data.allocatable_batch_balance ?? 0);
+  const reserved = Number(availability.data.agentship_reserved_quantity || 0);
   const packagingType = pluralizePackagingType(packagingTypeLabel(sku), allocatable);
   return (
     <div className="min-w-[120px]">
       {label}
       <div className={`mt-1 text-sm font-black ${allocatable > 0 ? "text-emerald-700" : "text-rose-700"}`}>{quantity(allocatable, packagingType)}</div>
+      {reserved > 0 && <div className="type-caption text-text-secondary">
+        {quantity(reserved)} reserved for Agentship{availability.data.own_reserved_quantity > 0
+          && ` (${quantity(availability.data.own_reserved_quantity)} for this dispatch)`}
+      </div>}
     </div>
   );
 }

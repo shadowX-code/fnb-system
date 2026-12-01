@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.9.0
+  version: 1.10.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -292,7 +292,7 @@ paths:
     post:
       operationId: runAgentTradeAction
       summary: Run an order, consignment or payment-evidence action under the verified membership.
-      description: Use checkout_quote before submitting wholesale or consignment. Return its token as quote_token with the same items and a unique request_id. After an uncertain response, retry the identical request and ID to recover the original result. After checkout_quote_changed, fetch a new quote and ask the Agent to confirm the updated prices or terms before starting a new request.
+      description: Use checkout_quote before submitting wholesale or consignment. Return its token as quote_token with the same items and a unique request_id. After an uncertain response, retry the identical request and ID to recover the original result. After checkout_quote_changed, fetch a new quote and ask the Agent to confirm the updated prices or terms before starting a new request. Wholesale order responses include nullable payment_due_at and payment_expired_at timestamps. During payment review the deadline is suspended. After rejection the original policy window starts again. An expired order returns wholesale_payment_expired when a new payment is attempted.
       requestBody:
         required: true
         content:
@@ -453,7 +453,12 @@ components:
       enum: [shipping_quote_required, shipping_details_required, stock_review, payment_instructions_missing]
     WholesalePaymentReadiness:
       description: order_list and order_detail project this state as payment_readiness for wholesale orders. A qualifying new Wholesale submission may immediately return ready_to_pay. Pay Now is available only for ready_to_pay. A missing instruction snapshot must be resolved with the operator.
-      enum: [awaiting_approval, awaiting_shipping_quote, payment_instructions_missing, ready_to_pay, under_review, paid, unavailable]
+      enum: [awaiting_approval, awaiting_shipping_quote, payment_instructions_missing, ready_to_pay, under_review, paid, unavailable, expired]
+    WholesalePaymentWindow:
+      type: object
+      properties:
+        payment_due_at: { type: [string, 'null'], format: date-time }
+        payment_expired_at: { type: [string, 'null'], format: date-time }
     CheckoutQuote:
       description: checkout_quote accepts mode (wholesale or consignment) and items (sku_id and whole-pack quantity). When configured, pass fulfilment with method pickup, or method delivery with a structured address. Its response is scoped to the signed-in Agent. The token pins reviewed terms and line amounts. An active linked Factory Customer is required.
       type: object

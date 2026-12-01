@@ -530,7 +530,9 @@ begin
     ship:=public.factory_create_finished_good_dispatch(customer,response->>'number',day,'QA ONLY Agentship',admin_id,
       jsonb_build_array(jsonb_build_object('finished_good_id',sku,'quantity',10,'allocations',
         jsonb_build_array(jsonb_build_object('batch_balance_id',batch,'quantity',10)))));
+    assert (public.factory_get_finished_good_batch_availability(sku,ship,day)->>'own_reserved_quantity')::numeric=10;
     perform public.factory_complete_finished_good_dispatch(ship);
+    assert (public.factory_get_finished_good_batch_availability(sku,ship,day)->>'own_reserved_quantity')::numeric=0;
     assert factory_agent_programme.trade_command(programme,agent,'order_detail',jsonb_build_object('id',pick_order))->>'fulfilment_status'='ready_for_collection';
     response:=public.factory_agentship_trade_admin(programme,'order_deliver',jsonb_build_object('request_id',gen_random_uuid(),'id',pick_order));
     assert response->>'fulfilment_status'='collected';
@@ -561,6 +563,67 @@ begin
     assert factory_agent_programme.trade_command(programme,agent,'order_submit',submission)->>'id'=response->>'id';
     assert (select count(*) from factory_agent_programme.earnings_notices n where n.order_id=(response->>'id')::uuid)=1;
 
+
+    declare
+      held_order uuid:=(response->>'id')::uuid;
+      held_deadline timestamptz:=(response->>'payment_due_at')::timestamptz;
+      rejected_deadline timestamptz;
+      blocked_dispatch uuid;
+      capacity jsonb;
+    begin
+      assert not has_function_privilege('authenticated','public.factory_finished_good_stock_capacity(uuid,uuid,date,uuid)','execute');
+      assert not has_function_privilege('service_role','factory_agent_programme.expire_unpaid_wholesale_orders(timestamptz)','execute');
+      assert held_deadline between clock_timestamp()+interval '23 hours 59 minutes' and clock_timestamp()+interval '24 hours';
+      assert (select payment_due_at from factory_agent_programme.trade_orders where id=fee_order) is not null;
+      capacity:=public.factory_get_finished_good_batch_availability(sku,null,day);
+      assert (capacity->>'agentship_reserved_quantity')::numeric=20 and (capacity->>'available_to_commit')::numeric=57;
+      blocked_dispatch:=public.factory_create_finished_good_dispatch(auto_customer,'Standalone QA '||suffix,day,
+        'QA ONLY standalone stock commitment check',admin_id,jsonb_build_array(jsonb_build_object('finished_good_id',sku,'quantity',58,
+          'allocations',jsonb_build_array(jsonb_build_object('batch_balance_id',batch,'quantity',58)))));
+      begin
+        perform public.factory_complete_finished_good_dispatch(blocked_dispatch);
+        raise exception 'Standalone Warehouse dispatch consumed committed stock.';
+      exception when object_not_in_prerequisite_state then assert sqlerrm like '%committed to Agentship%'; end;
+      assert (select current_balance from public.factory_finished_goods where id=sku)=77;
+      assert not exists(select from public.factory_product_stock_movements where reference_id=blocked_dispatch);
+
+      response:=factory_agent_programme.trade_command(programme,agent,'order_payment',
+        jsonb_build_object('id',held_order,'request_id',gen_random_uuid(),'reference','QA-SLIP-REVIEW','slip',slip));
+      payment_id:=(response#>>'{payment,id}')::uuid;
+      update factory_agent_programme.trade_orders set payment_due_at=clock_timestamp()-interval '1 minute' where id=held_order;
+      perform factory_agent_programme.expire_unpaid_wholesale_orders(clock_timestamp());
+      response:=factory_agent_programme.trade_command(programme,agent,'order_detail',jsonb_build_object('id',held_order));
+      assert response->>'payment_readiness'='under_review' and response->>'status'='approved';
+      response:=public.factory_agentship_trade_admin(programme,'order_verify_payment',jsonb_build_object('id',held_order,
+        'payment_id',payment_id,'request_id',gen_random_uuid(),'approve',false,'reason','QA slip unreadable'));
+      rejected_deadline:=(response->>'payment_due_at')::timestamptz;
+      assert response->>'payment_readiness'='ready_to_pay' and rejected_deadline>held_deadline;
+      update factory_agent_programme.trade_orders set payment_due_at=clock_timestamp()-interval '1 minute' where id in (held_order,fee_order);
+      begin
+        perform factory_agent_programme.trade_command(programme,agent,'order_payment',
+          jsonb_build_object('id',held_order,'request_id',gen_random_uuid(),'reference','QA-LATE-SLIP','slip',slip));
+        raise exception 'A late payment slip was accepted.';
+      exception when sqlstate 'PT409' then assert sqlerrm like '%deadline has passed%'; end;
+      perform factory_agent_programme.expire_unpaid_wholesale_orders(clock_timestamp());
+      response:=factory_agent_programme.trade_command(programme,agent,'order_detail',jsonb_build_object('id',held_order));
+      assert response->>'payment_readiness'='expired' and response->>'status'='expired'
+        and response->>'payment_expired_at' is not null and (response->>'outstanding_amount')::numeric=0
+        and not (response->'allowed_actions'?'order_payment');
+      assert (select status from factory_agent_programme.trade_orders where id=fee_order)='approved';
+      capacity:=public.factory_get_finished_good_batch_availability(sku,null,day);
+      assert (capacity->>'agentship_reserved_quantity')::numeric=10 and (capacity->>'available_to_commit')::numeric=67;
+      response:=factory_agent_programme.trade_command(programme,agent,'order_submit',
+        jsonb_build_object('request_id',gen_random_uuid(),'items',lines,'fulfilment',delivery));
+      assert response->>'payment_readiness'='ready_to_pay';
+      response:=factory_agent_programme.trade_command(programme,agent,'order_cancel',
+        jsonb_build_object('id',response->>'id','request_id',gen_random_uuid()));
+      assert response->>'status'='cancelled';
+      assert (public.factory_get_finished_good_batch_availability(sku,null,day)->>'available_to_commit')::numeric=67;
+      perform public.factory_complete_finished_good_dispatch(blocked_dispatch);
+      assert (select current_balance from public.factory_finished_goods where id=sku)=19;
+      assert (select count(*) from factory_agent_programme.earnings_notices n where n.order_id=held_order
+        and n.title='Wholesale order expired')=1;
+    end;
     assert public.factory_agentship_fulfilment_settings(programme,(prov-'fixed_fee')||'{"delivery_rule":"free","revision":3,"pickup_enabled":false}')->>'revision'='4';
     assert factory_agent_programme.trade_command(programme,agent,'trade_fulfilment_options','{}')->>'pickup' is null;
     assert factory_agent_programme.trade_command(programme,agent,'order_detail',jsonb_build_object('id',pick_order))->'fulfilment'=pickup_snapshot;

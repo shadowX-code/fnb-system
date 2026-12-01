@@ -28,8 +28,8 @@ function Select({ label, value, onChange, options, disabled, wrapValue }) {
     options={options.map(([value, label]) => ({ value, label }))} />;
 }
 
-function NumberField({ label, value, onChange, required = true, min = 0, max, step = 1 }) {
-  return <Field label={label}>
+function NumberField({ label, value, onChange, required = true, min = 0, max, step = 1, helper }) {
+  return <Field label={label} helper={helper}>
     <input className="control w-full" type="number" value={value ?? ""} onChange={(event) => onChange(numberValue(event.target.value))}
       required={required} min={min} max={max} step={step} />
   </Field>;
@@ -62,9 +62,12 @@ function PolicyFields({ form, setForm, data, disabled, tab, edited, dateError, d
           </div>
         </DashboardSection>
         <div className="grid items-start gap-3 md:grid-cols-2">
-          <DashboardSection title="Wholesale">
+          <DashboardSection title="Wholesale" contentClassName="grid gap-3 sm:grid-cols-2">
             <NumberField label="Minimum wholesale order (sale units)" value={settings.minimum_wholesale_packs} min={1}
               onChange={(minimum_wholesale_packs) => update({ minimum_wholesale_packs })} />
+            <NumberField label="Payment deadline (hours)" value={settings.wholesale_payment_deadline_hours === undefined ? 24 : settings.wholesale_payment_deadline_hours}
+              min={1} max={168} helper="Starts when payment opens. A rejected slip starts a new window."
+              onChange={(wholesale_payment_deadline_hours) => update({ wholesale_payment_deadline_hours })} />
           </DashboardSection>
           <DashboardSection title="Consignment" contentClassName="grid gap-3 sm:grid-cols-2">
             <Select label="Consignment eligibility" disabled={disabled} value={settings.consignment_eligibility}

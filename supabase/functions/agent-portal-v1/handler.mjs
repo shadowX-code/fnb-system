@@ -110,6 +110,9 @@ export function createPortalHandler({
         if (result.error.code === "PT409" && result.error.hint === "delivery_fee_pending") {
           return error(409, "delivery_fee_pending", "Wait for the programme to confirm your delivery fee before submitting payment.");
         }
+        if (result.error.code === "PT409" && result.error.hint === "wholesale_payment_expired") {
+          return error(409, "wholesale_payment_expired", "The payment deadline has passed. Place a new order to continue.");
+        }
         if (checkoutActions.has(commerceAction)) {
           const { code: sqlstate, hint, message } = result.error;
           const code = sqlstate === "PT409" && Object.hasOwn(checkoutErrors, hint) ? hint
