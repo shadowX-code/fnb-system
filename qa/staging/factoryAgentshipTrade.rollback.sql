@@ -27,6 +27,7 @@ declare
   lot uuid;
   event_id uuid;
   statement_id uuid;
+  draft_id uuid;
   response jsonb;
   settings jsonb;
   code text;
@@ -377,6 +378,8 @@ begin
   assert public.factory_agentship_trade_admin(programme,'consignment_sale_review',jsonb_build_object('request_id',gen_random_uuid(),
     'id',order_id,'event_id',event_id,'approve',true))->>'event_id'=event_id::text;
   assert (select quantity from factory_agent_programme.trade_exposure where programme_id=programme and agent_id=agent)=20;
+  assert (select due_date from factory_agent_programme.trade_events where id=event_id)=day+7;
+  assert public.factory_agentship_settlement_admin(programme,'generate','{"family":"consignment"}')->'results'='[]'::jsonb;
   update factory_agent_programme.trade_events set due_date=day-1 where id=event_id;
   begin
     perform factory_agent_programme.trade_command(programme,agent,'consignment_request',
@@ -392,11 +395,30 @@ begin
   assert response->'items'='[]'::jsonb and (response#>>'{summary,total_outstanding}')::numeric=0;
   assert (response#>>'{summary,total_paid}')::numeric=140;
 
-  response:=public.factory_agentship_trade_admin(programme,'consignment_settlement_create',jsonb_build_object('request_id',gen_random_uuid(),
-    'agent_id',agent,'event_ids',jsonb_build_array(event_id)));
+  response:=public.factory_agentship_settlement_admin(programme,'generate','{"family":"consignment"}');
+  draft_id:=(response#>>'{results,0,id}')::uuid;
+  assert draft_id is not null and jsonb_array_length(response->'results')=1;
+  assert public.factory_agentship_settlement_admin(programme,'generate','{"family":"consignment"}')->'results'='[]'::jsonb;
+  assert public.factory_agentship_settlement_admin(programme,'select_sales',jsonb_build_object(
+    'family','consignment','agent_id',agent,'event_ids',jsonb_build_array(event_id)))->>'id'=draft_id::text;
+  response:=public.factory_agentship_settlement_admin(programme,'detail',jsonb_build_object('family','consignment','id',draft_id));
+  assert (response->>'amount')::numeric=45 and (response#>>'{items,0,quantity}')::int=3 and response#>>'{items,0,policy_version}'='1';
+  begin
+    perform public.factory_agentship_settlement_admin(programme,'issue',jsonb_build_object('family','consignment','id',draft_id));
+    raise exception 'Unapproved draft was issued.';
+  exception when sqlstate 'PT409' then null;
+  end;
+  response:=public.factory_agentship_settlement_admin(programme,'approve',jsonb_build_object('family','consignment',
+    'ids',jsonb_build_array(draft_id,gen_random_uuid()),'expected_amounts',jsonb_build_object(draft_id::text,45)));
+  assert exists(select from jsonb_array_elements(response->'results') r where r->>'status'='exception');
+  assert exists(select from jsonb_array_elements(response->'results') r where r->>'status'='approved');
+  assert (public.factory_agentship_settlement_admin(programme,'list','{"family":"consignment"}')#>>'{summary,approved_count}')::int=1;
+  assert factory_agent_programme.trade_command(programme,agent,'payments_workspace','{"tab":"to_pay","type":"consignment"}')->'items'='[]'::jsonb;
+  response:=public.factory_agentship_settlement_admin(programme,'issue',jsonb_build_object('family','consignment','id',draft_id));
   statement_id:=(response->>'id')::uuid;
-  assert (response->>'amount')::numeric=45;
-  assert (response->>'overdue')::boolean;
+  assert public.factory_agentship_settlement_admin(programme,'issue',jsonb_build_object('family','consignment','id',draft_id))->>'id'=statement_id::text;
+  response:=public.factory_agentship_settlement_admin(programme,'list','{"family":"consignment","search":"NO MATCH"}');
+  assert response->'items'='[]'::jsonb and (response#>>'{summary,outstanding}')::numeric=45 and (response#>>'{summary,overdue}')::numeric=45;
   response:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test',
     'trade','payments_workspace','{"tab":"to_pay","type":"consignment","limit":1}');
   assert (response#>>'{summary,total_outstanding}')::numeric=45 and (response#>>'{summary,actionable_amount}')::numeric=45;
@@ -446,6 +468,10 @@ begin
     perform factory_agent_programme.trade_command(programme,other_agent,'trade_payment_slip',jsonb_build_object('id',response#>>'{payment,id}'));
     raise exception 'An unrelated Agent opened settlement evidence.';
   exception when no_data_found then null; end;
+  response:=public.factory_agentship_settlement_admin(programme,'detail',jsonb_build_object('family','consignment','id',statement_id));
+  assert (response->>'outstanding')::numeric=0 and response#>>'{payment_history,0,status}'='verified'
+    and response#>>'{payment_history,1,status}'='rejected';
+  assert (public.factory_agentship_settlement_admin(programme,'list','{"family":"consignment"}')#>>'{summary,paid}')::numeric=45;
   portal_row:=factory_agent_programme.trade_command(programme,agent,'payments_workspace','{"tab":"history","limit":1}');
   assert jsonb_array_length(portal_row->'items')=1 and portal_row->>'next_cursor' is not null;
   assert (portal_row#>>'{summary,total_paid}')::numeric=185 and (portal_row#>>'{summary,total_outstanding}')::numeric=0;

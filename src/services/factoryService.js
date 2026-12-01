@@ -2025,6 +2025,14 @@ const factoryServiceDefinition = {
     return data;
   },
 
+  async factoryAgentshipSettlements(programme, action, payload = {}) {
+    const { data, error } = await supabase.rpc("factory_agentship_settlement_admin", {
+      p_programme: programme, p_action: action, p_data: payload,
+    });
+    throwFactorySupabaseError("factory.agentshipSettlements", error);
+    return data;
+  },
+
   async readAgentPayoutPreview(policy, sku, channel, quantity, draft, rebateScenario) {
     const { data, error } = await supabase.rpc("factory_agent_programme_payout_preview", {
       p_policy: policy, p_sku: sku, p_channel: channel, p_quantity: quantity, p_draft: draft, p_rebate_scenario: rebateScenario,

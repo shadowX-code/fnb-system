@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import useResource from "../hooks/useAgentshipResource.js";
+import SettlementsWorkspace from "./SettlementsWorkspace.jsx";
 import AssistedTradeDrawer from "./AssistedTradeDrawer.jsx";
 import DatePickerField from "../../../components/forms/DatePickerField.jsx";
 import AdminFilterToolbar, { allFilterOption } from "../../../components/layout/AdminFilterToolbar.jsx";
@@ -21,13 +22,12 @@ import { FactoryDataSurface, FactoryTable } from "../components/FactoryDataDispl
 import FactoryRowActions from "../components/FactoryRowActions.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
 import useFactoryPermissions from "../hooks/useFactoryPermissions.js";
-import { earningsActions, tradeActions } from "./factoryAgentshipActions.js";
+import { earningsActions, settlementActions, tradeActions } from "./factoryAgentshipActions.js";
 
 const pages = {
   overview: ["Overview", "Sales, open work and stock exposure across this programme."],
   orders: ["Orders", "Review payment, fulfilment and delivery for wholesale and referral orders."],
   consignment: ["Consignment", "Track requests, batch custody, confirmed sales and stock adjustments."],
-  settlements: ["Settlements", "Manage consignment balances, monthly rebates and referral commission."],
 };
 const path = "/factory/agent-programme/";
 const moneyFormatter = new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" });
@@ -53,7 +53,7 @@ function tradeStatus(row) {
   return label(row.status);
 }
 const date = (value) => value ? formatOperationalMoment(value) : "—";
-const number = (row) => row.number || row.order_no || row.statement_no || row.month || row.title || "Record";
+const number = (row) => row.number || row.order_no || row.statement_no || row.month || row.reference || row.title || "Record";
 const agent = (row) => row.agent_name || row.customer_name || row.customer_snapshot?.name || row.buyer?.name || "—";
 const errorClass = "type-body-sm font-semibold text-danger";
 const deliveryLabel = (value) => ({ delivery: "Delivery", pickup: "Self Pickup" })[value] || "Not recorded";
@@ -161,7 +161,7 @@ function CustomerPicker({ programme, value, change, disabled }) {
 }
 
 function CommandDialog({ command, programme, candidates, busy, error, close, submit }) {
-  const definition = (command.family === "earnings" ? earningsActions : tradeActions)[command.action];
+  const definition = (command.family === "earnings" ? earningsActions : command.family === "settlements" ? settlementActions : tradeActions)[command.action];
   const [form, setForm] = useState({ ...definition.defaults, ...command.initial });
   const receipt = useRef(null);
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
@@ -184,7 +184,7 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
   const fields = form.decision === "reject"
     ? [...(definition.fields || []), { name: "reason", label: "Rejection reason (shown to the agent)", type: "textarea", required: true }]
     : definition.fields;
-  const actionTitle = command.record ? actionLabel(command.action, command.record) || definition.label : definition.label;
+  const actionTitle = command.title || (command.record ? actionLabel(command.action, command.record) || definition.label : definition.label);
   return <Modal title={actionTitle} description={command.record && number(command.record)} onClose={busy ? undefined : close}
     footer={<><button type="button" className="btn-secondary" disabled={busy} onClick={close}>Cancel</button>
       <button type="submit" form="agentship-command" className="btn-primary" disabled={busy || fields?.some((field) => field.required && !String(form[field.name] ?? "").trim())}>{busy ? "Saving…" : definition.submitLabel || actionTitle}</button></>}>
@@ -200,6 +200,9 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
       </div>}
       {command.action.startsWith("review_") && command.record?.payment?.has_slip &&
         <DownloadPaymentSlip programme={programme} payment={command.record.payment} />}
+      {command.action === "earnings_settle" && <p className="type-body-sm">
+        {Number(command.record?.amount) > 0 ? "Record the reference for the external payout of " + money(command.record.amount) + "." :
+          "Record the reference for this reconciliation."}</p>}
       {(fields || []).map((field) => {
         const value = form[field.name];
         const change = (next) => set(field.name, next);
@@ -316,9 +319,9 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
         {Array.from(new Set((row.events || []).map((e) => e.settlement_id).filter(Boolean))).map((key, i) =>
           <button className="btn-secondary mr-2" key={key} onClick={() => onStatement(key)}>View statement {i + 1}</button>)}
         {manage && row.events?.some((e) => e.kind === "sale" && e.status === "approved" && !e.settlement_id) &&
-          <button className="btn-secondary" onClick={() => onAction({ family: "trade", action: "consignment_settlement_create",
-            payload: { agent_id: row.agent_id }, events: row.events.filter((e) => e.kind === "sale" && e.status === "approved" && !e.settlement_id)
-              .map((e) => ({ ...e, quantity: e.items.reduce((sum, item) => sum + item.quantity, 0) })) })}>Create statement</button>}
+          <button className="btn-secondary" onClick={() => onAction({ family: "settlements", action: "select_sales",
+            payload: { family: "consignment", agent_id: row.agent_id }, events: row.events.filter((e) => e.kind === "sale" && e.status === "approved" && !e.settlement_id)
+              .map((e) => ({ ...e, quantity: e.items.reduce((sum, item) => sum + item.quantity, 0) })) })}>Prepare statement draft</button>}
         {!row.events?.some((e) => e.kind === "sale" && e.status === "approved") && <p className="type-body-sm">No confirmed sales to settle.</p>}
       </section>}
       <DetailsTable title="Approved adjustments" items={row.adjustments} />
@@ -480,29 +483,10 @@ function openWarehouse(row) {
 }
 
 const orderTabs = [{ value: "wholesale", label: "Wholesale" }, { value: "referral", label: "Customer Referral" }];
-const settlementTabs = [{ value: "consignment", label: "Consignment" }, { value: "rebate", label: "Monthly rebates" }, { value: "commission", label: "Customer Referral" }, { value: "agent_referral", label: "Agent Referral" }];
 const lists = {
   orders: { list: "order_list", detail: "order_detail", noun: "orders" },
   consignment: { list: "consignment_list", detail: "consignment_detail", noun: "consignment requests" },
-  settlements: { list: "consignment_settlement_list", detail: "consignment_settlement_detail", noun: "settlement statements" },
-  earnings: { list: "earnings_list", detail: "earnings_statement", noun: "earnings statements" },
 };
-
-function CandidateGroups({ items, onCreate }) {
-  if (!items.length) return null;
-  const groups = new Map();
-  for (const item of items) {
-    const group = groups.get(item.agent_id) || [];
-    group.push(item);
-    groups.set(item.agent_id, group);
-  }
-  return <FactoryDataSurface className="space-y-3 p-4"><h2 className="type-heading-sm">Confirmed sales awaiting a statement</h2>
-    <div className="space-y-3">{Array.from(groups.entries()).map(([id, rows]) => <div key={id} className="flex flex-wrap items-center justify-between gap-3">
-      <p className="type-body-sm"><strong>{rows[0].agent_name || "Agent"}</strong> · {rows.length} confirmed sale{rows.length === 1 ? "" : "s"}</p>
-      <button className="btn-secondary" type="button" onClick={() => onCreate(id, rows)}>Create statement</button>
-    </div>)}</div>
-  </FactoryDataSurface>;
-}
 
 function GrowthSettings({ data, manage, onAction }) {
   return <FactoryDataSurface className="space-y-3 p-4">
@@ -529,7 +513,7 @@ function GrowthSettings({ data, manage, onAction }) {
   </FactoryDataSurface>;
 }
 
-export default function FactoryAgentshipPage({ view }) {
+function TradeWorkspace({ view }) {
   const { can } = useFactoryPermissions();
   const manage = can("factory_agents.manage");
   const canViewDispatch = can("factory_finished_goods_dispatch.view");
@@ -538,7 +522,6 @@ export default function FactoryAgentshipPage({ view }) {
   const [selection, setSelection] = useState(null);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
-  const [month, setMonth] = useState("");
   const [cursors, setCursors] = useState([]);
   const [refresh, setRefresh] = useState(0);
   const [detail, setDetail] = useState(null);
@@ -560,18 +543,15 @@ export default function FactoryAgentshipPage({ view }) {
   const requestedProgramme = selectedProgramme || new URLSearchParams(window.location.search).get("programme");
   const programme = programmes.data?.programmes?.find((item) => item.id === requestedProgramme)?.id || programmes.data?.programme_id || programmes.data?.programmes?.[0]?.id;
   const selectedTab = selection?.view === view ? selection.tab : view === "orders" ? "wholesale" : "consignment";
-  const isEarnings = view === "settlements" && selectedTab !== "consignment";
-  const currentList = lists[isEarnings ? "earnings" : view];
-  const family = isEarnings ? "earnings" : "trade";
-  const call = family === "earnings" ? factoryService.factoryAgentshipEarnings : factoryService.factoryAgentshipTrade;
-  const listPayload = isEarnings ? { kind: selectedTab, ...(month && { month }) } : {
+  const currentList = lists[view];
+  const family = "trade";
+  const listPayload = {
     ...(view === "orders" && { mode: selectedTab, ...(status && { status }), ...(search.trim() && { search: search.trim() }),
       ...(deliveryFilter && { delivery_method: deliveryFilter }), ...(paymentFilter && { payment_status: paymentFilter }), ...(queue && { queue }) }), ...(cursors.length && { after: cursors[cursors.length - 1] }),
   };
-  const records = useResource(() => call(programme, currentList?.list || "trade_overview", listPayload),
+  const records = useResource(() => factoryService.factoryAgentshipTrade(programme, currentList?.list || "trade_overview", listPayload),
     programme ? JSON.stringify([programme, view, listPayload, refresh]) : null);
-  const ancillaryAction = view === "orders" && selectedTab === "referral" ? "earnings_list"
-    : view === "settlements" && !isEarnings ? "consignment_settlement_candidates" : null;
+  const ancillaryAction = view === "orders" && selectedTab === "referral" ? "earnings_list" : null;
   const ancillary = useResource(() => ancillaryAction === "earnings_list"
     ? factoryService.factoryAgentshipEarnings(programme, ancillaryAction)
     : factoryService.factoryAgentshipTrade(programme, ancillaryAction), programme && ancillaryAction ? JSON.stringify([programme, ancillaryAction, refresh]) : null);
@@ -586,7 +566,13 @@ export default function FactoryAgentshipPage({ view }) {
     setSaving(true);
     setMutationError("");
     try {
-      await (command.family === "earnings" ? factoryService.factoryAgentshipEarnings : factoryService.factoryAgentshipTrade)(programme, action, payload);
+      const mutate = command.family === "settlements" ? factoryService.factoryAgentshipSettlements
+        : command.family === "earnings" ? factoryService.factoryAgentshipEarnings : factoryService.factoryAgentshipTrade;
+      const result = await mutate(programme, action, payload);
+      if (command.family === "settlements") {
+        window.location.assign(path + "settlements?" + new URLSearchParams({ programme, statement: result.id }));
+        return;
+      }
       setCommand(null);
       setNotice("Record updated.");
       reload();
@@ -597,10 +583,10 @@ export default function FactoryAgentshipPage({ view }) {
     }
   }
 
-  const rows = isEarnings ? records.data?.statements || [] : records.data?.items || [];
+  const rows = records.data?.items || [];
   const matched = view === "orders" ? rows : rows.filter((row) => (!status || row.status === status) &&
     (!search.trim() || `${number(row)} ${agent(row)}`.toLowerCase().includes(search.trim().toLowerCase())));
-  const filtered = Boolean(search.trim() || status || (isEarnings && month) || view === "orders" && (deliveryFilter || paymentFilter || queue));
+  const filtered = Boolean(search.trim() || status || view === "orders" && (deliveryFilter || paymentFilter || queue));
   const statuses = view === "orders" ? ["submitted","approved","dispatched","delivered","expired","cancelled","rejected"]
     : [...new Set([status, ...rows.map((row) => row.status)].filter(Boolean))].sort();
   function resetOrderFilters() {
@@ -640,20 +626,18 @@ export default function FactoryAgentshipPage({ view }) {
     <PageHeader section="Agentship" title={pages[view][0]} description={pages[view][1]}
       actions={manage && programme && ["orders","consignment"].includes(view)
         ? <button className="btn-primary" onClick={() => setCreating(true)}>{view === "consignment" ? "Create Consignment" : "Create Order"}</button>
-        : manage && programme && isEarnings && !records.error && <button type="button" className="btn-primary"
-        onClick={() => open({ family, action: "earnings_generate", payload: { kind: selectedTab }, initial: { month } })}>Generate draft</button>} />
-    {view === "orders" || view === "settlements" ? <AdminUnderlineTabs tabs={view === "orders" ? orderTabs : settlementTabs}
+        : null} />
+    {view === "orders" ? <AdminUnderlineTabs tabs={orderTabs}
       value={selectedTab} ariaLabel={pages[view][0]} onChange={(tab) => { setSelection({ view, tab }); resetOrderFilters(); }} /> : null}
     <AdminFilterToolbar compact presentation={currentList ? "surface" : "inline"}
       search={currentList && <AdminSearchField label={view === "orders" ? "Search orders" : "Search current list"} placeholder="Reference or name" value={search} maxLength={120} onChange={(value) => { setSearch(value); setCursors([]); }} />}
       filters={<><SelectField label="Programme" value={programme || ""} options={(programmes.data?.programmes || []).map((item) => ({ value: item.id, label: item.name }))}
         onChange={(value) => { setProgramme(value); setDetail(null); resetOrderFilters(); }} />
-        {currentList && (isEarnings ? <MonthPickerField label="Statement month" allowAll value={month} onChange={setMonth} />
-          : <SelectField label={view === "orders" ? "Order Status" : "Status"} value={status} onChange={(value) => { setStatus(value); setCursors([]); }}
+        {currentList && <SelectField label={view === "orders" ? "Order Status" : "Status"} value={status} onChange={(value) => { setStatus(value); setCursors([]); }}
             options={[allFilterOption(""), ...statuses.map((value) => ({ value,
               label: view === "orders" && selectedTab === "wholesale" && value === "submitted" ? "Order under review" :
                 view === "orders" && selectedTab === "wholesale" && value === "approved" ? "Confirmed" : label(value),
-            }))]} />)}
+            }))]} />}
         {view === "orders" && <>
           <SelectField key="delivery-method" label="Delivery Method" value={deliveryFilter} onChange={(value) => { setDeliveryFilter(value); setCursors([]); }}
             options={[allFilterOption(""), ...["delivery","pickup","unspecified"].map(value => ({ value, label:deliveryLabel(value) }))]} />
@@ -673,27 +657,20 @@ export default function FactoryAgentshipPage({ view }) {
       ["exposure_packs", "Stock exposure (packs)"], ["overdue_amount", "Overdue balance", money],
       ["expiring_lots", "Lots expiring within 30 days"], ["expired_lots", "Expired lots"],
     ]} />}
-    {view === "settlements" && records.data && <AdminSummaryGrid ariaLabel="Visible statement summary" mobileColumns={2} variant="compact"
-      items={(isEarnings ? ["draft", "approved", "settled"] : ["outstanding", "settled"]).map((state) => {
-        const statements = matched.filter((row) => row.status === state);
-        return { key: state, label: label(state), value: money(statements.reduce((sum, row) => sum + Number(row.amount), 0)),
-          helper: `${statements.length} visible statement${statements.length === 1 ? "" : "s"}` };
-      })} />}
     {currentList && programme && !records.error && <FactoryDataSurface><FactoryTable mobileLayout="stack" rows={matched} loading={records.loading} emptyTitle={filtered ? `No matching ${currentList.noun}` : `No ${currentList.noun} yet`}
       emptyDescription={filtered ? "Change the filters to see other records." : null}
       columns={[
-        { key: "number", label: isEarnings ? "Month" : view === "orders" ? "Order Reference" : "Reference", render: isEarnings ? (row) => row.month : number },
-        ...(view !== "settlements" || isEarnings ? [{ key: "agent", label: view === "orders" ? "Agent / Customer" : "Agent or customer", render: row => view === "orders" ? <>{agent(row)}{row.customer_name && agent(row) !== row.customer_name && <small className="block text-text-secondary">{row.customer_name}</small>}</> : agent(row) }] : []),
-        ...(view !== "settlements" ? [{ key: "quantity", label: "Packs", align: "right" }] : []),
+        { key: "number", label: view === "orders" ? "Order Reference" : "Reference", render: number },
+        { key: "agent", label: view === "orders" ? "Agent / Customer" : "Agent or customer", render: row => view === "orders" ? <>{agent(row)}{row.customer_name && agent(row) !== row.customer_name && <small className="block text-text-secondary">{row.customer_name}</small>}</> : agent(row) },
+        { key: "quantity", label: "Packs", align: "right" },
         ...(view === "orders" ? [
           { key: "delivery", label: "Delivery Method", render: (row) => deliveryLabel(row.delivery_method) },
           { key: "amount", label: "Total Payable", align: "right", render: (row) => row.payable_total == null ? "Shipping fee unconfirmed" : money(row.payable_total) },
         ] : []),
         { key: "status", label: view === "orders" ? "Order Status" : "Status", render: (row) => view === "orders" ? <OrderBadge row={row} /> : <StatusBadge status={tradeStatus(row)} /> },
-        ...(view === "orders" || (view === "settlements" && !isEarnings) ? [{ key: "payment", label: "Payment Status", render: (row) => <StatusBadge status={row.payment_status}>{paymentLabel(row.payment_status)}</StatusBadge> }] : []),
-        ...(view !== "orders" ? [{ key: "amount", label: view === "consignment" ? "Stock value" : "Amount", align: "right", render: (row) => money(row.total ?? row.total_amount ?? row.amount) }] : []),
-        { key: "time", label: view === "settlements" && !isEarnings ? "Due" : "Created", render: (row) => view === "settlements" && !isEarnings
-          ? <>{row.due_date || "—"} {row.overdue && <StatusBadge status="Overdue" />}</> : date(row.created_at) },
+        ...(view === "orders" ? [{ key: "payment", label: "Payment Status", render: (row) => <StatusBadge status={row.payment_status}>{paymentLabel(row.payment_status)}</StatusBadge> }] : []),
+        ...(view !== "orders" ? [{ key: "amount", label: "Stock value", align: "right", render: (row) => money(row.total ?? row.total_amount ?? row.amount) }] : []),
+        { key: "time", label: "Created", render: (row) => date(row.created_at) },
         { key: "actions", label: "Actions", align: "right", render: rowActions },
       ]} />
       <AdminCursorPagination page={cursors.length + 1} hasNext={Boolean(records.data?.next_cursor)} loading={records.loading}
@@ -702,13 +679,17 @@ export default function FactoryAgentshipPage({ view }) {
     </FactoryDataSurface>}
     <LoadingError error={ancillary.error} retry={reload} />
     {view === "orders" && selectedTab === "referral" && ancillary.data && <GrowthSettings data={ancillary.data} manage={manage} onAction={updateGrowth} />}
-    {view === "settlements" && !isEarnings && manage && <CandidateGroups items={ancillary.data?.items || []}
-      onCreate={(id, items) => open({ family: "trade", action: "consignment_settlement_create", payload: { agent_id: id }, events: items })} />}
     {creating && <AssistedTradeDrawer programme={programme} mode={view === "consignment" ? view : selectedTab} close={() => setCreating(false)}
       completed={(result) => { setCreating(false); reload(); setDetail({ family: "trade", action: currentList.detail, id: result.id }); }} />}
     {detail && !command && <Detail family={detail.family} detailAction={detail.action} id={detail.id} programme={programme} refresh={refresh}
-      manage={manage} canViewDispatch={canViewDispatch} canDispatch={canDispatch} onAction={open} onStatement={(id) => setDetail({ family: "trade", action: "consignment_settlement_detail", id })} close={() => setDetail(null)} />}
+      manage={manage} canViewDispatch={canViewDispatch} canDispatch={canDispatch} onAction={open} onStatement={(id) => window.location.assign(path + "settlements?" + new URLSearchParams({ programme, statement:id }))} close={() => setDetail(null)} />}
     {command && <CommandDialog command={command} programme={programme} candidates={records.data?.candidates || []} busy={saving}
       error={mutationError} close={() => setCommand(null)} submit={submit} />}
   </div>;
+}
+
+export default function FactoryAgentshipPage({ view }) {
+  const { can } = useFactoryPermissions();
+  return view === "settlements" ? <SettlementsWorkspace manage={can("factory_agents.manage")} CommandDialog={CommandDialog}
+    DownloadPaymentSlip={DownloadPaymentSlip} recordCommand={recordCommand} /> : <TradeWorkspace view={view} />;
 }

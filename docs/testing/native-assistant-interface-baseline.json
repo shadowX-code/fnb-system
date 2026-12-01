@@ -259,7 +259,7 @@
     "docs/domains/crew-performance-and-reward.md": "14ca78a162d9bb3efbeac99365de513d98ea463f3b7ca777018a8f8f33bd7839",
     "docs/domains/crew-team-review.md": "9b89b2518dc50391b4cae037f8ab23dca00f8b837483ba95d01a6ec4b719ae3e",
     "docs/domains/crew-workforce.md": "8672d46276bb2ca2a3b03be2c85c148bba9f00efeb93e678a0ec348314cc9610",
-    "docs/domains/factory-agent-programme.md": "dd9c57261212617a73a060c04bcb8fa352f3e7cf30231044b8f67290c5ffbe77",
+    "docs/domains/factory-agent-programme.md": "a872a25c39a84fa9be1846a9213f5fc29bbde0d17ef7646e2ebf1fb52eddc653",
     "docs/domains/factory-master-data.md": "58cacfc41f573c23b0f0678224b3d519aa2b334e0c461ae77b26e32b2927d85d",
     "docs/domains/factory-product-feedback.md": "60f3a22efdb4087b8fc788e6609fdd73079a9536d40642a72f558882d330fcff",
     "docs/domains/factory-production.md": "4bdc1c7d9ca855dd2599b77a02669f745f4c64a0ce4b5992b3a840d3e5087ccc",
@@ -451,7 +451,7 @@
     "src/services/externalAgentService.js": "fc502667858d40c46ed7bda56b3aec84e9b582ccd234207e0038c9e22285981d",
     "src/services/factoryLabelService.js": "33046b7b5034e0e7b19ab53140cd828b7f3997d782ec73e1569452e5ac5df7e1",
     "src/services/factoryRecipeDiagnostics.js": "6e5e0416a9e4fa57314426c2109f03b9f02abb8307384f52571813761bb3c5df",
-    "src/services/factoryService.js": "a28992acd43875e0521d63d873841cf2d31653a0547b6ce810350d94aad5e732",
+    "src/services/factoryService.js": "e5d09c4e827a856b4960655d44d4aa2b870705e1eb09e8d060edf0d3f0656122",
     "src/services/importService.js": "c5f32b7a070d9ead89de3e08eb5cd2bc8e12d91171b821bee31e7b412faba52b",
     "src/services/inventoryCompleteRead.js": "040185acb230d5eecd1e99e0d090c92ea36964c7813aea5383fdf1cd97c78bda",
     "src/services/inventoryLifecycleService.js": "a50fbd181d6d2738e41a4c7e01c278cc19695f3bd4650e28d97ef18c509b51d3",
@@ -1139,6 +1139,7 @@
     "supabase/migrations/20261201083409_agentship_portal_fulfilment.sql": "ffb340d60acb4080d6fcbc41fcf8ca26fd765a7333352e9a6933bb9e29d672f9",
     "supabase/migrations/20261201094502_agentship_pickup_payment_readiness.sql": "4a5e472d93a3d17cbbc6323b29bab9b7dee3c5967046edadc73809227b622f1c",
     "supabase/migrations/20261201100233_agentship_wholesale_confirmation.sql": "7ce538ffaed75f87161795e32435520799a81c1346fb901136a88a7e59f200dc",
-    "supabase/migrations/20261201115955_agentship_order_workspace_trade_entry.sql": "35be1229034d64fde3d6e1d3534512c3f95f76f5a8f82b6d73129a89cbb9b039"
+    "supabase/migrations/20261201115955_agentship_order_workspace_trade_entry.sql": "35be1229034d64fde3d6e1d3534512c3f95f76f5a8f82b6d73129a89cbb9b039",
+    "supabase/migrations/20261201125943_agentship_settlement_operations.sql": "ee9b77e74819689ff42c58d7fec7211ef354e07d7971a6bb4b3211df0acc8eda"
   }
 }

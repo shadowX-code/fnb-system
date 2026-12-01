@@ -115,17 +115,37 @@ begin
     end if;
   end loop;
 
+  -- The scheduled worker must wait for the Malaysia month boundary and can retry safely.
+  perform factory_agent_programme.generate_scheduled_statement_drafts(
+    ((v_month+interval '1 month') at time zone 'Asia/Kuala_Lumpur')-interval '1 second',v_month);
+  assert not exists(select from factory_agent_programme.earnings_statements where programme_id=v_programme);
+  perform factory_agent_programme.generate_scheduled_statement_drafts(
+    (v_month+interval '1 month') at time zone 'Asia/Kuala_Lumpur',v_month);
+  perform factory_agent_programme.generate_scheduled_statement_drafts(
+    (v_month+interval '1 month') at time zone 'Asia/Kuala_Lumpur',v_month);
+  assert (select count(*) from factory_agent_programme.earnings_statements
+    where programme_id=v_programme and status='draft' and created_by is null)=2;
+  assert (select count(*) from factory_agent_programme.consignment_statement_drafts where programme_id=v_programme and status='draft')=1;
   perform set_config('request.jwt.claims',jsonb_build_object('sub',v_admin,'role','authenticated')::text,true);
   execute 'set local role authenticated';
   perform public.factory_agentship_earnings_admin(v_programme,'referral_settings',jsonb_build_object('customer_id',v_customer,'payment_instructions','QA simulated payment instructions'));
   perform public.factory_agentship_earnings_admin(v_programme,'material_save','{"title":"QA Retail Sheet","body":"QA instructions","url":"https://example.test/materials"}');
-  v_details := public.factory_agentship_earnings_admin(v_programme,'earnings_generate',jsonb_build_object('month',v_month_label,'kind','rebate','agent_id',v_agent));
-  v_statement := (v_details->>'id')::uuid;
-  assert (v_details->>'amount')::numeric=14.80 and jsonb_array_length(v_details->'lines')=2, 'the cleared wholesale and consignment facts qualify for Silver';
-  assert (public.factory_agentship_earnings_admin(v_programme,'earnings_generate',jsonb_build_object('month',v_month_label,'kind','rebate','agent_id',v_agent))->>'id')::uuid=v_statement;
-  v_details := public.factory_agentship_earnings_admin(v_programme,'earnings_generate',jsonb_build_object('month',v_month_label,'kind','commission','agent_id',v_agent));
-  v_commission := (v_details->>'id')::uuid;
-  assert (v_details->>'amount')::numeric=40 and jsonb_array_length(v_details->'lines')=1, 'only the paid delivered referral earns commission';
+  v_args:=jsonb_build_object('family','rewards','month',v_month_label,'agent_id',v_agent);
+  v_details:=public.factory_agentship_settlement_admin(v_programme,'generate',v_args);
+  assert jsonb_array_length(v_details->'results')=2;
+  select (r->>'id')::uuid into v_statement from jsonb_array_elements(v_details->'results') r where r->>'kind'='rebate';
+  select (r->>'id')::uuid into v_commission from jsonb_array_elements(v_details->'results') r where r->>'kind'='commission';
+  assert v_details=public.factory_agentship_settlement_admin(v_programme,'generate',v_args);
+  v_details:=public.factory_agentship_settlement_admin(v_programme,'detail',jsonb_build_object('family','rewards','id',v_statement));
+  assert (v_details->>'amount')::numeric=14.80 and jsonb_array_length(v_details->'lines')=2
+    and v_details#>>'{lines,0,rank}'='Silver' and v_details#>>'{lines,0,policy_version}'='1';
+  v_details:=public.factory_agentship_settlement_admin(v_programme,'detail',jsonb_build_object('family','rewards','id',v_commission));
+  assert (v_details->>'amount')::numeric=40 and jsonb_array_length(v_details->'lines')=1;
+  begin
+    perform public.factory_agentship_settlement_admin(v_programme,'generate',v_args||jsonb_build_object('month',to_char(now() at time zone 'Asia/Kuala_Lumpur','YYYY-MM')));
+    raise exception 'Open month generated.';
+  exception when invalid_parameter_value then null;
+  end;
   v_args := jsonb_build_object('id',v_commission,'amount',1.25,'reason','QA manual adjustment','request_id',v_request);
   assert (public.factory_agentship_earnings_admin(v_programme,'earnings_adjust',v_args)->>'amount')::numeric=41.25;
   assert (public.factory_agentship_earnings_admin(v_programme,'earnings_adjust',v_args)->>'amount')::numeric=41.25;
@@ -134,10 +154,19 @@ begin
     raise exception 'A changed adjustment reused its request ID';
   exception when sqlstate 'PT409' then null;
   end;
-  assert public.factory_agentship_earnings_admin(v_programme,'earnings_approve',jsonb_build_object('id',v_statement))->>'status'='approved';
-  assert public.factory_agentship_earnings_admin(v_programme,'earnings_approve',jsonb_build_object('id',v_commission))->>'status'='approved';
+  v_args:=jsonb_build_object('family','rewards','ids',jsonb_build_array(v_statement,v_commission),
+    'expected_amounts',jsonb_build_object(v_statement::text,14.80,v_commission::text,40));
+  v_details:=public.factory_agentship_settlement_admin(v_programme,'approve',v_args);
+  assert exists(select from jsonb_array_elements(v_details->'results') r where r->>'id'=v_commission::text and r->>'status'='exception');
+  assert exists(select from jsonb_array_elements(v_details->'results') r where r->>'id'=v_statement::text and r->>'status'='approved');
+  v_args:=jsonb_build_object('family','rewards','ids',jsonb_build_array(v_commission),'expected_amounts',jsonb_build_object(v_commission::text,41.25));
+  assert public.factory_agentship_settlement_admin(v_programme,'approve',v_args)#>>'{results,0,status}'='approved';
   assert public.factory_agentship_earnings_admin(v_programme,'earnings_settle',jsonb_build_object('id',v_commission,'reference',v_label))->>'status'='settled';
   assert public.factory_agentship_earnings_admin(v_programme,'earnings_settle',jsonb_build_object('id',v_commission,'reference',v_label))->>'status'='settled';
+  v_details:=public.factory_agentship_settlement_admin(v_programme,'list',jsonb_build_object('family','rewards','month',v_month_label,
+    'search','NO MATCH','status','draft'));
+  assert v_details->'items'='[]'::jsonb and (v_details#>>'{summary,awaiting_payout}')::numeric=14.80
+    and (v_details#>>'{summary,paid}')::numeric=41.25;
   execute 'reset role';
 
   insert into factory_agent_programme.trade_events(order_id,kind,status,reason,created_at,reviewed_at,reviewed_by)
@@ -146,12 +175,18 @@ begin
   execute 'set local role authenticated';
   v_details := public.factory_agentship_earnings_admin(v_programme,'earnings_generate',jsonb_build_object('month',v_next_label,'kind','rebate','agent_id',v_agent));
   assert (v_details->>'amount')::numeric=-1.4 and v_details#>>'{lines,0,line_type}'='late_return';
+  v_details:=public.factory_agentship_earnings_admin(v_programme,'earnings_approve',jsonb_build_object('id',v_details->>'id'));
+  assert (public.factory_agentship_settlement_admin(v_programme,'list',jsonb_build_object('family','rewards','month',v_next_label))
+    #>>'{summary,reconciliation_count}')::int=1;
+  perform public.factory_agentship_earnings_admin(v_programme,'earnings_settle',jsonb_build_object('id',v_details->>'id','reference',v_label||'-reconciled'));
   assert (public.factory_agentship_earnings_admin(v_programme,'earnings_statement',jsonb_build_object('id',v_statement))->>'amount')::numeric=14.80;
-  perform public.factory_agentship_earnings_admin(v_programme,'earnings_approve',jsonb_build_object('id',v_details->>'id'));
   v_details := public.factory_agentship_earnings_admin(v_programme,'earnings_generate',jsonb_build_object('month',v_later_label,'kind','rebate','agent_id',v_agent));
   assert (v_details->>'amount')::numeric=0 and jsonb_array_length(v_details->'lines')=0, 'a historical return posts its offset only once';
   execute 'reset role';
 
+  assert not has_function_privilege('authenticated','factory_agent_programme.generate_scheduled_statement_drafts(timestamptz,date)','execute');
+  assert not has_table_privilege('authenticated','factory_agent_programme.consignment_statement_drafts','SELECT');
+  assert not has_function_privilege('service_role','public.factory_agentship_settlement_admin(uuid,text,jsonb)','execute');
   execute 'set local role service_role';
   v_ref_code := (public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','referral_link'))->>'code';
   v_two_code := (public.factory_agentship_portal(v_slug,v_issuer,v_subject_two,'qa2@example.test','earnings','referral_link'))->>'code';
@@ -169,9 +204,13 @@ begin
   assert jsonb_array_length(v_details->'statements')=2 and jsonb_array_length(v_details#>'{workspace,trend}')=6;
   assert (public.factory_agentship_portal(v_slug,v_issuer,v_subject_two,'qa2@example.test','earnings','earnings_dashboard',
     jsonb_build_object('month',v_month_label,'workspace',true))#>>'{workspace,estimated_total}')::numeric=0;
+  v_args:=public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','earnings_dashboard',
+    jsonb_build_object('month',v_next_label,'workspace',true));
+  assert (v_args#>>'{workspace,payout_received}')::numeric=0 and (v_args#>>'{workspace,company_rewards}')::numeric=-1.40
+    and v_args#>>'{statements,0,status}'='settled';
   assert v_details#>>'{materials,0,title}'='QA Retail Sheet';
   assert (v_details#>>'{progress,packs}')::numeric=47 and (v_details#>>'{progress,estimated_commission}')::numeric=40;
-  assert jsonb_array_length(v_details->'notifications')=4;
+  assert jsonb_array_length(v_details->'notifications')=5;
   v_notice := (v_details#>>'{notifications,0,id}')::uuid;
   begin
     perform public.factory_agentship_portal(v_slug,v_issuer,v_subject_two,'qa2@example.test','earnings','notification_read',jsonb_build_object('id',v_notice));

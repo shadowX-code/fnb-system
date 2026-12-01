@@ -50,10 +50,6 @@ export const tradeActions = {
     defaults: { approve: true, restock: false }, fields: [reason],
   },
   consignment_disposition_reject: { ...review("Reject stock adjustment", false, [reason]), action: "consignment_disposition_review" },
-  consignment_settlement_create: {
-    label: "Create consignment statement",
-    fields: [{ name: "event_ids", label: "Confirmed sales", type: "events", required: true }],
-  },
   consignment_settlement_verify_payment: review("Verify settlement payment", true),
   consignment_settlement_reject_payment: {
     ...review("Reject settlement evidence", false), action: "consignment_settlement_verify_payment",
@@ -90,4 +86,11 @@ export const earningsActions = {
     ],
   },
   material_archive: { label: "Archive material" },
+};
+
+export const settlementActions = {
+  select_sales: {
+    label: "Prepare statement draft",
+    fields: [{ name: "event_ids", label: "Confirmed sales", type: "events", required: true }],
+  },
 };

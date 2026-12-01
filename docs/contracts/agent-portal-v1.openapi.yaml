@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.13.0
+  version: 1.13.1
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -463,8 +463,8 @@ components:
         sales_margin_estimate: { type: number }
         company_rewards: { type: number }
         estimated_rewards: { type: number }
-        approved_pending_payout: { type: number }
-        payout_received: { type: number }
+        approved_pending_payout: { type: number, description: Positive approved amounts awaiting payout. Nonpositive reconciliations stay in net rewards. }
+        payout_received: { type: number, description: Positive amounts with a recorded payout. Reconciliations remain in statement history. }
         margins:
           type: object
           required: [wholesale, consignment]
