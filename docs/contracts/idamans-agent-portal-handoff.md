@@ -19,9 +19,9 @@ The portal backend holds access and refresh tokens in the server session. Its br
 
 ### Staging email templates
 
-Supabase Auth uses **Confirm Signup** when the portal account email is unconfirmed and **Magic Link** for later ownership checks. The established FeedX Staging templates use an exact recipient check against the approved Agent QA addresses. That branch uses the subject `Idamans Agent sign-in code` and renders `{{ .Token }}` as the numeric code. The fallback branch retains each previously configured subject and body verbatim for other recipients. Password recovery uses the same Agent code path and keeps shared reset templates untouched. Keep the recipient branch synchronized with the gateway allowlist and keep addresses, digests and codes out of the repository.
+The shared Staging Supabase Send Email Hook delivers Idamans mail through the verified Idamans sender. Supabase supplies a signup event for an unconfirmed account and a magic-link event for subsequent Agent ownership checks. FeedX uses the verified identity and its server-held challenge purpose to choose the brand and the registration, setup or recovery message. Each message carries the six-digit Supabase code. Admin invitation and recovery messages use FeedX links. The original Supabase templates are the documented rollback path. See the [transactional email contract](transactional-email.md).
 
-An accepted auth-start request deliberately returns the same response for unknown or blocked email addresses. Verify delivery at the approved inbox, then submit the numeric code to the portal. Test both the first confirmation email and a later sign-in email. Templates affect message presentation only. The dedicated Auth role and FeedX programme metadata still govern access.
+An accepted auth-start request deliberately returns the same response for unknown or blocked addresses and suppressed sends. Check the Agent challenge and signed delivery event before requesting a code from the approved inbox. The per-address resend cooldown and the project-wide Auth email quota both apply. The dedicated Auth role and FeedX programme metadata govern access.
 
 ## Flow
 
