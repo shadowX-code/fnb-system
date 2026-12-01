@@ -3,7 +3,7 @@ const operations = {
     "checkout_quote", "order_list", "order_detail", "retail_submit", "order_submit", "order_payment", "order_cancel", "order_return_request",
     "consignment_list", "consignment_detail", "consignment_request", "consignment_cancel", "consignment_receive", "consignment_sale_declare",
     "consignment_disposition_request", "consignment_settlement_list", "consignment_settlement_detail",
-    "consignment_settlement_payment", "trade_payment_instructions",
+    "consignment_settlement_payment", "trade_payment_instructions", "trade_fulfilment_options", "trade_payment_slip",
   ]),
   earnings: new Set(["earnings_dashboard", "earnings_statement", "referral_link", "notification_read", "agent_invitation", "simulate"]),
   storefront: new Set(["storefront_catalogue", "storefront_submit", "storefront_status", "storefront_payment"]),

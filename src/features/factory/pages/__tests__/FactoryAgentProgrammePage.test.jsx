@@ -29,6 +29,7 @@ function read(policy) {
 }
 
 function renderPage(canManage) {
+  vi.spyOn(factoryService, "agentFulfilmentSettings").mockResolvedValue({ revision: 0, locations: [] });
   vi.spyOn(factoryService, "agentPaymentSettings").mockResolvedValue({ instructions: "Quote order number" });
   render(<FactoryPermissionsProvider permissionSet={[]} can={() => canManage}>
     <FactoryAgentProgrammePage />

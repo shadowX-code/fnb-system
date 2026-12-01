@@ -126,6 +126,7 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
     const fields = definition.fields || [];
     if (fields.some((field) => field.required && (!String(form[field.name] ?? "").trim() || (Array.isArray(form[field.name]) && !form[field.name].length)))) return;
     const body = { ...command.payload, ...form };
+    if (body.decision === "reject" && !body.reason?.trim()) return;
     if (body.decision) {
       body.approve = body.decision === "verify";
       delete body.decision;
@@ -135,16 +136,23 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
     submit(definition.action || command.action, { ...body, request_id: receipt.current.id });
   }
 
-  return <Modal title={definition.label} description={command.record && number(command.record)} onClose={busy ? undefined : close}
+  const fields = form.decision === "reject"
+    ? [...(definition.fields || []), { name: "reason", label: "Rejection reason (shown to the agent)", type: "textarea", required: true }]
+    : definition.fields;
+  const actionTitle = command.action === "order_deliver" && command.record?.fulfilment?.method === "pickup"
+    ? "Confirm collection" : definition.label;
+  return <Modal title={actionTitle} description={command.record && number(command.record)} onClose={busy ? undefined : close}
     footer={<><button type="button" className="btn-secondary" disabled={busy} onClick={close}>Cancel</button>
-      <button type="submit" form="agentship-command" className="btn-primary" disabled={busy || definition.fields?.some((field) => field.required && !String(form[field.name] ?? "").trim())}>{busy ? "Saving…" : definition.submitLabel || definition.label}</button></>}>
+      <button type="submit" form="agentship-command" className="btn-primary" disabled={busy || fields?.some((field) => field.required && !String(form[field.name] ?? "").trim())}>{busy ? "Saving…" : definition.submitLabel || actionTitle}</button></>}>
     <form id="agentship-command" onSubmit={onSubmit} className="space-y-4">
       {command.action.startsWith("review_") && <div className="type-body-sm space-y-1">
         <p className="font-semibold">{money(command.record.payment?.amount ?? command.record.amount)} · {command.record.payment?.reference}</p>
         <p className="whitespace-pre-wrap break-words">{command.record.payment?.evidence}</p>
         <p>{[command.record.payment?.paid_on, command.record.payment?.method && label(command.record.payment.method), command.record.payment?.notes].filter(Boolean).join(" · ")}</p>
       </div>}
-      {(definition.fields || []).map((field) => {
+      {command.action.startsWith("review_") && command.record?.payment?.has_slip &&
+        <DownloadPaymentSlip programme={programme} payment={command.record.payment} />}
+      {(fields || []).map((field) => {
         const value = form[field.name];
         const change = (next) => set(field.name, next);
         let control;
@@ -191,6 +199,8 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
   const state = row?.status;
   const payment = row?.payment;
   const actions = row ? recordActions(detailAction, row).filter((action) => !action.endsWith("dispatch_link") || canViewDispatch) : [];
+  const pickup = row?.fulfilment?.pickup;
+  const deliveryAddress = row?.fulfilment?.address;
   const config = family === "trade" ? tradeActions : earningsActions;
   const show = (action, extra = {}, canRestock = false) => onAction({ family, action, record: row, canRestock, initial: action.startsWith("staff_") ? { amount: row.outstanding ?? row.amount, method: "bank_transfer" } : undefined,
     payload: { id, ...(action.startsWith("review_") && payment?.id && { payment_id: payment.id }), ...extra } });
@@ -201,13 +211,19 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
     {row && <div className="space-y-5">
       <dl className="grid gap-3 sm:grid-cols-3">
         {[["Agent", agent(row)], ["Buyer",row.customer_snapshot?.name], ["Created by",row.staff_name], ["Source",row.assistance && label(row.assistance.source)], ["Fulfilment details",row.assistance?.fulfilment], ["Notes",row.assistance?.notes], ["Referral evidence",row.assistance?.attribution_evidence], ["Status", <StatusBadge status={label(state)} />],
-          ["Amount", money(row.total ?? row.total_amount ?? row.amount)], ["Created", date(row.created_at)],
-          ["Outstanding", money(row.outstanding)], ["Fulfilment", row.mode && (row.received_at ? "Received" : row.delivered_at ? "Delivered" : row.dispatch_id ? "Dispatched" : ["cancelled", "rejected"].includes(state) ? "Closed before dispatch" : "Awaiting dispatch")],
+          [row.mode === "consignment" ? "Stock value" : row.fulfilment ? "Product subtotal" : "Amount", money(row.total ?? row.total_amount ?? row.amount)], ["Created", date(row.created_at)],
+          ["Outstanding", money(row.outstanding)], ["Fulfilment status", row.mode && label(row.fulfilment_status || state)],
+          ["Fulfilment method", row.fulfilment && (pickup ? "Self Pickup" : "Delivery")],
+          ["Delivery fee", row.fulfilment && (row.delivery_fee == null ? "Awaiting quotation" : money(row.delivery_fee))],
+          ["Total payable", row.fulfilment && row.mode !== "consignment" && (row.payable_total == null ? "Awaiting delivery fee" : money(row.payable_total))],
+          ["Collection location", pickup && [pickup.name, pickup.address].join(" · ")], ["Collection hours", pickup?.hours],
+          ["Collection contact", pickup?.contact], ["Collection instructions", pickup?.instructions],
           ["Payment date", payment?.paid_on], ["Method", payment?.method && label(payment.method)], ["Payment notes", payment?.notes], ["Recorded by", payment?.recorded_by],
           ["Payment", label(row.payment_status ?? payment?.status)], ["Payment reference", payment?.reference || row.payment_reference || row.settlement_reference],
-          ["Payment evidence", payment?.evidence || row.payment_evidence], ["Dispatch", row.dispatch_number || row.dispatch_no],
+          ["Payment evidence", payment?.has_slip ? <DownloadPaymentSlip programme={programme} payment={payment} /> : payment?.evidence || row.payment_evidence], ["Payment rejection reason", payment?.rejection_reason], ["Dispatch", row.dispatch_number || row.dispatch_no],
           ["Settled", row.settled_at && date(row.settled_at)], ["Due", row.due_date || row.due_on], ["Reason", row.reason], ["Customer contact", row.customer_snapshot?.contact_name || row.customer_snapshot?.email],
-          ["Delivery address", row.customer_snapshot?.address || row.buyer?.address],
+          ["Delivery address", deliveryAddress ? [deliveryAddress.recipient, deliveryAddress.phone, deliveryAddress.line1, deliveryAddress.line2,
+            deliveryAddress.postcode + " " + deliveryAddress.city, deliveryAddress.state].filter(Boolean).join(", ") : row.customer_snapshot?.address || row.buyer?.address],
         ].filter(([, value]) => value && value !== "—").map(([title, value]) => <div key={title}>
           <dt className="type-caption text-text-secondary">{title}</dt><dd className="break-words type-body-sm font-medium">{value}</dd>
         </div>)}
@@ -216,7 +232,7 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
         Complete the <a className="underline" href="/factory/warehouse/dispatch">Factory dispatch</a> using {number(row)} as the reference.
       </p>}
       {manage && <div className="flex flex-wrap gap-2">{actions.filter((action) => config[action]).map((action) => <button key={action} type="button"
-        className="btn-secondary" onClick={() => show(action)}>{config[action].label}</button>)}</div>}
+        className="btn-secondary" onClick={() => show(action)}>{pickup && action === "order_deliver" ? "Confirm collection" : config[action].label}</button>)}</div>}
       <DetailsTable title={family === "earnings" ? "Calculation breakdown" : detailAction === "consignment_settlement_detail" ? "Confirmed sales" : "Products"} items={row.items || row.lines} />
       {!!row.retail_receipts?.length && <section><h3 className="type-heading-sm">Wholesale retail sales evidence</h3>
         <ul className="divide-y">{row.retail_receipts.map((receipt) => <li key={receipt.id} className="space-y-2 py-3">
@@ -273,9 +289,31 @@ function DetailsTable({ title, items, eventAction }) {
   </section>;
 }
 
+function DownloadPaymentSlip({ programme, payment }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function download() {
+    setBusy(true);
+    setError("");
+    try {
+      const file = await factoryService.factoryAgentshipTrade(programme, "trade_payment_slip", { id: payment.id });
+      const extension = { "image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf" }[file.mime];
+      if (!extension) throw Error("The payment slip format is unavailable.");
+      const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(file.content), value => value.charCodeAt(0))], { type: file.mime }));
+      const link = Object.assign(document.createElement("a"), { href: url, download: "payment-slip." + extension });
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (cause) { setError(cause.message); }
+    finally { setBusy(false); }
+  }
+  return <><button type="button" className="btn-secondary" disabled={busy} onClick={download}>Download payment slip</button>
+    {error && <p className={errorClass} role="alert">{error}</p>}</>;
+}
+
 function recordActions(detailAction, row) {
   const status = row.status;
   const payment = row.payment_status ?? row.payment?.status;
+  const pendingFee = row.fulfilment?.delivery_rule === "manual" && row.delivery_fee == null;
   if (detailAction === "earnings_statement") {
     if (status === "draft") return ["earnings_adjust", "earnings_approve"];
     if (status === "approved") return ["earnings_settle"];
@@ -283,17 +321,18 @@ function recordActions(detailAction, row) {
   if (detailAction === "order_detail") {
     return [
       ...(status === "submitted" ? ["order_approve", "order_reject"] : []),
+      ...(pendingFee && ["submitted", "approved"].includes(status) ? ["order_confirm_delivery_fee"] : []),
       ...(["submitted", "approved"].includes(status) ? ["order_cancel"] : []),
       ...(status === "approved" && payment === "submitted" ? ["review_order_payment"] : []),
-      ...(status === "approved" && ["unsubmitted", "rejected"].includes(payment) ? ["staff_order_payment"] : []),
-      ...(status === "approved" && payment === "verified" ? ["order_dispatch_link"] : []),
+      ...(!pendingFee && status === "approved" && ["unsubmitted", "rejected"].includes(payment) ? ["staff_order_payment"] : []),
+      ...(!pendingFee && status === "approved" && payment === "verified" ? ["order_dispatch_link"] : []),
       ...(status === "dispatched" ? ["order_deliver"] : []),
       ...(status === "delivered" ? ["order_return_request"] : []),
     ];
   }
   if (detailAction === "consignment_detail") {
-    if (status === "submitted") return ["consignment_approve", "consignment_reject", "consignment_cancel"];
-    if (status === "approved") return ["consignment_dispatch_link", "consignment_cancel"];
+    if (status === "submitted") return ["consignment_approve", "consignment_reject", "consignment_cancel", ...(pendingFee ? ["consignment_confirm_delivery_fee"] : [])];
+    if (status === "approved") return [pendingFee ? "consignment_confirm_delivery_fee" : "consignment_dispatch_link", "consignment_cancel"];
     if (status === "received") return ["consignment_close"];
   }
   if (detailAction === "consignment_settlement_detail" && (payment === "submitted" || status === "payment_submitted")) {

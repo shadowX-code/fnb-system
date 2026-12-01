@@ -37,7 +37,7 @@ export default function AssistedTradeDrawer({ programme, mode, close, completed 
   const [agent, setAgent] = useState(null);
   const [quantities, setQuantities] = useState({});
   const [source, setSource] = useState("");
-  const [method, setMethod] = useState("delivery");
+  const [method, setMethod] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -49,6 +49,13 @@ export default function AssistedTradeDrawer({ programme, mode, close, completed 
   const policy = context.data;
   const consignment = mode === "consignment";
   const referral = mode === "referral";
+  const fulfilmentRead = useResource(() => factoryService.factoryAgentshipTrade(programme, "trade_fulfilment_options"),
+    referral ? null : programme);
+  const delivery = fulfilmentRead.data?.delivery;
+  const pickup = fulfilmentRead.data?.pickup;
+  const validMethod = referral || method === "delivery" && delivery || method === "pickup" && pickup;
+  const fee = method === "pickup" || method === "delivery" && delivery?.rule === "free" ? 0
+    : method === "delivery" && delivery?.rule === "fixed" ? Number(delivery.fixed_fee) : null;
   const title = consignment ? "Create Consignment" : "Create Order";
   const products = policy?.products || [];
   const message = catalogueMessage(list, agent, context, consignment, search);
@@ -66,17 +73,15 @@ export default function AssistedTradeDrawer({ programme, mode, close, completed 
   else if (consignment && remaining < 0) validation = "Requested quantity exceeds available headroom.";
   else if (consignment && !policy?.headroom && policy?.limit > 0) validation = "No consignment headroom is available.";
   else if (mode === "wholesale" && rows.length && count < minimum) validation = `Add ${minimum - count} more packs to meet the wholesale minimum.`;
-  const canSubmit = !pending && !message && !validation && rows.length > 0;
+  const canSubmit = !pending && !message && !validation && rows.length > 0 && validMethod;
   async function submit(event) {
     event.preventDefault();
     if (!canSubmit) return;
     const inputs = Object.fromEntries(new FormData(event.currentTarget));
-    const address = inputs.destination.trim();
-    if (!address || (referral && address.length < 5)) {
-      setError(method === "delivery" ? "Enter a complete delivery address." : "Enter the collection location and arrangements.");
-      return;
-    }
-    const fulfilment = (method === "delivery" ? "Delivery · " : "Collection · ") + address;
+    const address = inputs.destination?.trim();
+    const fulfilment = referral ? "Delivery · " + address : method === "pickup" ? { method } : {
+      method, address: Object.fromEntries(deliveryFields.map(([key]) => [key, inputs[key].trim()])),
+    };
     const data = { mode, agent_id: agentId, source, items: rows.map((p) => ({ sku_id: p.sku_id, quantity: Number(p.quantity) })),
       fulfilment, notes: inputs.notes };
     if (referral) Object.assign(data, { referral_code: inputs.code.trim(), attribution_evidence: inputs.evidence,
@@ -115,7 +120,9 @@ export default function AssistedTradeDrawer({ programme, mode, close, completed 
             ["Current exposure",policy.exposure + " packs"],["Available headroom",policy.headroom + " packs"]] : []),
           ["Requested quantity",invalid ? "—" : count + " packs"],
           ...(consignment ? [["Remaining headroom",invalid ? "—" : Math.max(0, remaining) + " packs"]] : []),
-          [consignment ? "Requested stock value" : "Order value",invalid ? "—" : money(cents / 100)],
+          [consignment ? "Requested stock value" : "Product subtotal",invalid ? "—" : money(cents / 100)],
+          ...(!referral && method ? [["Delivery fee", fee == null ? "Awaiting quotation" : money(fee)],
+            ...(!consignment ? [["Total payable", fee == null ? "Awaiting quotation" : money((cents + Math.round(fee * 100)) / 100)]] : [])] : []),
         ]} />
         {consignment && <p className="type-caption text-text-secondary">No payment is due on this request. Confirmed sales are payable through settlement statements.</p>}
         {validation && <p role="status" className="type-body-sm text-danger">{validation}</p>}
@@ -128,12 +135,25 @@ export default function AssistedTradeDrawer({ programme, mode, close, completed 
         <Field label="Buyer phone (optional)"><input name="phone" type="tel" className="control w-full" maxLength={32} /></Field>
       </div>}
       <section className="space-y-3"><h3 className="type-heading-sm">Fulfilment</h3>
-        {!referral && <SelectField label="Method" value={method} onChange={setMethod} options={[{ value:"delivery",label:"Delivery" },{ value:"collection",label:"Collection" }]} />}
-        <Field label={method === "delivery" ? "Delivery address" : "Collection location and arrangements"}>
-          <textarea key={method} name="destination" className="control w-full" required minLength={referral ? 5 : 1} maxLength={referral ? 500 : 980} /></Field>
+        {referral ? <Field label="Delivery address"><textarea name="destination" className="control w-full" required minLength={5} maxLength={500} /></Field> :
+          <>{fulfilmentRead.loading && <p role="status">Loading fulfilment methods…</p>}
+            {fulfilmentRead.error && <p role="alert" className="text-danger">{fulfilmentRead.error}</p>}
+            {fulfilmentRead.data && !delivery && !pickup && <p role="status">Configure fulfilment methods in Programme Settings before creating a transaction.</p>}
+            {(delivery || pickup) && <SelectField label="Method" required placeholder="Choose fulfilment method" value={method} onChange={setMethod}
+              options={[...(delivery ? [{ value:"delivery",label:"Delivery" }] : []), ...(pickup ? [{ value:"pickup",label:"Self Pickup" }] : [])]} />}
+            {method === "pickup" && pickup && <Summary values={[[pickup.name, pickup.address], ["Collection hours", pickup.hours], ["Contact", pickup.contact],
+              ...(pickup.instructions ? [["Instructions", pickup.instructions]] : [])]} />}
+            {method === "delivery" && delivery && <div className="grid gap-3 sm:grid-cols-2">{deliveryFields.map(([key,label,max,pattern]) =>
+              <Field label={label} key={key}><input name={key} className="control w-full" type={key === "phone" ? "tel" : "text"} maxLength={max} pattern={pattern} required={key !== "line2"} /></Field>)}</div>}
+          </>}
         <Field label="Notes (optional)"><textarea name="notes" className="control w-full" maxLength={1000} /></Field>
       </section>
       {error && <p role="alert" className="text-danger">{error}</p>}
     </fieldset></form>
   </Drawer>;
 }
+
+const deliveryFields = [
+  ["recipient", "Recipient name", 120], ["phone", "Phone", 32], ["line1", "Address line 1", 160], ["line2", "Address line 2 (optional)", 160],
+  ["city", "City", 80], ["state", "State", 80], ["postcode", "Postcode", 5, "[0-9]{5}"],
+];

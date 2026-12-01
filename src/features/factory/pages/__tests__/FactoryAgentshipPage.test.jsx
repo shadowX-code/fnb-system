@@ -48,6 +48,9 @@ describe("Factory Agentship operations", () => {
     const trade = mount({ id: "existing", number: "WS-001", status: "submitted" });
     trade.mockImplementation(async (_, action, data) => {
       if (action === "order_list") return { items: [] };
+      if (action === "trade_fulfilment_options") return {
+        delivery: null, pickup: { location_id: "warehouse", name: "Factory collection", address: "Fixture address", hours: "By appointment", contact: "Fixture contact" },
+      };
       if (action === "staff_options") return data.agent_id
         ? { state: "ready", policy_version: 2, minimum_wholesale_packs: 10, rank: "Silver", products: [{ sku_id: "pack", name: "Retail pouch", code: "SKU6", unit_price: 10 }] }
         : { policy_available: true, agents: [{ id: "member", name: "QA agent" }] };
@@ -70,12 +73,12 @@ describe("Factory Agentship operations", () => {
     fireEvent.click(screen.getByRole("button", { name: /Order source/ }));
     fireEvent.click(screen.getByRole("option", { name: "Phone" }));
     expect(screen.getAllByText("RM100.00").length).toBe(2);
-    fireEvent.click(screen.getByRole("button", { name: "Method" }));
-    fireEvent.click(screen.getByRole("option", { name: "Collection" }));
-    fireEvent.change(screen.getByLabelText("Collection location and arrangements"), { target: { value: "Factory collection" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Method/ }));
+    fireEvent.click(screen.getByRole("option", { name: "Self Pickup" }));
+    expect(screen.getByText("Factory collection")).toBeTruthy();
     fireEvent.submit(document.getElementById("assisted-trade"));
     await waitFor(() => expect(trade).toHaveBeenCalledWith("programme", "staff_create_trade", expect.objectContaining({
-      agent_id: "member", mode: "wholesale", source: "phone", items: [{ sku_id: "pack", quantity: 10 }], fulfilment: "Collection · Factory collection",
+      agent_id: "member", mode: "wholesale", source: "phone", items: [{ sku_id: "pack", quantity: 10 }], fulfilment: { method: "pickup" },
     })));
     await screen.findByRole("dialog", { name: "WS-002" });
   });

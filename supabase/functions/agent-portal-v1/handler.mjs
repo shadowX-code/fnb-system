@@ -69,7 +69,7 @@ function readPasswordAuth(action, data) {
   return { ...data, email: normalizedEmail(data.email) };
 }
 
-async function readJson(request) {
+async function readJson(request, trade = false) {
   if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json" || !request.body) throw Error();
   const reader = request.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -79,7 +79,7 @@ async function readJson(request) {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > 8192) {
+    if (size > (trade ? 1405000 : 8192)) {
       await reader.cancel();
       throw Error();
     }
@@ -87,6 +87,7 @@ async function readJson(request) {
   }
   const data = JSON.parse(source + decoder.decode());
   if (!data || typeof data !== "object" || Array.isArray(data)) throw Error();
+  if (size > 8192 && (!["order_payment", "consignment_settlement_payment"].includes(data.action) || !data.data?.slip)) throw Error();
   return data;
 }
 
@@ -106,6 +107,9 @@ export function createPortalHandler({
       try {
         const result = await operation();
         if (!result.error) return json(200, result.data);
+        if (result.error.code === "PT409" && result.error.hint === "delivery_fee_pending") {
+          return error(409, "delivery_fee_pending", "Wait for the programme to confirm your delivery fee before submitting payment.");
+        }
         if (checkoutActions.has(commerceAction)) {
           const { code: sqlstate, hint, message } = result.error;
           const code = sqlstate === "PT409" && Object.hasOwn(checkoutErrors, hint) ? hint
@@ -256,7 +260,7 @@ export function createPortalHandler({
       let intent;
       try {
         if (url.search) throw Error();
-        intent = action === "workspace" ? { action: "overview", data: {} } : readCommerceCommand(action, await readJson(request));
+        intent = action === "workspace" ? { action: "overview", data: {} } : readCommerceCommand(action, await readJson(request, action === "trade"));
       } catch {
         return error(400, "invalid_request", "Check the request fields.");
       }

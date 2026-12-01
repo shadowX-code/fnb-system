@@ -1,4 +1,5 @@
 import ProgrammeAgreements from "./ProgrammeAgreements.jsx";
+import ProgrammeFulfilmentSettings from "./ProgrammeFulfilmentSettings.jsx";
 import ProgrammePaymentSettings from "./ProgrammePaymentSettings.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
@@ -287,7 +288,10 @@ function PolicySettings() {
             onClick={() => run("validate_publication")}>Publish Policy</button>
         </div>}
       </form>
-      {tab === "general" && <ProgrammePaymentSettings key={programme.id} programme={programme.id} manage={manage} />}
+      {tab === "general" && <>
+        <ProgrammeFulfilmentSettings key={programme.id} programme={programme.id} manage={manage} />
+        <ProgrammePaymentSettings key={programme.id} programme={programme.id} manage={manage} />
+      </>}
       </>}
     </>}
     {confirming && <Modal title="Publish Policy" onClose={() => setConfirming(false)} footer={<>
