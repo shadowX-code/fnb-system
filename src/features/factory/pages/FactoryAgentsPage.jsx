@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import Drawer from "../../../components/ui/Drawer.jsx";
+import ConfirmDialog from "../../../components/feedback/ConfirmDialog.jsx";
+import { AdminEvidenceDisclosure } from "../../../components/layout/AdminAnalyticalSurface.jsx";
 import { AgreementModal } from "./ProgrammeAgreements.jsx";
 import AdminFilterToolbar from "../../../components/layout/AdminFilterToolbar.jsx";
 import AdminSearchField from "../../../components/forms/AdminSearchField.jsx";
@@ -12,6 +14,8 @@ import { factoryService } from "../../../services/factoryService.js";
 import Field from "../../../components/forms/AdminFormField.jsx";
 import { FactoryDataSurface, FactoryTable } from "../components/FactoryDataDisplay.jsx";
 import FactoryPagination from "../components/FactoryPagination.jsx";
+import { FactoryEvidenceGrid, FactoryEvidenceSection } from "../components/FactoryEvidencePresentation.jsx";
+import { formatDateDisplay } from "../utils/factoryDates.js";
 import FactoryRowActions from "../components/FactoryRowActions.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
 import useFactoryPermissions from "../hooks/useFactoryPermissions.js";
@@ -99,7 +103,7 @@ function customerDecision(resolution, customerId, evidence, createDistinct, allo
   return null;
 }
 
-function CustomerResolutionPanel({ resolution, customerId, setCustomerId, evidence, setEvidence, createDistinct, setCreateDistinct, disabled }) {
+function CustomerResolutionPanel({ resolution, customerId, setCustomerId, evidence, setEvidence, createDistinct, setCreateDistinct, disabled, embedded = false }) {
   const { data, error, search, setSearch, reload, manual, setManual } = resolution;
   if (error) return <div role="alert" className="space-y-2"><p className={errorClass}>{error}</p>
     <button className="btn-secondary" type="button" onClick={reload}>Retry customer check</button></div>;
@@ -113,13 +117,13 @@ function CustomerResolutionPanel({ resolution, customerId, setCustomerId, eviden
     return { value: item.id, label: [item.name, item.code, ...matches].filter(Boolean).join(" · "), disabled: !item.can_link };
   });
   return <section className="space-y-3" aria-label="Factory Customer readiness">
-    <div>
+    {!embedded && <div>
       <h3 className="type-title">Factory Customer readiness</h3>
       {data?.legal_entity && <p className="type-body-sm text-text-secondary">{data.legal_entity}</p>}
       <p role="status" className="type-body-sm">{data ? customerReadiness[data.state] : "Checking Factory Customers…"}</p>
       {data?.state === "reuse" && <p className="type-body-sm font-semibold">{data.candidates.find(item => item.verified_match)?.name}</p>}
-    </div>
-    {["create", "reuse"].includes(data?.state) && <button className="btn-secondary" type="button" disabled={disabled}
+    </div>}
+    {!embedded && ["create", "reuse"].includes(data?.state) && <button className="btn-secondary" type="button" disabled={disabled}
       onClick={() => { setManual(!manual); setSearch(""); setCustomerId(""); setEvidence(""); }}>
       {manual ? "Use suggested resolution" : "Find another customer"}
     </button>}
@@ -141,7 +145,7 @@ function CustomerResolutionPanel({ resolution, customerId, setCustomerId, eviden
           disabled={disabled} rows={2} maxLength={500} />
       </Field>}
     </>}
-    {data?.state === "identity_unverified" && <p className="type-body-sm text-text-secondary">Resolve the profile or verification issue before linking a customer.</p>}
+    {!embedded && data?.state === "identity_unverified" && <p className="type-body-sm text-text-secondary">Resolve the profile or verification issue before linking a customer.</p>}
   </section>;
 }
 
@@ -216,34 +220,188 @@ function ApplicationReview({ record, programme, manage, busy, error, onClose, on
   </Drawer>;
 }
 
+const customerBadges = {
+  create: ["Ready to create", "blue"],
+  reuse: ["Verified match", "blue"],
+  review: ["Review required", "amber"],
+  identity_unverified: ["Verification required", "amber"],
+  scope_unavailable: ["Legal Entity unavailable", "amber"],
+  linked: ["Linked", "green"],
+  inactive: ["Customer inactive", "red"],
+  unlinked: ["Link required", "amber"],
+};
+
 function AgentDetails({ record, programme, manage, busy, error, onClose, onSave, onIssueAgreement }) {
-  const [resolving, setResolving] = useState(false);
+  const [detail, setDetail] = useState(null);
+  const [readError, setReadError] = useState("");
+  const [refresh, setRefresh] = useState(0);
   const [customerId, setCustomerId] = useState("");
   const [evidence, setEvidence] = useState("");
   const [createDistinct, setCreateDistinct] = useState(false);
-  const canResolve = manage && !record.customer_id && ["active", "pending_activation"].includes(record.status);
-  const resolution = useCustomerResolution(programme, "member", record.id, resolving && canResolve);
+  const [confirm, setConfirm] = useState(null);
+  const status = detail?.status ?? record.status;
+  const profile = detail?.profile ?? record.profile;
+  const name = profile?.business_name || profile?.contact_name || "Agent";
+  const profileType = profile?.kind === "business" ? "Business" : profile?.kind === "individual" ? "Individual" : "Profile type unavailable";
+  const canResolve = !!detail && manage && !detail.customer && ["active", "pending_activation"].includes(status);
+  const resolution = useCustomerResolution(programme, "member", record.id, canResolve);
+
+  useEffect(() => {
+    let current = true;
+    factoryService.readFactoryAgentDetails(programme, record.id).then(
+      result => { if (current) { setDetail(result); setReadError(""); } },
+      cause => { if (current) setReadError(cause.message); },
+    );
+    return () => { current = false; };
+  }, [programme, record.id, refresh]);
+
+  const candidate = resolution.data?.candidates?.find(item => item.id === customerId || (!customerId && !resolution.manual && item.verified_match));
+  const customer = detail?.customer;
+  const state = customer ? (customer.status === "active" ? "linked" : "inactive") : resolution.data?.state ?? "unlinked";
+  const badge = customerBadges[state] ?? customerBadges.unlinked;
   const decision = customerDecision(resolution, customerId, evidence, createDistinct);
-  return <Drawer title="Agent details" onClose={busy ? undefined : onClose} bodyClassName="space-y-4"
-    footer={resolving && <button className="btn-primary" type="button" disabled={busy || !decision}
-      onClick={() => onSave("resolve_customer", record, decision)}>Save Customer Link</button>}>
-    <AgentStatus state={record.status} /><ProfileDetails profile={record.profile} />
-    {record.status === "pending_activation" && <p>{record.readiness?.review_blocker || record.readiness?.activation_blocker
-      || (!record.customer_id ? "Activation awaits a verified Factory Customer link." : "Awaiting membership activation.")}</p>}
-    <section className="space-y-2" aria-label="Trade setup">
-      <h3 className="type-title">Trade setup</h3>
-      {record.customer_id
-        ? <p className="type-body-sm">{record.customer_name}{record.customer_status === "active" ? " · Active Factory Customer linked" : " · Inactive Factory Customer. Restore it in Factory Customers."}</p>
-        : <p className="type-body-sm">Wholesale and consignment require an active Factory Customer link.</p>}
-      {canResolve && !resolving && <button className="btn-secondary" type="button" onClick={() => setResolving(true)}>Resolve Customer</button>}
-    </section>
-    {resolving && <CustomerResolutionPanel resolution={resolution} customerId={customerId} setCustomerId={setCustomerId}
-      evidence={evidence} setEvidence={setEvidence} createDistinct={createDistinct} setCreateDistinct={setCreateDistinct} disabled={busy} />}
-    {error && <p role="alert" className={errorClass}>{error}</p>}
-    <h3 className="type-title">Agreement history</h3>
-    {record.agreement_history?.length ? <ul>{record.agreement_history.map(item => <li key={item.version}>{item.title} · Version {item.version} · {formatOperationalMoment(item.accepted_at)}</li>)}</ul> : <p>No recorded acceptance.</p>}
-    {manage && !resolving && record.status !== "terminated" && <button className="btn-secondary" type="button" onClick={onIssueAgreement}>Issue individual agreement</button>}
-  </Drawer>;
+  const link = !createDistinct && !!(
+    customerId || (state === "reuse" && !resolution.manual)
+  );
+  const action = link || resolution.manual || (state === "review" && !createDistinct) ? "Link Existing" : "Create & Link Customer";
+  const legalEntity = resolution.data?.legal_entity || detail?.operating_entity;
+  const displayCustomer = customer || candidate;
+  const customerMessage = {
+    review: resolution.data?.can_create_distinct
+      ? "Verify an existing match or confirm a separate customer." : "Verify an existing match before linking.",
+    identity_unverified: customerReadiness.identity_unverified,
+    scope_unavailable: customerReadiness.scope_unavailable,
+    linked: customerReadiness.linked,
+    unlinked: canResolve ? null : "An active Factory Customer link is required for checkout.",
+  }[state];
+
+  function changeLinkMode() {
+    resolution.setManual(!resolution.manual);
+    resolution.setSearch("");
+    setCustomerId("");
+    setEvidence("");
+    setCreateDistinct(false);
+  }
+
+  function requestConfirmation() {
+    if (!decision) return;
+    const payload = decision.customer_resolution ? decision : { ...decision, expected_customer_match: link ? candidate?.id : null };
+    if (link && !candidate) return;
+    setConfirm({
+      title: link ? "Link existing Factory Customer?" : "Create and link Factory Customer?",
+      message: link ? `Link ${candidate.name} to ${name} for ${legalEntity}.`
+        : `Create a Factory Customer for ${name} under ${legalEntity} and link it to this membership.`,
+      confirmLabel: action,
+      payload,
+    });
+  }
+
+  async function confirmCustomer() {
+    const payload = confirm.payload;
+    setConfirm(null);
+    const saved = await onSave("resolve_customer", { ...record, revision: detail.revision }, payload);
+    if (saved) {
+      setDetail(null);
+      setRefresh(value => value + 1);
+    } else {
+      resolution.reload();
+    }
+  }
+
+  const contact = [
+    { label: "Email", value: profile?.email },
+    { label: "Phone", value: profile?.phone },
+    ...(profile?.contact_name && profile.contact_name !== name ? [{ label: "Contact person", value: profile.contact_name }] : []),
+    ...(profile?.registration_number ? [{ label: "Business registration", value: profile.registration_number }] : []),
+    ...(profile?.sales_channels?.length ? [{ label: "Sales channels", value: profile.sales_channels.join(", "), fullWidth: true }] : []),
+  ].map(item => ({ ...item, value: item.value && <span className="break-words">{item.value}</span> }));
+
+  return <>
+    <Drawer title={name} eyebrow="Agent Details" width="md" onClose={busy ? undefined : onClose}
+      bodyClassName="divide-y divide-border [&>section:first-child]:pt-0 [&>section+section]:mt-4"
+      description={<span className="flex flex-wrap items-center gap-2">
+        <span>{profileType}</span><AgentStatus state={status} />
+        {detail && <StatusBadge tone="gray" icon={false}>{detail.rank ? `${detail.rank} rank` : "Rank unavailable"}</StatusBadge>}
+      </span>}>
+      <FactoryEvidenceSection title="Contact Information" headingAs="h3">
+        <FactoryEvidenceGrid items={contact} />
+      </FactoryEvidenceSection>
+      <FactoryEvidenceSection title="Trade Readiness" headingAs="h3">
+        {readError ? <div className="space-y-2"><p role="alert" className={errorClass}>{readError}</p>
+          <button type="button" className="btn-secondary" onClick={() => { setReadError(""); setRefresh(value => value + 1); }}>Retry details</button>
+        </div> : !detail ? <p role="status" className="type-body-sm text-text-secondary">Loading trade readiness…</p> :
+          <div className="space-y-2">
+            <div className="space-y-3 rounded-lg border border-border bg-surface-muted p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="type-body-sm font-semibold">Factory Customer</h4>
+                <StatusBadge status={badge[0]} tone={badge[1]} />
+              </div>
+              <FactoryEvidenceGrid items={[
+                { label: "Operating Legal Entity", value: legalEntity && <span className="break-words">{legalEntity}</span>, fullWidth: true },
+                ...(displayCustomer ? [
+                  { label: customer ? "Customer name" : "Proposed customer", value: <span className="break-words">{displayCustomer.name}</span> },
+                  { label: "Customer code", value: displayCustomer.code },
+                  ...(customer?.type ? [{ label: "Customer type", value: customer.type }] : []),
+                  ...(customer?.scope_status ? [{
+                    label: "Verified Customer scope",
+                    value: customer.verified_legal_entity || "Unverified legacy link",
+                  }] : []),
+                ] : []),
+              ]} />
+              {customer?.scope_status === "different" && <p className="type-body-sm text-text-secondary">The verified Customer scope differs from this programme’s operating Legal Entity.</p>}
+              {state === "inactive" && <p className="type-body-sm text-text-secondary">Restore this customer in Factory Customers to resume checkout.</p>}
+              {!customer && customerMessage && <p role="status" className="type-body-sm text-text-secondary">{customerMessage}</p>}
+              {canResolve && (
+                <>
+                  {(!resolution.data || state === "review" || resolution.manual) &&
+                    <CustomerResolutionPanel resolution={resolution} customerId={customerId} setCustomerId={setCustomerId}
+                      evidence={evidence} setEvidence={setEvidence} createDistinct={createDistinct} setCreateDistinct={setCreateDistinct} disabled={busy} embedded />}
+                  {["create", "reuse", "review"].includes(state) && <div className="flex flex-wrap gap-2">
+                    <button type="button" className="btn-primary" disabled={busy || !decision} onClick={requestConfirmation}>
+                      {action}
+                    </button>
+                    {["create", "reuse"].includes(state) && <button type="button" className="btn-secondary" disabled={busy} onClick={changeLinkMode}>
+                      {resolution.manual ? "Use suggested resolution" : state === "create" ? "Link Existing" : "Find another customer"}
+                    </button>}
+                  </div>}
+                </>
+              )}
+              {error && <p role="alert" className={errorClass}>{error}</p>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 type-body-sm">
+              <span className="text-text-secondary">Consignment approval</span><AgentStatus state={detail.consignment_approval} />
+              {detail.consignment_limit_packs > 0 && <span>{detail.consignment_limit_packs} pack limit</span>}
+            </div>
+            {detail.trade_blocker && <p className="type-body-sm text-text-secondary">{detail.trade_blocker}</p>}
+          </div>}
+      </FactoryEvidenceSection>
+      <FactoryEvidenceSection title="Agreement History" headingAs="h3">
+        {detail && (
+          <div className="space-y-2">
+            {detail.agreement_history?.length ? detail.agreement_history.map(agreement => (
+              <AdminEvidenceDisclosure key={agreement.id} variant="accordion" label={
+                <span className="min-w-0">
+                  <span className="block break-words">{agreement.title}</span>
+                  <span className="block type-caption font-normal text-text-secondary">
+                    Version {agreement.version} · Accepted {formatOperationalMoment(agreement.accepted_at)}
+                  </span>
+                </span>
+              }>
+                <FactoryEvidenceGrid items={[
+                  { label: "Applies to", value: agreement.individual ? "Individual member" : "Programme members" },
+                  { label: "Effective from", value: formatDateDisplay(agreement.effective_from, "—") },
+                ]} />
+                {agreement.id === detail.required_agreement_id && <StatusBadge className="mt-2" status="Current requirement" tone="green" />}
+                <p className="mt-2 whitespace-pre-wrap break-words type-body-sm text-text-secondary">{agreement.terms}</p>
+              </AdminEvidenceDisclosure>
+            )) : <p className="type-body-sm text-text-secondary">No recorded acceptances.</p>}
+            {manage && status !== "terminated" && <button className="btn-secondary" type="button" disabled={busy} onClick={onIssueAgreement}>Issue individual agreement</button>}
+          </div>
+        )}
+      </FactoryEvidenceSection>
+    </Drawer>
+    <ConfirmDialog request={confirm} onCancel={() => setConfirm(null)} onConfirm={confirmCustomer} />
+  </>;
 }
 
 export default function FactoryAgentsPage() {
@@ -289,10 +447,11 @@ export default function FactoryAgentsPage() {
     setError("");
     try {
       const result = await factoryService.updateFactoryAgent(modal.programme, action, record, payload);
-      setModal(null);
+      if (action !== "resolve_customer") setModal(null);
       setNotice(action === "approve_activate" ? (result.membership_status === "active" ? "Membership activated." : result.customer_id ? "Approved. Membership awaits the programme entry rank." : "Approved. Activation awaits an effective policy and a verified customer link.")
         : action === "resolve_customer" ? "Factory Customer linked." : "Agent record updated.");
       setRefresh((current) => current + 1);
+      return result;
     } catch (cause) {
       setError(cause.message);
     } finally {

@@ -43,6 +43,8 @@ begin
   assert not has_function_privilege('anon','public.factory_agentship_trade_admin(uuid,text,jsonb)','execute');
   assert not has_function_privilege('anon','public.factory_agents_customer_resolution(uuid,text,uuid,text)','execute');
   assert not has_function_privilege('service_role','public.factory_agents_customer_resolution(uuid,text,uuid,text)','execute');
+  assert not has_function_privilege('anon','public.factory_agents_admin_member_details(uuid,uuid)','execute');
+  assert not has_function_privilege('service_role','public.factory_agents_admin_member_details(uuid,uuid)','execute');
   assert not has_table_privilege('authenticated','factory_agent_programme.customer_identity_evidence','insert');
   assert not has_function_privilege('authenticated','factory_agent_programme.trade_command(uuid,uuid,text,jsonb)','execute');
   assert not has_table_privilege('authenticated','factory_agent_programme.trade_orders','select');
@@ -128,6 +130,14 @@ begin
     'customer_evidence','QA verified customer registration and Legal Entity'))->>'id')::uuid;
   assert (select created_by is null from public.factory_customers where id=customer);
   assert exists(select from factory_agent_programme.customer_identity_evidence where customer_id=customer and legal_entity_id=entity);
+  response:=public.factory_agents_admin_member_details(programme,agent);
+  assert response#>>'{customer,verified_legal_entity}'='QA ONLY Agentship '||suffix;
+  assert response#>>'{agreement_history,0,terms}'='Illustrative Staging acceptance only';
+  begin
+    perform public.factory_agents_admin_member_details(gen_random_uuid(),agent);
+    raise exception 'Another programme exposed the Agent details.';
+  exception when no_data_found then null;
+  end;
   perform public.factory_agent_portal_v1(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','accept_agreement',
     jsonb_build_object('agreement_id',agreement,'accepted',true));
   assert (select status='active' from factory_agent_programme.agents where id=agent);
@@ -137,6 +147,13 @@ begin
     'contact_name','QA new agent '||suffix,'agreement_id',agreement,'accepted',true))->>'application_id')::uuid;
   assert factory_agent_programme.customer_resolution_options(programme,
     (select profile from factory_agent_programme.applications where id=application),true,clock_timestamp())->>'state'='create';
+  begin
+    perform public.factory_agents_admin_command(programme,'approve_activate',application,1,jsonb_build_object(
+      'customer_legal_entity_id',entity,'expected_customer_match',customer));
+    raise exception 'Confirmed reuse silently created a customer.';
+  exception when object_not_in_prerequisite_state then
+    assert SQLERRM like '%customer match changed%';
+  end;
   response:=public.factory_agents_admin_command(programme,'approve_activate',application,1,jsonb_build_object('customer_legal_entity_id',entity));
   other_agent:=(response->>'id')::uuid;
   auto_customer:=(response->>'customer_id')::uuid;
@@ -194,11 +211,19 @@ begin
       assert factory_agent_programme.customer_resolution_options(programme,
         (select profile from factory_agent_programme.agents where id=agent),true,clock_timestamp())->>'state'='reuse';
       begin
+        perform public.factory_agents_admin_command(programme,'resolve_customer',agent,recovery_revision,jsonb_build_object(
+          'customer_legal_entity_id',entity,'expected_customer_match',null));
+        raise exception 'Confirmed creation silently reused a customer.';
+      exception when object_not_in_prerequisite_state then
+        assert SQLERRM like '%customer match changed%';
+      end;
+      begin
         perform public.factory_agents_admin_command(programme,'resolve_customer',agent,recovery_revision-1);
         raise exception 'A stale agent update resolved a customer.';
       exception when object_not_in_prerequisite_state then null;
       end;
-      resolution:=public.factory_agents_admin_command(programme,'resolve_customer',agent,recovery_revision,jsonb_build_object('customer_legal_entity_id',entity));
+      resolution:=public.factory_agents_admin_command(programme,'resolve_customer',agent,recovery_revision,jsonb_build_object(
+        'customer_legal_entity_id',entity,'expected_customer_match',customer));
       assert resolution->>'status'='active' and (resolution->>'customer_id')::uuid=customer;
       assert public.factory_agents_admin_command(programme,'resolve_customer',agent,recovery_revision,jsonb_build_object('customer_legal_entity_id',entity))=resolution;
       quote := public.factory_agentship_portal(slug,issuer,subject,checkout_email,'trade','checkout_quote',cart||jsonb_build_object('mode',channel));

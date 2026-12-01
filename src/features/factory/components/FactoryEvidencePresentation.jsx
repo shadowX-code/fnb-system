@@ -25,8 +25,8 @@ export function FactoryEvidenceHeader({ title, subtitle, status }) {
   </header>;
 }
 
-export function FactoryEvidenceSection({ title, children }) {
-  return <section className="pt-4"><h4 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted">{title}</h4>{children}</section>;
+export function FactoryEvidenceSection({ title, children, headingAs: Heading = "h4" }) {
+  return <section className="pt-4"><Heading className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted">{title}</Heading>{children}</section>;
 }
 
 export function FactoryEvidenceGrid({ items = [] }) {
