@@ -13,7 +13,7 @@ declare
   application uuid;
   programme uuid;
   customer uuid;
-  other_customer uuid;
+  auto_customer uuid;
   agent uuid;
   other_agent uuid;
   agreement uuid;
@@ -41,6 +41,9 @@ begin
       and coalesce(e.is_active,true) and lower(coalesce(e.employment_status,''))='active' and lower(r.name) in ('owner','admin')
     order by case lower(r.name) when 'owner' then 0 else 1 end,e.id limit 1;
   assert not has_function_privilege('anon','public.factory_agentship_trade_admin(uuid,text,jsonb)','execute');
+  assert not has_function_privilege('anon','public.factory_agents_customer_resolution(uuid,text,uuid,text)','execute');
+  assert not has_function_privilege('service_role','public.factory_agents_customer_resolution(uuid,text,uuid,text)','execute');
+  assert not has_table_privilege('authenticated','factory_agent_programme.customer_identity_evidence','insert');
   assert not has_function_privilege('authenticated','factory_agent_programme.trade_command(uuid,uuid,text,jsonb)','execute');
   assert not has_table_privilege('authenticated','factory_agent_programme.trade_orders','select');
   perform set_config('request.jwt.claims',jsonb_build_object('sub',gen_random_uuid(),'role','authenticated')::text,true);
@@ -55,8 +58,8 @@ begin
 
   insert into public.legal_entities(legal_company_name,company_registration_no,registered_address,created_by_employee_id,updated_by_employee_id)
     values('QA ONLY Agentship '||suffix,'QA-AGENTSHIP-'||suffix,'STAGING FIXTURE',admin_id,admin_id) returning id into entity;
-  insert into public.factory_customers(customer_name,status) values('QA ONLY Agentship Buyer '||suffix,'active') returning id into customer;
-  insert into public.factory_customers(customer_name,status) values('QA ONLY Agentship Other Buyer '||suffix,'active') returning id into other_customer;
+  insert into public.factory_customers(customer_name,email,status)
+    values(customer_profile->>'contact_name','trade-a@example.test','active') returning id into customer;
   insert into public.factory_storage_locations(location_name,status,is_storage_location,location_type)
     values('QA ONLY Agentship Stock '||suffix,'active',true,'Finished Goods Area') returning id into location;
   insert into public.factory_finished_goods(product_name,product_code,status,packaging_type,uom,current_balance,pack_size_qty,pack_size_uom,storage_location_id)
@@ -84,14 +87,62 @@ begin
     jsonb_build_object('title','QA ONLY Non-binding agreement','terms','Illustrative Staging acceptance only','effective_from',day))->>'id')::uuid;
 
   application:=(public.factory_agent_portal_v1(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','register',customer_profile||jsonb_build_object('agreement_id',agreement,'accepted',true))->>'application_id')::uuid;
-  agent:=(public.factory_agents_admin_command(programme,'approve',application,null,jsonb_build_object('customer_id',customer))->>'id')::uuid;
+  assert factory_agent_programme.customer_resolution_options(programme,
+    (select profile from factory_agent_programme.applications where id=application),true,clock_timestamp())->>'state'='review';
+  begin
+    perform public.factory_agents_admin_command(programme,'approve_activate',application,1);
+    raise exception 'Unverified legacy customer reused automatically.';
+  exception when object_not_in_prerequisite_state then null;
+  end;
+  declare
+    other_entity uuid;
+    conflicting_customer uuid;
+  begin
+    insert into public.legal_entities(legal_company_name,company_registration_no,registered_address,created_by_employee_id,updated_by_employee_id)
+      values('QA ONLY Other Operator '||suffix,'QA-OTHER-'||suffix,'STAGING FIXTURE',admin_id,admin_id) returning id into other_entity;
+    insert into public.factory_customers(customer_name,email,status)
+      values(customer_profile->>'contact_name','trade-a@example.test','active') returning id into conflicting_customer;
+    insert into factory_agent_programme.customer_identity_evidence(customer_id,legal_entity_id,verified_name,verified_email,verified_by)
+      values(conflicting_customer,other_entity,factory_agent_programme.customer_identity_key(customer_profile->>'contact_name'),'trade-a@example.test',admin_id);
+    begin
+      perform public.factory_agents_admin_command(programme,'approve_activate',application,1,jsonb_build_object(
+        'customer_id',conflicting_customer,'customer_resolution','link','customer_legal_entity_id',entity,
+        'customer_evidence','QA cross-scope record must be rejected'));
+      raise exception 'A customer from another entity was linked.';
+    exception when object_not_in_prerequisite_state then
+      assert SQLERRM like '%verified Legal Entity scope%';
+    end;
+    begin
+      perform public.factory_agents_admin_command(programme,'approve_activate',application,1,jsonb_build_object(
+        'customer_resolution','create','customer_legal_entity_id',entity,'customer_evidence','QA duplicate email must be rejected'));
+      raise exception 'A duplicate customer was created.';
+    exception when object_not_in_prerequisite_state then
+      assert SQLERRM like '%already uses this verified email%';
+    end;
+    raise sqlstate 'P9000';
+  exception when sqlstate 'P9000' then null;
+  end;
+  assert not exists(select from factory_agent_programme.agents a where a.application_id=application);
+  agent:=(public.factory_agents_admin_command(programme,'approve_activate',application,1,jsonb_build_object(
+    'customer_id',customer,'customer_resolution','link','customer_legal_entity_id',entity,
+    'customer_evidence','QA verified customer registration and Legal Entity'))->>'id')::uuid;
+  assert (select created_by is null from public.factory_customers where id=customer);
+  assert exists(select from factory_agent_programme.customer_identity_evidence where customer_id=customer and legal_entity_id=entity);
   perform public.factory_agent_portal_v1(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','accept_agreement',
     jsonb_build_object('agreement_id',agreement,'accepted',true));
   assert (select status='active' from factory_agent_programme.agents where id=agent);
   perform public.factory_agents_admin_command(programme,'update',agent,2,jsonb_build_object('customer_id',customer,
     'consignment_approval','approved','consignment_limit_packs',20));
-  application:=(public.factory_agent_portal_v1(slug,issuer,'trade-fixture-b-'||suffix,'trade-b@example.test','register',customer_profile||jsonb_build_object('agreement_id',agreement,'accepted',true))->>'application_id')::uuid;
-  other_agent:=(public.factory_agents_admin_command(programme,'approve',application,null,jsonb_build_object('customer_id',other_customer))->>'id')::uuid;
+  application:=(public.factory_agent_portal_v1(slug,issuer,'trade-fixture-b-'||suffix,'trade-b@example.test','register',customer_profile||jsonb_build_object(
+    'contact_name','QA new agent '||suffix,'agreement_id',agreement,'accepted',true))->>'application_id')::uuid;
+  assert factory_agent_programme.customer_resolution_options(programme,
+    (select profile from factory_agent_programme.applications where id=application),true,clock_timestamp())->>'state'='create';
+  response:=public.factory_agents_admin_command(programme,'approve_activate',application,1,jsonb_build_object('customer_legal_entity_id',entity));
+  other_agent:=(response->>'id')::uuid;
+  auto_customer:=(response->>'customer_id')::uuid;
+  assert public.factory_agents_admin_command(programme,'approve_activate',application,1,jsonb_build_object('customer_legal_entity_id',entity))=response;
+  assert exists(select from public.factory_customers c join factory_agent_programme.customer_identity_evidence e on e.customer_id=c.id
+    where c.id=auto_customer and c.created_by=admin_id and e.legal_entity_id=entity and c.email='trade-b@example.test');
   perform public.factory_agent_portal_v1(slug,issuer,'trade-fixture-b-'||suffix,'trade-b@example.test','accept_agreement',
     jsonb_build_object('agreement_id',agreement,'accepted',true));
   assert (select status='active' from factory_agent_programme.agents where id=other_agent);
@@ -117,10 +168,14 @@ begin
     rejection_hint text;
     subject text := 'trade-fixture-a-'||suffix;
     checkout_email text := 'trade-a@example.test';
+    recovery_revision integer;
+    resolution jsonb;
+    other_intent jsonb;
+    other_quote jsonb;
   begin
     foreach channel in array array['wholesale','consignment'] loop
       checkout_action := case channel when 'wholesale' then 'order_submit' else 'consignment_request' end;
-      update factory_agent_programme.agents set customer_id=null where id=agent;
+      update factory_agent_programme.agents set customer_id=null where id=agent returning revision into recovery_revision;
       begin
         perform public.factory_agentship_portal(slug,issuer,subject,checkout_email,'trade','checkout_quote',cart||jsonb_build_object('mode',channel));
         raise exception 'Missing customer link accepted at quote.';
@@ -135,8 +190,17 @@ begin
         get stacked diagnostics rejection_hint = pg_exception_hint;
         assert rejection_hint='checkout_customer_required';
       end;
-      assert not exists(select from factory_agent_programme.trade_orders t where t.programme_id=programme and mode=channel);
-      update factory_agent_programme.agents set customer_id=customer where id=agent;
+      assert not exists(select from factory_agent_programme.trade_orders t where t.programme_id=programme and t.agent_id=agent and mode=channel);
+      assert factory_agent_programme.customer_resolution_options(programme,
+        (select profile from factory_agent_programme.agents where id=agent),true,clock_timestamp())->>'state'='reuse';
+      begin
+        perform public.factory_agents_admin_command(programme,'resolve_customer',agent,recovery_revision-1);
+        raise exception 'A stale agent update resolved a customer.';
+      exception when object_not_in_prerequisite_state then null;
+      end;
+      resolution:=public.factory_agents_admin_command(programme,'resolve_customer',agent,recovery_revision,jsonb_build_object('customer_legal_entity_id',entity));
+      assert resolution->>'status'='active' and (resolution->>'customer_id')::uuid=customer;
+      assert public.factory_agents_admin_command(programme,'resolve_customer',agent,recovery_revision,jsonb_build_object('customer_legal_entity_id',entity))=resolution;
       quote := public.factory_agentship_portal(slug,issuer,subject,checkout_email,'trade','checkout_quote',cart||jsonb_build_object('mode',channel));
       assert (quote->>'quantity')::int=10 and (quote->>'policy_revision')::int=2;
       assert quote#>>'{items,0,unit_price}' is not null and not (quote->'items'->0 ? 'price_snapshot');
@@ -152,7 +216,7 @@ begin
         get stacked diagnostics rejection_hint = pg_exception_hint;
         assert rejection_hint='checkout_quote_changed';
       end;
-      assert not exists(select from factory_agent_programme.trade_orders t where t.programme_id=programme and mode=channel);
+      assert not exists(select from factory_agent_programme.trade_orders t where t.programme_id=programme and t.agent_id=agent and mode=channel);
       refreshed := public.factory_agentship_portal(slug,issuer,subject,checkout_email,'trade','checkout_quote',cart||jsonb_build_object('mode',channel));
       assert refreshed->>'token'<>quote->>'token';
       intent := cart || jsonb_build_object('request_id',gen_random_uuid(),'quote_token',refreshed->>'token');
@@ -163,7 +227,20 @@ begin
         and (i.price_snapshot->>'policy_id')::uuid=policy);
       update factory_agent_programme.trade_terms set instructions=instructions||' QA after commit' where programme_id=programme;
       assert public.factory_agentship_portal(slug,issuer,subject,checkout_email,'trade',checkout_action,intent)=created;
-      assert (select count(*) from factory_agent_programme.trade_orders t where t.programme_id=programme and mode=channel)=1;
+      assert (select count(*) from factory_agent_programme.trade_orders t where t.programme_id=programme and t.agent_id=agent and mode=channel)=1;
+
+      -- The auto-provisioned new Agent uses the same Portal quote and submit path.
+      if channel='consignment' then
+        assert (select consignment_approval from factory_agent_programme.agents where id=other_agent)='pending';
+        perform public.factory_agents_admin_command(programme,'update',other_agent,2,
+          jsonb_build_object('consignment_approval','approved','consignment_limit_packs',20));
+      end if;
+      other_quote:=public.factory_agentship_portal(slug,issuer,'trade-fixture-b-'||suffix,'trade-b@example.test','trade','checkout_quote',
+        cart||jsonb_build_object('mode',channel));
+      other_intent:=cart||jsonb_build_object('request_id',gen_random_uuid(),'quote_token',other_quote->>'token');
+      created:=public.factory_agentship_portal(slug,issuer,'trade-fixture-b-'||suffix,'trade-b@example.test','trade',checkout_action,other_intent);
+      assert exists(select from factory_agent_programme.trade_orders t where t.id=(created->>'id')::uuid
+        and t.customer_id=auto_customer and t.mode=channel);
     end loop;
     raise sqlstate 'P9000';
   exception when sqlstate 'P9000' then null;

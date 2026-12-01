@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-12-01 — Agentship Factory Customer provisioning
+
+Approve & Activate resolves a canonical customer against the effective operating Legal Entity. Agent Details can verify missing customer links for existing members. [Agentship onboarding](docs/domains/factory-agent-programme.md#applications-membership-and-agreements)
+
 ## 2026-12-01 — Agentship onboarding
 
 Verified applicants accept effective terms during application. Factory review can request corrections or approve and activate the membership at its applicable entry rank. Standard and individually issued terms retain versioned acceptance evidence. [Agentship](docs/domains/factory-agent-programme.md)

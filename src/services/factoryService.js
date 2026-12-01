@@ -1969,6 +1969,14 @@ const factoryServiceDefinition = {
     return data;
   },
 
+  async readAgentCustomerResolution(programme, kind, id, search = null) {
+    const { data, error } = await supabase.rpc("factory_agents_customer_resolution", {
+      p_programme: programme, p_kind: kind, p_id: id, p_search: search,
+    });
+    throwFactorySupabaseError("factory.readAgentCustomerResolution", error);
+    return data;
+  },
+
   async updateFactoryAgent(programme, action, row, payload) {
     const { data, error } = await supabase.rpc("factory_agents_admin_command", {
       p_programme: programme, p_action: action, p_id: row?.id ?? null, p_revision: row?.revision ?? null, p_data: payload,

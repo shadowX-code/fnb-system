@@ -77,6 +77,8 @@ MeSTI Waste Disposal uses versioned Location requirements with a positive requir
 ## Workflows And Integrations
 
 Authorized Admins maintain products/materials, compose and version recipes/BOM, manage production SOPs, configure Locations, MeSTI Cleaning Requirements and Calibration requirements, and maintain supplier and customer records.
+
+Agentship provisions customers only for verified applicants or members through its guarded resolution command. Factory Customers remains the master record used by Warehouse Dispatch. Agentship retains a separate immutable scope verification for a linked customer against the operating Legal Entity. It leaves legacy customer fields and dispatch history intact and audits creation and operator verification.
 Factory Production pins the appropriate master-data versions for planning and execution.
 Factory Warehouse consumes material, product, storage, supplier, and customer references for receipts, movements, and dispatch.
 Factory Production consumes canonical Equipment bindings from the pinned Production SOP at completion; free-text SOP instructions remain instructional and are not a trigger. Factory MeSTI Cleaning of Area consumes canonical Locations and canonical permissions while owning its daily/monthly compliance occurrence evidence. Cleaning of Equipment consumes canonical Equipment and completed Production SOP bindings while owning its own idempotent, provenance-preserving occurrence evidence.

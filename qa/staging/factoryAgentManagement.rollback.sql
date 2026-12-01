@@ -24,7 +24,8 @@ begin
   select e.auth_user_id into strict v_admin from public.employees e join public.roles r on r.id=e.role_id
     where e.auth_user_id is not null and e.enable_system_login and e.access_state='active' and coalesce(e.is_active,true)
       and lower(r.name) in ('owner','admin') order by e.id limit 1;
-  select id into strict v_customer from public.factory_customers where status='active' limit 1;
+  insert into public.factory_customers(customer_name,status)
+    values('QA ONLY Identity resolution '||gen_random_uuid(),'active') returning id into v_customer;
   select id into strict v_sku from public.factory_finished_goods where status='active' limit 1;
   select id into strict v_entity from public.legal_entities where is_active limit 1;
 
@@ -109,15 +110,14 @@ begin
   perform public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'accept_agreement',jsonb_build_object('agreement_id',v_agreement,'accepted',true));
   execute 'reset role';
   execute 'set local role authenticated';
-  v_agent := (public.factory_agents_admin_command(v_programme,'approve',v_application,null,
-    jsonb_build_object('customer_id',v_customer))->>'id')::uuid;
+  v_agent := (public.factory_agents_admin_command(v_programme,'approve',v_application)->>'id')::uuid;
   begin
     perform public.factory_agents_admin_command(v_programme,'activate',v_agent,1);
     raise exception 'Membership activated before agreement acceptance.';
   exception when object_not_in_prerequisite_state then null;
   end;
   execute 'reset role';
-  assert (select customer_id from factory_agent_programme.agents where programme_id=v_programme and id=v_agent)=v_customer;
+  assert (select customer_id is null from factory_agent_programme.agents where programme_id=v_programme and id=v_agent);
 
   execute 'set local role service_role';
   assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'session')->>'state'='pending_activation';
@@ -156,11 +156,15 @@ begin
   execute 'reset role';
 
   execute 'set local role service_role';
-  assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'session')->>'state'='active';
+  row_data := public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'session');
+  assert row_data->>'state'='pending_activation' and row_data->>'activation_blocker' like '%Factory Customer%';
   execute 'reset role';
   execute 'set local role authenticated';
+  assert public.factory_agents_admin_command(v_programme,'resolve_customer',v_agent,1,jsonb_build_object(
+    'customer_id',v_customer,'customer_resolution','link','customer_legal_entity_id',v_entity,
+    'customer_evidence','QA identity and operating entity verified')) ->>'status'='active';
   assert public.factory_agents_admin_command(v_programme,'approve_activate',v_application,null,jsonb_build_object('customer_id',v_customer))->>'id'=v_agent::text;
-  assert public.factory_agents_admin_command(v_programme,'update',v_agent,2,
+  assert public.factory_agents_admin_command(v_programme,'update',v_agent,3,
     jsonb_build_object('consignment_approval','approved','consignment_limit_packs',5,'customer_id',v_customer))->>'status'='active';
   execute 'reset role';
   execute 'set local role service_role';
@@ -190,7 +194,7 @@ begin
     assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'session')->>'state'='active';
     execute 'reset role'; execute 'set local role authenticated';
   end;
-  assert public.factory_agents_admin_command(v_programme,'suspend',v_agent,3,'{"reason":"Fixture suspension"}')->>'status'='suspended';
+  assert public.factory_agents_admin_command(v_programme,'suspend',v_agent,4,'{"reason":"Fixture suspension"}')->>'status'='suspended';
   execute 'reset role';
   execute 'set local role service_role';
   begin
@@ -200,8 +204,8 @@ begin
   end;
   execute 'reset role';
   execute 'set local role authenticated';
-  assert public.factory_agents_admin_command(v_programme,'reactivate',v_agent,4)->>'status'='active';
-  assert public.factory_agents_admin_command(v_programme,'terminate',v_agent,5,'{"reason":"Fixture termination"}')->>'status'='terminated';
+  assert public.factory_agents_admin_command(v_programme,'reactivate',v_agent,5)->>'status'='active';
+  assert public.factory_agents_admin_command(v_programme,'terminate',v_agent,6,'{"reason":"Fixture termination"}')->>'status'='terminated';
   execute 'reset role';
   execute 'set local role service_role';
   begin
