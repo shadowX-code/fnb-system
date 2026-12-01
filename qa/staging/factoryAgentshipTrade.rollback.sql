@@ -19,6 +19,7 @@ declare
   agreement uuid;
   policy uuid;
   sku uuid;
+  checkout_sku uuid;
   location uuid;
   batch uuid;
   order_id uuid;
@@ -63,11 +64,17 @@ begin
   insert into public.factory_finished_good_batch_balances(finished_good_id,storage_location_id,source_type,opening_qty,
     current_balance,batch_no,manufacturing_date,expiry_date)
     values(sku,location,'adjustment',100,100,'QA LOT '||suffix,day,day+60) returning id into batch;
+  insert into public.factory_finished_goods(product_name,product_code,status,packaging_type,uom,current_balance,pack_size_qty,pack_size_uom,storage_location_id)
+    values('QA ONLY 120 g checkout pack','QA-CHECKOUT-'||suffix,'active','Pack','Packs',0,120,'g',location)
+    returning id into checkout_sku;
 
   policy:=public.factory_agent_programme_admin_save('start',null,null,null,jsonb_build_object('slug',slug,'name','QA ONLY Agentship'));
   select id into strict programme from factory_agent_programme.programmes p where p.slug=('qa-agentship-trade-'||suffix);
   settings:=jsonb_set(factory_agent_programme.defaults(),'{tiers,0,consignment_limit_packs}','20');
-  settings:=jsonb_set(settings,'{products}',jsonb_build_array(jsonb_build_object('sku_id',sku,'qualifying_packs_per_unit',1,'reference_price',20,'overrides','{}'::jsonb)));
+  settings:=jsonb_set(settings,'{products}',jsonb_build_array(
+    jsonb_build_object('sku_id',sku,'qualifying_packs_per_unit',1,'reference_price',20,'overrides','{}'::jsonb),
+    jsonb_build_object('sku_id',checkout_sku,'qualifying_packs_per_unit',1,'reference_price',13.90,
+      'overrides','{"wholesale":{"kind":"percentage","value":20}}'::jsonb)));
   perform public.factory_agent_programme_admin_save('save',programme,policy,1,
     jsonb_build_object('name','QA ONLY Agentship','legal_entity_id',entity,'effective_from',day,'settings',settings));
   response:=public.factory_agentship_trade_admin(programme,'staff_options','{}');
@@ -94,7 +101,74 @@ begin
   assert response->>'bank_name'='QA Bank';
   response:=public.factory_agentship_trade_admin(programme,'staff_options',jsonb_build_object('agent_id',agent,'mode','consignment'));
   assert response->>'state'='ready' and (response->>'minimum_wholesale_packs')::int=10 and (response->>'policy_version')::int=1;
-  assert (response->>'headroom')::int=20 and (response->'products'->0->>'unit_price')::numeric=15;
+  assert (response->>'headroom')::int=20 and exists (
+    select from jsonb_array_elements(response->'products') item
+    where item->>'sku_id'=sku::text and (item->>'unit_price')::numeric=15);
+
+  -- Use a subtransaction so checkout tests do not affect the later dispatch and settlement scenarios.
+  declare
+    channel text;
+    checkout_action text;
+    cart jsonb := jsonb_build_object('items',jsonb_build_array(jsonb_build_object('sku_id',checkout_sku,'quantity',10)));
+    quote jsonb;
+    refreshed jsonb;
+    intent jsonb;
+    created jsonb;
+    rejection_hint text;
+    subject text := 'trade-fixture-a-'||suffix;
+    checkout_email text := 'trade-a@example.test';
+  begin
+    foreach channel in array array['wholesale','consignment'] loop
+      checkout_action := case channel when 'wholesale' then 'order_submit' else 'consignment_request' end;
+      update factory_agent_programme.agents set customer_id=null where id=agent;
+      begin
+        perform public.factory_agentship_portal(slug,issuer,subject,checkout_email,'trade','checkout_quote',cart||jsonb_build_object('mode',channel));
+        raise exception 'Missing customer link accepted at quote.';
+      exception when sqlstate 'PT409' then
+        get stacked diagnostics rejection_hint = pg_exception_hint;
+        assert rejection_hint='checkout_customer_required';
+      end;
+      begin
+        perform public.factory_agentship_portal(slug,issuer,subject,checkout_email,'trade',checkout_action,cart||jsonb_build_object('request_id',gen_random_uuid()));
+        raise exception 'Missing customer link accepted at submit.';
+      exception when sqlstate 'PT409' then
+        get stacked diagnostics rejection_hint = pg_exception_hint;
+        assert rejection_hint='checkout_customer_required';
+      end;
+      assert not exists(select from factory_agent_programme.trade_orders t where t.programme_id=programme and mode=channel);
+      update factory_agent_programme.agents set customer_id=customer where id=agent;
+      quote := public.factory_agentship_portal(slug,issuer,subject,checkout_email,'trade','checkout_quote',cart||jsonb_build_object('mode',channel));
+      assert (quote->>'quantity')::int=10 and (quote->>'policy_revision')::int=2;
+      assert quote#>>'{items,0,unit_price}' is not null and not (quote->'items'->0 ? 'price_snapshot');
+      if channel='wholesale' then
+        assert (quote#>>'{items,0,unit_price}')::numeric=11.12 and (quote->>'amount')::numeric=111.20;
+      end if;
+      intent := cart || jsonb_build_object('request_id',gen_random_uuid(),'quote_token',quote->>'token');
+      update factory_agent_programme.trade_terms set instructions=instructions||' QA refreshed terms' where programme_id=programme;
+      begin
+        perform public.factory_agentship_portal(slug,issuer,subject,checkout_email,'trade',checkout_action,intent);
+        raise exception 'An out-of-date quote was accepted.';
+      exception when sqlstate 'PT409' then
+        get stacked diagnostics rejection_hint = pg_exception_hint;
+        assert rejection_hint='checkout_quote_changed';
+      end;
+      assert not exists(select from factory_agent_programme.trade_orders t where t.programme_id=programme and mode=channel);
+      refreshed := public.factory_agentship_portal(slug,issuer,subject,checkout_email,'trade','checkout_quote',cart||jsonb_build_object('mode',channel));
+      assert refreshed->>'token'<>quote->>'token';
+      intent := cart || jsonb_build_object('request_id',gen_random_uuid(),'quote_token',refreshed->>'token');
+      created := public.factory_agentship_portal(slug,issuer,subject,checkout_email,'trade',checkout_action,intent);
+      assert (created->>'amount')::numeric=(refreshed->>'amount')::numeric;
+      assert exists(select from factory_agent_programme.trade_order_items i where i.order_id=(created->>'id')::uuid
+        and i.quantity=10 and i.unit_price=(refreshed#>>'{items,0,unit_price}')::numeric
+        and (i.price_snapshot->>'policy_id')::uuid=policy);
+      update factory_agent_programme.trade_terms set instructions=instructions||' QA after commit' where programme_id=programme;
+      assert public.factory_agentship_portal(slug,issuer,subject,checkout_email,'trade',checkout_action,intent)=created;
+      assert (select count(*) from factory_agent_programme.trade_orders t where t.programme_id=programme and mode=channel)=1;
+    end loop;
+    raise sqlstate 'P9000';
+  exception when sqlstate 'P9000' then null;
+  end;
+
   perform public.factory_agentship_earnings_admin(programme,'referral_settings',jsonb_build_object('customer_id',customer));
   code:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','earnings','referral_link')->>'code';
   data:=jsonb_build_object('agent_id',other_agent,'source','phone','fulfilment','QA delivery','request_id',gen_random_uuid(),

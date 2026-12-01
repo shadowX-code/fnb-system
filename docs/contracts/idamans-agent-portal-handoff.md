@@ -70,6 +70,8 @@ After approval and activation, `GET /idamans/policy` discloses only the caller's
 
 An active Agent with the current agreement can read `GET /idamans/workspace`. The response has `trade` and `earnings` summaries for that Agent. `POST /idamans/trade` and `POST /idamans/earnings` take `{action,data}`. The session supplies the programme and Agent. Use a fresh UUID `request_id` for new trade intent and resend the same ID only with the same input. IDs on detail routes are always checked against the caller. Avoid logging customer contact, payment references, private lookup tokens or evidence.
 
+Wholesale and consignment checkout call `checkout_quote` with the mode and cart items. A missing or inactive Factory Customer link returns `checkout_customer_required`. An authorised programme operator links the verified record in Agentship → Agents. Submit the reviewed items and `quote_token` to `order_submit` or `consignment_request`. If FeedX returns `checkout_quote_changed`, refresh the terms and items, preserve quantities, and wait for explicit confirmation. If the outcome is uncertain, persist the original intent and replay its request ID and payload before creating another order. FeedX logs rejected checkout actions with the same reference returned to the Portal, the SQLSTATE and the public error code.
+
 | Trade actions | Request fields | Response |
 | --- | --- | --- |
 | `order_list`, `consignment_list`, `consignment_settlement_list` | Optional `after` and `limit` | `items` and `next_cursor`. Consignment also returns `exposure_packs`, `limit_packs` and `overdue_amount`. |

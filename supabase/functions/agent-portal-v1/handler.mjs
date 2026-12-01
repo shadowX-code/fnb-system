@@ -28,6 +28,31 @@ const passwordFields = {
   complete_password: ["email", "purpose", "code", "password"],
 };
 const passwordPurposes = new Set(["register", "setup", "reset"]);
+const checkoutActions = new Set(["checkout_quote", "order_submit", "consignment_request"]);
+const checkoutErrors = {
+  checkout_customer_required: [409, "Your account needs an active Factory Customer link. Contact the programme operator to complete your setup."],
+  checkout_quote_changed: [409, "The price, product or programme terms changed. Review your refreshed cart before submitting."],
+  checkout_consignment_overdue: [409, "Settle overdue consignment balances in Payments before requesting more stock."],
+  checkout_consignment_limit: [409, "This request exceeds your available consignment packs. Reduce the quantity or check your current exposure."],
+  checkout_consignment_approval: [409, "Consignment requires approval and a pack limit. Contact the programme operator."],
+  checkout_product_unavailable: [404, "A selected product is unavailable. Remove it or choose another product."],
+  checkout_policy_unavailable: [404, "No published programme policy currently applies. Contact the programme operator."],
+  checkout_minimum: [400, "Your order is below the current wholesale minimum. Check the minimum shown in your cart."],
+  checkout_rank_unavailable: [409, "Your programme rank needs to be updated. Contact the programme operator."],
+  checkout_request_used: [409, "This submission ID is already in use. Check your order or consignment history before trying again."],
+};
+const checkoutDatabaseMessages = new Map([
+  ["Overdue consignment balances must be settled before replenishment.", "checkout_consignment_overdue"],
+  ["The consignment exposure limit would be exceeded.", "checkout_consignment_limit"],
+  ["Consignment approval and an active exposure limit are required.", "checkout_consignment_approval"],
+  ["An eligible retail pack is unavailable.", "checkout_product_unavailable"],
+  ["The programme retail pack is unavailable.", "checkout_product_unavailable"],
+  ["The product is not eligible under this policy.", "checkout_product_unavailable"],
+  ["The tier is unavailable under this policy.", "checkout_rank_unavailable"],
+  ["Consignment is disabled by this policy.", "checkout_consignment_approval"],
+  ["No programme policy applies.", "checkout_policy_unavailable"],
+  ["The request ID has already been used.", "checkout_request_used"],
+]);
 
 function normalizedEmail(email) {
   if (typeof email !== "string" || email.length > 254 || !/^[^\s@]+@[^\s@]+[.][^\s@]+$/.test(email.trim())) throw Error();
@@ -77,10 +102,19 @@ export function createPortalHandler({
     const error = (status, code, message) => json(status, { code, message, request_id });
 
     const unavailable = () => error(503, "unavailable", "The Agent Portal is temporarily unavailable.");
-    async function reply(operation) {
+    async function reply(operation, commerceAction) {
       try {
         const result = await operation();
         if (!result.error) return json(200, result.data);
+        if (checkoutActions.has(commerceAction)) {
+          const { code: sqlstate, hint, message } = result.error;
+          const code = sqlstate === "PT409" && Object.hasOwn(checkoutErrors, hint) ? hint
+            : message?.startsWith("The minimum wholesale order is ") ? "checkout_minimum"
+            : checkoutDatabaseMessages.get(message);
+          // Correlate the Portal reference with the RPC outcome without logging cart or identity data.
+          console.warn(JSON.stringify({ event: "agentship_checkout_rejected", request_id, action: commerceAction, sqlstate, code }));
+          if (code) return error(checkoutErrors[code][0], code, checkoutErrors[code][1]);
+        }
         switch (result.error.code) {
           case "22023":
             return error(400, "invalid_request", result.error.message);
@@ -226,7 +260,7 @@ export function createPortalHandler({
       } catch {
         return error(400, "invalid_request", "Check the request fields.");
       }
-      return reply(() => commerce({ ...actor, p_scope: action, p_action: intent.action, p_data: intent.data }));
+      return reply(() => commerce({ ...actor, p_scope: action, p_action: intent.action, p_data: intent.data }), intent.action);
     }
 
     const data = {};

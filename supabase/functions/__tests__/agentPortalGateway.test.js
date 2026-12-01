@@ -23,6 +23,31 @@ function setup() {
 }
 
 describe("Agent Portal gateway", () => {
+  it("gives checkout conflicts a safe action and logs the same request reference", async () => {
+    const { handler, commerce } = setup();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (const [action, hint] of [
+        ["checkout_quote", "checkout_customer_required"],
+        ["order_submit", "checkout_quote_changed"],
+        ["consignment_request", "checkout_quote_changed"],
+      ]) {
+        commerce.mockResolvedValueOnce({ error: { code: "PT409", hint, message: "Internal database detail" } });
+        const response = await handler(new Request(`${base}/idamans/trade`, {
+          method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+          body: JSON.stringify({ action, data: {} }),
+        }));
+        expect(response.status).toBe(409);
+        const body = await response.json();
+        expect(body).toMatchObject({ code: hint, request_id: response.headers.get("X-Request-Id") });
+        expect(body.message).not.toContain("Internal database detail");
+        expect(JSON.parse(warn.mock.lastCall[0])).toMatchObject({ request_id: body.request_id, action, sqlstate: "PT409", code: hint });
+      }
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("rejects missing or invalid authentication and denies sign-in for unconfigured programmes", async () => {
     const { handler, authenticate, command } = setup();
     expect((await handler(new Request(`${base}/idamans/session`))).status).toBe(401);

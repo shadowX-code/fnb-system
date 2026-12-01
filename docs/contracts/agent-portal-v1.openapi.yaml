@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.5.0
+  version: 1.6.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -292,17 +292,25 @@ paths:
     post:
       operationId: runAgentTradeAction
       summary: Run an order, consignment or payment-evidence action under the verified membership.
+      description: Use checkout_quote before submitting wholesale or consignment. Return its token as quote_token with the same items and a unique request_id. After an uncertain response, retry the identical request and ID to recover the original result. After checkout_quote_changed, fetch a new quote and ask the Agent to confirm the updated prices or terms before starting a new request.
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/TradeIntent' }
             examples:
+              checkoutQuote:
+                value:
+                  action: checkout_quote
+                  data:
+                    mode: wholesale
+                    items: [{ sku_id: a402bba2-bc47-4d32-8f5d-13003497bea0, quantity: 10 }]
               catalogueOrder:
                 value:
                   action: order_submit
                   data:
                     request_id: 843fb1f8-3c39-4a8a-a528-b9b6005afc75
+                    quote_token: '3c2f31af1ab395d0a31ac7e20793e8c8b4fd00fc686ea7b087d07574b20b2610'
                     items: [{ sku_id: a402bba2-bc47-4d32-8f5d-13003497bea0, quantity: 10 }]
               sale:
                 value:
@@ -379,7 +387,7 @@ components:
             type: object
             required: [code, message, request_id]
             properties:
-              code: { enum: [invalid_request, unauthorized, forbidden, not_found, state_conflict, rate_limited, unavailable] }
+              code: { enum: [invalid_request, unauthorized, forbidden, not_found, state_conflict, rate_limited, unavailable, checkout_customer_required, checkout_quote_changed, checkout_consignment_overdue, checkout_consignment_limit, checkout_consignment_approval, checkout_product_unavailable, checkout_policy_unavailable, checkout_minimum, checkout_rank_unavailable, checkout_request_used] }
               message: { type: string }
               request_id: { $ref: '#/components/schemas/Id' }
     Application:
@@ -438,8 +446,31 @@ components:
       required: [action, data]
       properties:
         action:
-          enum: [order_list, order_detail, retail_submit, order_submit, order_payment, order_cancel, order_return_request, consignment_list, consignment_detail, consignment_request, consignment_cancel, consignment_receive, consignment_sale_declare, consignment_disposition_request, consignment_settlement_list, consignment_settlement_detail, consignment_settlement_payment, trade_payment_instructions]
+          enum: [checkout_quote, order_list, order_detail, retail_submit, order_submit, order_payment, order_cancel, order_return_request, consignment_list, consignment_detail, consignment_request, consignment_cancel, consignment_receive, consignment_sale_declare, consignment_disposition_request, consignment_settlement_list, consignment_settlement_detail, consignment_settlement_payment, trade_payment_instructions]
         data: { type: object, additionalProperties: true }
+    CheckoutQuote:
+      description: checkout_quote accepts mode (wholesale or consignment) and items (sku_id and whole-pack quantity). Its response is scoped to the signed-in Agent. The token pins reviewed terms and line amounts. An active linked Factory Customer is required.
+      type: object
+      required: [token, policy_version, policy_revision, rank, minimum_wholesale_packs, amount, quantity, items, settlement_cycle, payment_instructions]
+      properties:
+        token: { type: string, pattern: '^[0-9a-f]{64}$' }
+        policy_version: { type: integer }
+        policy_revision: { type: integer }
+        rank: { type: string }
+        settlement_cycle: { type: [string, 'null'] }
+        payment_instructions: { type: [string, 'null'] }
+        minimum_wholesale_packs: { type: integer }
+        amount: { type: number }
+        quantity: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            required: [sku_id, quantity, unit_price]
+            properties:
+              sku_id: { type: string, format: uuid }
+              quantity: { type: integer }
+              unit_price: { type: number }
     EarningsIntent:
       description: agent_invitation accepts empty data and returns the member's persistent invitation code after clearance. simulate accepts SimulatorInput and returns SimulatorResult without recording activity. earnings_dashboard returns separate customer and agent commissions, verified personal packs, direct application statuses and monthly history.
       type: object

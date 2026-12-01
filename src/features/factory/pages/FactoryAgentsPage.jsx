@@ -72,7 +72,7 @@ function CustomerPicker({ programme, value, onChange, disabled }) {
   }))];
   if (value?.id && !items.some((item) => item.id === value.id)) options.push({ value: value.id, label: value.name });
   return <div className="grid gap-3 sm:grid-cols-2">
-    <Field label="Search Factory Customers" helper="Link a matching existing Customer when there is one.">
+    <Field label="Search Factory Customers" helper="Wholesale and consignment require an active Factory Customer. Link the matching record here.">
       <input className="control w-full" value={search} maxLength={120} disabled={disabled} onChange={(event) => setSearch(event.target.value)} />
     </Field>
     <Field label="Linked Factory Customer" error={error}>
