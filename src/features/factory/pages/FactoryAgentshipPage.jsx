@@ -41,6 +41,10 @@ const wholesaleReview = {
   payment_instructions_missing: ["Payment instructions missing", "Set payment instructions in Programme Settings, then arrange a replacement order."],
 };
 function tradeStatus(row) {
+  if ((row.fulfilment?.method || row.delivery_method) === "pickup") {
+    if (row.status === "dispatched") return "Ready for collection";
+    if (row.status === "delivered") return "Collected";
+  }
   if (row.mode !== "wholesale") return label(row.status);
   if (row.payment_readiness === "expired") return "Payment expired";
   if (row.payment_readiness === "ready_to_pay") return "Pending Payment";
@@ -60,8 +64,10 @@ const queues = [
 ];
 function OrderBadge({ row }) {
   const status = tradeStatus(row);
-  return <StatusBadge status={row.payment_readiness === "ready_to_pay" ? "pending" :
-    row.payment_readiness === "expired" ? "expired" : row.status === "dispatched" ? "in_progress" : row.status}>{status}</StatusBadge>;
+  const semantic = ["ready_to_pay","under_review","awaiting_shipping_quote","payment_instructions_missing"]
+    .includes(row.payment_readiness) ? "pending" : row.payment_readiness === "expired" ? "expired" :
+      ({ dispatched: "in_progress", delivered: "completed" })[row.status] || row.status;
+  return <StatusBadge status={semantic}>{status}</StatusBadge>;
 }
 
 function actionLabel(action, row) {
@@ -348,8 +354,7 @@ function OrderDetailSections({ row, programme }) {
       <OrderFacts values={[["Product subtotal",money(row.amount)],["Shipping fee",row.fulfilment && (row.delivery_fee == null ? "Unconfirmed" : money(row.delivery_fee))],
         ["Outstanding",row.outstanding == null ? "Pending confirmed charges" : money(row.outstanding)],
         ["Payment status",<StatusBadge status={row.payment_status}>{paymentLabel(row.payment_status)}</StatusBadge>],
-        ["Payment deadline",row.payment_due_at && (row.payment_readiness === "ready_to_pay" ? date(row.payment_due_at) :
-          row.payment_readiness === "under_review" ? "Paused during review" : null)],
+        ["Payment deadline",row.payment_due_at && (row.payment_readiness === "under_review" ? "Paused during review" : date(row.payment_due_at))],
       ]} />
     </DashboardSection>
     <DetailsTable title="Order items" items={row.items} />
