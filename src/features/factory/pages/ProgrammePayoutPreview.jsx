@@ -23,13 +23,27 @@ const unavailable = {
   incomplete_rule: "Complete pricing rule",
 };
 
+const rebateScenarios = [
+  { value: "sales_volume", label: "By Sales Volume" },
+  { value: "rank", label: "By Rank" },
+];
+const outcomeRows = new Set(["earnings", "payout", "proceeds"]);
+const revenueColors = { agent: "bg-primary-ink", company: "bg-slate-400" };
+
+function RevenueLegend() {
+  return <div className="flex flex-wrap items-center gap-x-4 gap-y-1 type-caption text-text-secondary" aria-label="Revenue split legend">
+    <span className="inline-flex items-center gap-1.5"><span className={`size-2.5 rounded-sm ${revenueColors.agent}`} aria-hidden="true" />Agent</span>
+    <span className="inline-flex items-center gap-1.5"><span className={`size-2.5 rounded-sm ${revenueColors.company}`} aria-hidden="true" />Company</span>
+  </div>;
+}
+
 function RevenueSplit({ result }) {
   if (result?.proceeds == null || result?.earnings == null || !(result.retail > 0)) return "—";
   if (result.proceeds < 0 || result.earnings < 0) return "Outside 0–100%";
   const agent = 100 * result.earnings / result.retail;
   return <div className="ml-auto max-w-40 space-y-1">
-    <div aria-hidden="true" className="flex h-2 overflow-hidden rounded-full bg-slate-300">
-      <span className="bg-primary-ink" style={{ width: `${agent}%` }} />
+    <div aria-hidden="true" className={`flex h-2 overflow-hidden rounded-full ${revenueColors.company}`}>
+      <span className={revenueColors.agent} style={{ width: `${agent}%` }} />
     </div>
     <span className="type-caption">{agent.toFixed(1)}% agent · {(100 - agent).toFixed(1)}% company</span>
   </div>;
@@ -37,12 +51,14 @@ function RevenueSplit({ result }) {
 
 function Comparison({ preview, ranks, channel, view, units }) {
   const metrics = [
-    ["retail", "Reference retail price"], ["channel_amount", channel === "referral" ? "Agent commission" : "Agent price"],
+    ["retail", view === "total" ? "Reference retail value" : "Reference retail price"], ["channel_amount", channel === "referral" ? "Agent commission" : "Agent price"],
     ...(channel === "referral" ? [] : [["margin", "Resale margin"]]),
     ["rate", "Rebate rate"], ["rebate", "Rebate amount"], ["earnings", "Total agent earnings"],
     ["payout", "Company payout"], ["proceeds", "Company net proceeds"], ["split", "Retail revenue split"],
   ];
   return <DataTable density="compact" columnSpacing="compact" minWidth={175 + 132 * ranks.length}
+    tableClassName="[&_.payout-outcome>td]:bg-primary-soft [&_.payout-outcome>td]:font-semibold [&_.payout-outcome>td]:text-text-primary"
+    getRowProps={([key]) => ({ className: outcomeRows.has(key) ? "payout-outcome" : "" })}
     getRowKey={([key]) => key} rows={metrics} columns={[
       { key: "metric", header: "Measure", sticky: true, width: 175, className: "font-semibold", render: ([, name]) => name },
       ...ranks.map((rank) => {
@@ -63,6 +79,7 @@ function Comparison({ preview, ranks, channel, view, units }) {
 export default function RankPreview({ policyId, settings, skus, dirty }) {
   const [selection, setSelection] = useState(""), [channel, setChannel] = useState("wholesale");
   const [quantity, setQuantity] = useState(String(settings.minimum_wholesale_packs || 1));
+  const [rebateScenario, setRebateScenario] = useState("sales_volume");
   const [view, setView] = useState("total"), [response, setResponse] = useState(null);
   const skuId = (settings.products.find((p) => p.sku_id === selection) || settings.products[0])?.sku_id;
   const units = Number(quantity);
@@ -71,21 +88,21 @@ export default function RankPreview({ policyId, settings, skus, dirty }) {
   useEffect(() => {
     if (!skuId || !valid) return;
     let current = true;
-    const request = { policyId, skuId, channel, units, settings, dirty };
+    const request = { policyId, skuId, channel, units, settings, dirty, rebateScenario };
     const timer = setTimeout(async () => {
       try {
-        const preview = await factoryService.readAgentPayoutPreview(policyId, skuId, channel, units, dirty ? settings : null);
+        const preview = await factoryService.readAgentPayoutPreview(policyId, skuId, channel, units, dirty ? settings : null, rebateScenario);
         if (current) setResponse({ ...request, preview });
       } catch (error) { if (current) setResponse({ ...request, error: error.message }); }
     }, 180);
     return () => { current = false; clearTimeout(timer); };
-  }, [skuId, policyId, channel, units, settings, dirty, valid]);
+  }, [skuId, policyId, channel, units, settings, dirty, valid, rebateScenario]);
 
   const ready = valid && response?.policyId === policyId && response.skuId === skuId && response.channel === channel
-    && response.units === units && response.settings === settings && response.dirty === dirty;
+    && response.units === units && response.settings === settings && response.dirty === dirty && response.rebateScenario === rebateScenario;
   const preview = ready && response.preview;
   return <DashboardSection title="Pricing & Payout Preview" className="min-w-0"
-    subtitle="Compare hypothetical pricing ranks for one eligible sales line. Actual rewards depend on verified monthly activity."
+    subtitle="Estimates for one sales line. Earned rebates depend on verified activity and the applicable policy."
     contentClassName="min-w-0 space-y-3">
     {!skuId ? <p>Enrol a product to preview its payout.</p> : <>
       <div className="grid max-w-3xl gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(9rem,1fr)]">
@@ -96,6 +113,7 @@ export default function RankPreview({ policyId, settings, skus, dirty }) {
             aria-invalid={!valid} value={quantity} onChange={(event) => setQuantity(event.target.value)} />
         </Field>
       </div>
+      <AdminSegmentedControl label="Rebate scenario" value={rebateScenario} onChange={setRebateScenario} options={rebateScenarios} />
       <AdminUnderlineTabs tabs={channels} value={channel} onChange={setChannel} ariaLabel="Preview sales channel" />
       <div role="tabpanel" aria-label={salesModes[channel]} className="space-y-3">
         {!valid ? <p role="status">Enter a whole quantity from 1 to 100,000.</p>
@@ -103,8 +121,9 @@ export default function RankPreview({ policyId, settings, skus, dirty }) {
           : !preview ? <p role="status">Calculating preview…</p> : <>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 type-body-sm">
-                <strong>{preview.qualifying_packs ?? "—"} qualifying packs</strong>
+                <strong>{rebateScenario === "rank" ? "Hypothetical rank entitlement" : `${preview.qualifying_packs ?? "—"} qualifying packs`}</strong>
                 <p className="text-text-secondary">{!preview.rebate_eligible ? "Customer Referral is excluded from rebate."
+                  : rebateScenario === "rank" ? "Each column assumes its rank’s rebate qualification is satisfied. The quantity scales the amounts."
                   : preview.basis === "transaction_tier" ? "Rebate uses the hypothetical transaction rank in each column."
                   : `With only this activity this month, the rebate uses ${preview.monthly_rank || "an incomplete rank"} across all columns.`}</p>
               </div>
@@ -112,6 +131,7 @@ export default function RankPreview({ policyId, settings, skus, dirty }) {
                 options={[{ value: "unit", label: "Per unit" }, { value: "total", label: `Total · ${units.toLocaleString()} units` }]} />
             </div>
             {preview.reference_price == null && <p role="status">Enter a reference retail price to calculate the full revenue split.</p>}
+            <RevenueLegend />
             <Comparison ranks={settings.tiers} preview={preview} channel={channel} view={view} units={units} />
             <p className="type-caption text-text-secondary">{eligibility[channel]} {channel === "referral"
               ? "Company payout includes commission and any eligible rebate." : "The agent keeps the resale margin. The company pays the eligible rebate."} Agent Referral is excluded.

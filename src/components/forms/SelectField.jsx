@@ -140,6 +140,7 @@ export default function SelectField({
         }}
         type="button"
         className={`admin-select-trigger control ${buttonClassName}`}
+        title={selectedOption?.selectedLabel ? selectedOption.label : undefined}
         aria-label={ariaLabel}
         aria-labelledby={!ariaLabel && label ? `${id}-label` : undefined}
         aria-haspopup="listbox"
@@ -160,7 +161,10 @@ export default function SelectField({
           id={`${id}-value`}
           className={!selectedOption ? "text-text-secondary" : ""}
         >
-          {selectedOption?.label ?? placeholder}
+          {selectedOption?.selectedLabel ? <>
+            <span aria-hidden="true">{selectedOption.selectedLabel}</span>
+            <span className="sr-only">{selectedOption.label}</span>
+          </> : selectedOption?.label ?? placeholder}
         </span>
         <ChevronDown
           size={15}

@@ -33,6 +33,7 @@ begin
   assert factory_agent_programme.qualifying_volume(3,'{"product":{"qualifying_packs_per_unit":0}}')=0;
   assert factory_agent_programme.qualifying_volume(3,'{"product":{}}')=3;
   assert not has_function_privilege('anon','public.factory_agent_programme_payout_preview(uuid,uuid,text,integer,jsonb)','execute');
+  assert not has_function_privilege('anon','public.factory_agent_programme_payout_preview(uuid,uuid,text,integer,jsonb,text)','execute');
   assert not has_function_privilege('anon','public.factory_agent_programme_rank_preview(uuid,uuid,jsonb)','execute');
   assert not has_schema_privilege('authenticated','factory_agent_programme','usage'), 'private schema grant';
   assert not has_schema_privilege('service_role','factory_agent_programme','usage'), 'service role bypass grant';
@@ -49,6 +50,11 @@ begin
   begin
     perform public.factory_agent_programme_admin_save('start',null,null,null,'{"slug":"access-probe","name":"Access Probe"}');
     raise exception 'An external subject wrote Admin data.';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.factory_agent_programme_payout_preview(gen_random_uuid(),gen_random_uuid(),'wholesale',10,null,'rank');
+    raise exception 'An external subject used the rank preview.';
   exception when insufficient_privilege then null;
   end;
   execute 'reset role';
@@ -91,6 +97,13 @@ begin
   v_result:=public.factory_agent_programme_payout_preview(v_policy,v_sku,'wholesale',99,scenario);
   assert v_result->>'monthly_rank'='Starter' and (v_result->>'qualifying_packs')::numeric=49.5;
   assert (v_result#>>'{ranks,silver,rate}')::numeric=0 and (v_result#>>'{ranks,silver,amounts,total,payout}')::numeric=0;
+  assert v_result=public.factory_agent_programme_payout_preview(v_policy,v_sku,'wholesale',99,scenario,'sales_volume');
+  v_result:=public.factory_agent_programme_payout_preview(v_policy,v_sku,'wholesale',99,scenario,'rank');
+  assert v_result->>'monthly_rank'='Starter' and (v_result->>'qualifying_packs')::numeric=49.5;
+  assert (v_result#>>'{ranks,silver,rate}')::numeric=2 and (v_result#>>'{ranks,silver,amounts,total,payout}')::numeric=17.33;
+  assert (v_result#>>'{ranks,starter,amounts,total,payout}')::numeric=0;
+  v_result:=public.factory_agent_programme_payout_preview(v_policy,v_sku,'referral',99,scenario,'rank');
+  assert (v_result#>>'{ranks,platinum,rate}')::numeric=0 and (v_result#>>'{ranks,platinum,amounts,total,rebate}')::numeric=0;
   v_result:=public.factory_agent_programme_payout_preview(v_policy,v_sku,'wholesale',100,scenario);
   assert v_result->>'monthly_rank'='Silver' and (v_result#>>'{ranks,silver,amounts,total,rebate}')::numeric=17.50;
   assert (v_result#>>'{ranks,silver,amounts,unit,rebate}')::numeric=0.18;

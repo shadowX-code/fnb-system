@@ -79,8 +79,10 @@ it("saves operational rules and product exceptions across tabs, then publishes t
   expect(command).toHaveBeenLastCalledWith("publish", "programme-1", saved, undefined);
   fireEvent.click(screen.getByRole("tab", { name: "Ranks" }));
   await screen.findByText("RM140.00");
+  expect(screen.getByText("Reference retail value")).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: "Per unit" }));
   await screen.findByText("RM14.00");
+  expect(screen.getByText("Reference retail price")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Save Draft" })).toBeNull();
 });
 
@@ -149,7 +151,7 @@ it("retains fixed inherited prices and saves a new rank with its own rule and be
 
 it("switches rule mode in the cell, restores inheritance and keeps preview inputs outside the policy form", async () => {
   vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue(read(draft));
-  const preview = vi.spyOn(factoryService, "readAgentPayoutPreview").mockResolvedValue({ ranks: {} });
+  const preview = vi.spyOn(factoryService, "readAgentPayoutPreview").mockResolvedValue({ ranks: {}, rebate_eligible: true });
   renderPage(true);
   fireEvent.click(await screen.findByRole("tab", { name: "Ranks" }));
   const mode = screen.getByRole("button", { name: "Starter Customer Referral pricing mode" });
@@ -164,7 +166,11 @@ it("switches rule mode in the cell, restores inheritance and keeps preview input
   expect(quantity.form).toBeNull();
   fireEvent.change(quantity, { target: { value: "3" } });
   fireEvent.click(screen.getByRole("tab", { name: "Customer Referral" }));
-  await waitFor(() => expect(preview).toHaveBeenLastCalledWith(draft.id, "sku-1", "referral", 3, null));
+  await waitFor(() => expect(preview).toHaveBeenLastCalledWith(draft.id, "sku-1", "referral", 3, null, "sales_volume"));
+  fireEvent.click(screen.getByRole("tab", { name: "By Rank" }));
+  await screen.findByText("Hypothetical rank entitlement");
+  expect(preview).toHaveBeenLastCalledWith(draft.id, "sku-1", "referral", 3, null, "rank");
+  expect(screen.getByRole("button", { name: "Save Draft" }).disabled).toBe(true);
 });
 
 it("passes applied product terms and referral eligibility to the existing unsaved payout preview", async () => {
@@ -195,7 +201,7 @@ it("passes applied product terms and referral eligibility to the existing unsave
   await waitFor(() => expect(preview).toHaveBeenLastCalledWith(draft.id, "sku-1", "referral", 10, {
     ...draft.settings, referral_rebate: true,
     products: [{ sku_id: "sku-1", qualifying_packs_per_unit: 0.5, reference_price: 25, overrides: { referral: { kind: "fixed", value: 3 } } }],
-  }));
+  }, "sales_volume"));
   expect(save).not.toHaveBeenCalled();
 });
 

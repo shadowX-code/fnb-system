@@ -29,7 +29,7 @@ export function RankMatrix({ settings, disabled, update }) {
     numberCell(`${rank.name} ${label}`, rank[key] ?? (key === "agent_referral_percent" && !settings.agent_referral ? 0 : null), max, step,
       (value) => setRank(rank.key, { [key]: value }), key === "agent_referral_percent" && !settings.agent_referral) });
   const selected = settings.tiers.find((rank) => rank.key === details);
-  return <DashboardSection className="min-w-0" title="Rank Policy Matrix" action={!disabled && <button type="button" className="btn-secondary" onClick={() => {
+  return <DashboardSection className="min-w-0" title="Rank Policy Matrix" subtitle="Shaded unit selectors inherit programme defaults." action={!disabled && <button type="button" className="btn-secondary" onClick={() => {
     const rank = { key: crypto.randomUUID(), name: "", minimum_packs: null, rebate_percent: 0, consignment_limit_packs: 0 };
     if (settings.agent_referral) rank.agent_referral_percent = 0;
     update({ tiers: [...settings.tiers, rank] });
@@ -42,16 +42,18 @@ export function RankMatrix({ settings, disabled, update }) {
         const rule = effectiveRule(settings, rank, mode);
         const fixed = rule.kind === "fixed";
         const kind = rank.pricing_rules?.[mode]?.kind ?? (rank.pricing_percent?.[mode] != null ? "percentage" : "");
-        return <div className="grid gap-1 sm:min-w-32">
-          <SelectField ariaLabel={`${rank.name} ${name} pricing mode`} value={kind} disabled={disabled}
-            buttonClassName="admin-select-wrap" options={[
-              { value: "", label: `Default (${settings.defaults[mode].kind === "fixed" ? "RM" : "%"})` },
-              { value: "percentage", label: mode === "referral" ? "Commission (%)" : "Discount (%)" },
-              { value: "fixed", label: mode === "referral" ? "Commission (RM)" : "Price (RM)" },
-            ]}
-            onChange={(next) => setRule(rank, mode, next ? { kind: next, value: next === rule.kind ? rule.value : null } : null)} />
+        const defaultUnit = settings.defaults[mode].kind === "fixed" ? "RM" : "%";
+        return <div className="admin-number-unit" data-inherited={kind === ""}>
           {numberCell(`${rank.name} ${name} ${fixed ? "(RM)" : "(%)"}`, rule.value, fixed ? 9999999999.99 : 100,
             fixed ? ".01" : ".0001", (value) => setRule(rank, mode, { kind: rule.kind, value }))}
+          <SelectField ariaLabel={`${rank.name} ${name} pricing mode`} value={kind} disabled={disabled} options={[
+            { value: "", label: `Default (${defaultUnit})`, selectedLabel: defaultUnit },
+            { value: "percentage", label: mode === "referral" ? "Commission (%)" : "Discount (%)", selectedLabel: "%" },
+            { value: "fixed", label: mode === "referral" ? "Commission (RM)" : "Price (RM)", selectedLabel: "RM" },
+          ]} onChange={(next) => {
+            if (next === kind) return;
+            setRule(rank, mode, next ? { kind: next, value: next === rule.kind ? rule.value : null } : null);
+          }} />
         </div>;
       }})),
       numericColumn("agent_referral_percent", "Agent Referral (%)", 100, ".0001"), numericColumn("rebate_percent", "Rebate (%)", 100, ".0001"),
