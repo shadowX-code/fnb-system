@@ -97,7 +97,7 @@
     "factory_agentship_orders": "011531b1b7c5ed9d54f6dbc807d086004f41ddf968fae7caff54ea75b662935f",
     "factory_agentship_consignment": "728028482db93075ec5de1a3fb7aa3adc4153c5439bcdbd042af97f2826af6e7",
     "factory_agentship_settlements": "98bc84c68b26d8d064adaefb85af6db6c9584fd2a952fcc5d3a833a355079b44",
-    "factory_agent_programme": "0607aef2f6584b21dd9faf60bae1e25d9dc8bed7835c49dbbe98a9d5d88df567",
+    "factory_agent_programme": "27ae59a48764292c3fab3949225ff48aefa48e73febbbdf88170c7635fd5c231",
     "factory_mesti_cleaning": "02885250ea8850129dd7bbd93d864fa4a2dbb0da70ae01868fabc8d99006fd2d",
     "factory_mesti_equipment_cleaning": "476a322e0e65a2894abb43dd1271bbbef8be819729ef014d094c7f9d14e24eec",
     "factory_mesti_calibration": "763f0b044e40455b248d9feb69670440553a1d89f7d3b0eca97d41c1cfb6455b",
@@ -259,7 +259,7 @@
     "docs/domains/crew-performance-and-reward.md": "14ca78a162d9bb3efbeac99365de513d98ea463f3b7ca777018a8f8f33bd7839",
     "docs/domains/crew-team-review.md": "9b89b2518dc50391b4cae037f8ab23dca00f8b837483ba95d01a6ec4b719ae3e",
     "docs/domains/crew-workforce.md": "8672d46276bb2ca2a3b03be2c85c148bba9f00efeb93e678a0ec348314cc9610",
-    "docs/domains/factory-agent-programme.md": "851ac36982c314773b5caec4e36669ecf17bbdced894b4aae91383d018c20b2e",
+    "docs/domains/factory-agent-programme.md": "db0a68268591a3c7656068b3573b173ed449d9109ab2d25818fc2ec4395692b0",
     "docs/domains/factory-master-data.md": "d1cde12cde854a3c39f946a13434e7dcfbee4b163d16f285f91fd80e3c3cb538",
     "docs/domains/factory-product-feedback.md": "60f3a22efdb4087b8fc788e6609fdd73079a9536d40642a72f558882d330fcff",
     "docs/domains/factory-production.md": "4bdc1c7d9ca855dd2599b77a02669f745f4c64a0ce4b5992b3a840d3e5087ccc",
@@ -279,7 +279,7 @@
     "qa/staging/nativeAssistantRegisterCertification.mjs": "b7d7aba3356c42fc2ba9a7d98553cd873ed16ae1c94de2dedbf4152b8c9cf9f2",
     "scripts/assistantModuleSources.mjs": "7092be791fc3d4a138068064d5ab37c5712aa1e9841b17ad7f71732d179ab505",
     "src/app/routeOwnership.js": "ad31fe6cc7c6a0689fcdbfd1c742fd87eeb704dc5306964c1a709d7d3ea1f51d",
-    "src/app/routes.jsx": "93a578d3c965b7dbdda11f19ccdf770446de289015bd5d94ed1a761413e6e14d",
+    "src/app/routes.jsx": "07b0dbd4e4a5dd798f54b0ce3d2649e5695ed9145ec49dd98a4680fffd7fa955",
     "src/features/ai-assistant/AiAssistantPage.jsx": "e1c2ff4713c0bba5927a181ab18610de078c45f137e3dae591ad80a4fd01ade9",
     "src/features/ai-assistant/sdkVoiceBaseline.js": "3fe5c582381f6a090d7623956252049f77352ecc213f456e5a60445efd16fc91",
     "src/features/ai-assistant/sdkVoiceHistory.js": "c28e6a2e89acb1c96cbc2aa50d3d1926974c2973fa6a75e9b9ebcbdc923b384c",
@@ -319,7 +319,7 @@
     "src/features/factory/hooks/useProductionPlanningQuery.js": "3dd2903fad6bf4000ae8f68738caeefda881b69a3f7e442fcf01be6134995dff",
     "src/features/factory/hooks/useRawMaterialMovementsQuery.js": "4bceb8dcb23597c3430380641dd28b857c46130fd928ea26e87e9944faafffd8",
     "src/features/factory/labels/useLabelManagementQuery.js": "d0a14502c1e71071102454d50678fe64da699da7fa73d361dec05a06c5ea1006",
-    "src/features/factory/pages/FactoryAgentProgrammePage.jsx": "e240f9edd50351a97c54f2eba8ffc94d9963e3dff240795a6b9794643410413d",
+    "src/features/factory/pages/FactoryAgentProgrammePage.jsx": "974d42bde459be822c98f55c051fb42f31bdbb1bfb286003f4d76653753dd237",
     "src/features/factory/pages/FactoryAgentsPage.jsx": "fcddab58264c05a31797c93061ce851b0bfab92bc1aa3dc82054028f79b54943",
     "src/features/factory/pages/FactoryAuditTrailPage.jsx": "86e781b67966487d74d1ef5f936bcd79699f89eaea2e1d90c10e49ab259a73aa",
     "src/features/factory/pages/FactoryBatchTraceabilityPage.jsx": "3a94d331ad74a06e422fcd14c951ce491fddabfc5b6b26e6f1d8bb2c8d221d49",
@@ -1131,6 +1131,7 @@
     "supabase/migrations/20261130091100_factory_agentship_referral_storefront.sql": "fe53f03cf2e6c5745d92f14d44f81149e82e251bd7b3a385076d6286e8a5b8c4",
     "supabase/migrations/20261130120700_staff_auth_mail_eligibility.sql": "f9ee1d11eb0f8179fd9cda0cc769953cd8151641b2f91562de2380f223bfb8ab",
     "supabase/migrations/20261201013642_agentship_staff_operations.sql": "27ca58f7787ad791b2d414ebcdfa85977f5b9d0a7589a5804369b147d4f07879",
-    "supabase/migrations/20261201040515_agentship_policy_publication.sql": "72af41fae84b1620af823dce822224c1531fca6f223ecffc629aff885b218a12"
+    "supabase/migrations/20261201040515_agentship_policy_publication.sql": "72af41fae84b1620af823dce822224c1531fca6f223ecffc629aff885b218a12",
+    "supabase/migrations/20261201042833_agentship_onboarding.sql": "357310bc2bb88746b802337f946aca907a4af7db5dfe73ef301602a8e7cfa796"
   }
 }

@@ -4,7 +4,7 @@ import {authBrand,authMessages,workflowMessage,resendProvider} from "../transact
 const env={supabaseUrl:"https://qa.example.test",origins:{feedx:["https://staff.example.test"],idamans:["https://partner.example.test"]}};
 const staff={email:"staff@example.test",role:"authenticated",user_metadata:{feedx_agent_programme:"idamans"}};
 const agent={email:"partner@example.test",role:"feedx_portal_agent",app_metadata:{feedx_identity:"agent_portal_v1",feedx_agent_programme:"idamans"}};
-const data={token:"01234567",token_hash:"hash-fixture",email_action_type:"magiclink"};
+const data={token:"012345",token_hash:"hash-fixture",email_action_type:"magiclink"};
 describe("Multi-brand mail",()=>{
  it("derives the sender from the signed identity boundary",()=>{
   expect(authBrand(staff)).toBe("feedx");
@@ -14,11 +14,11 @@ describe("Multi-brand mail",()=>{
  });
  it("preserves numeric Agent verification and staff recovery links",()=>{
   const [otp]=authMessages({user:agent,email_data:data},env);
-  expect(otp.text).toContain("01234567");expect(otp.html).not.toContain("hash-fixture");
+  expect(otp.text).toContain("012345");expect(otp.html).not.toContain("hash-fixture");
   const [recovery]=authMessages({user:agent,email_data:data},{...env,agentPurpose:"reset"});
-  expect(recovery.subject).toContain("Reset your Agent password");expect(recovery.text).toContain("01234567");
+  expect(recovery.subject).toContain("Reset your Agent password");expect(recovery.text).toContain("012345");
   const [link]=authMessages({user:staff,email_data:{...data,email_action_type:"recovery",redirect_to:"https://staff.example.test/setup-password"}},env);
-  expect(link.text).toContain("type=recovery");expect(link.text).toContain("setup-password");expect(link.html).not.toContain("01234567");
+  expect(link.text).toContain("type=recovery");expect(link.text).toContain("setup-password");expect(link.html).not.toContain("012345");
   expect(()=>authMessages({user:staff,email_data:{...data,redirect_to:"https://foreign.example.test/"}},env)).toThrow();
  });
  it("pairs both email-change hashes with the intended inbox",()=>{

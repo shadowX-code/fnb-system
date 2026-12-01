@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.4.0
+  version: 1.5.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -53,7 +53,7 @@ paths:
               required: [email, code]
               properties:
                 email: { type: string, format: email, maxLength: 254 }
-                code: { type: string, pattern: '^[0-9]{6,10}$' }
+                code: { type: string, pattern: '^[0-9]{6}$' }
       responses:
         '200':
           description: Portal server session. Store access and refresh tokens privately.
@@ -133,7 +133,7 @@ paths:
               required: [email, code, password, purpose]
               properties:
                 email: { type: string, format: email, maxLength: 254 }
-                code: { type: string, pattern: '^[0-9]{6,10}$' }
+                code: { type: string, pattern: '^[0-9]{6}$' }
                 password: { $ref: '#/components/schemas/AgentPassword' }
                 purpose: { $ref: '#/components/schemas/PasswordPurpose' }
       responses:
@@ -163,13 +163,13 @@ paths:
   /applications:
     post:
       operationId: submitAgentApplication
-      summary: Register the verified subject for this programme. An identical submission returns the existing application.
+      summary: Apply and accept the current published agreement atomically. Respond to an information request with the saved revision. An identical submission is safe to retry.
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/ApplicationInput' }
-            example: { kind: business, contact_name: Example Contact, business_name: Example Retail, phone: '+60 12 345 6789', sales_channels: [Retail, Online] }
+            example: { agreement_id: 9d999999-9999-4999-8999-999999999999, accepted: true, kind: business, contact_name: Example Contact, business_name: Example Retail, phone: '+60 12 345 6789', sales_channels: [Retail, Online] }
       responses:
         '200': { $ref: '#/components/responses/Application' }
         default: { $ref: '#/components/responses/Error' }
@@ -183,7 +183,7 @@ paths:
   /agreement:
     get:
       operationId: readApplicableAgreement
-      summary: Return the effective agreement text, version and any acceptance by the approved applicant.
+      summary: Return the effective agreement text, version and any acceptance by this verified applicant or member.
       responses:
         '200': { $ref: '#/components/responses/Agreement' }
         default: { $ref: '#/components/responses/Error' }
@@ -528,11 +528,15 @@ components:
     Id: { type: string, format: uuid }
     MembershipStatus: { type: string, enum: [pending_activation, active, suspended, terminated] }
     ApplicationInput:
-      description: Profile input at first submission, optionally including an original Agent invitation. Retries cannot reassign it.
+      required: [agreement_id, accepted]
+      description: Application and affirmative acceptance, optionally including an original Agent invitation. Retries cannot reassign it.
       type: object
       allOf:
         - $ref: '#/components/schemas/ProfileFields'
       properties:
+        agreement_id: { $ref: '#/components/schemas/Id' }
+        accepted: { const: true }
+        application_revision: { type: integer, minimum: 1, description: Required when responding to an information request. }
         invitation_code: { type: string, pattern: '^a-[a-f0-9]{32}$' }
       unevaluatedProperties: false
     ProfileInput:
@@ -556,13 +560,18 @@ components:
         programme_code: { type: string }
         agent_id: { $ref: '#/components/schemas/Id' }
         membership_status: { $ref: '#/components/schemas/MembershipStatus' }
-        state: { enum: [registration_required, submitted, rejected, agreement_unavailable, agreement_required, pending_activation, active, suspended] }
+        email: { type: string, format: email }
+        activation_blocker: { type: [string, 'null'] }
+        state: { enum: [registration_required, submitted, information_requested, rejected, agreement_unavailable, agreement_required, pending_activation, active, suspended] }
     Application:
       type: object
       required: [application_id, status, submitted_at]
       properties:
         application_id: { $ref: '#/components/schemas/Id' }
-        status: { enum: [submitted, approved, rejected] }
+        status: { enum: [submitted, information_requested, approved, rejected] }
+        profile: { $ref: '#/components/schemas/ProfileFields' }
+        revision: { type: integer }
+        information_request: { type: [string, 'null'] }
         submitted_at: { type: string, format: date-time }
         reviewed_at: { type: [string, 'null'], format: date-time }
         membership_status:

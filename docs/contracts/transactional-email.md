@@ -2,6 +2,8 @@
 
 FeedX owns recipient selection, sender identity, templates and the delivery ledger. The reusable renderer produces HTML and plain text. The provider interface accepts the rendered message and an idempotency key. Resend is the first adapter. Verification secrets, passwords and message bodies never enter the application delivery ledger. Provider-side processing and retention require owner review.
 
+Staging issues six-digit email codes. Agent registration, setup and recovery apply their own five-minute challenge limit and 60-second resend cooldown. Staff invitation, recovery and email-change links retain the shared provider expiry and secure link templates. Crew passcodes use a separate authority.
+
 ## Sender and environment setup
 
 | Brand | Sender | Trusted resolution | Staging destination |

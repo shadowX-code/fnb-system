@@ -38,7 +38,7 @@ function readPasswordAuth(action, data) {
   const fields = passwordFields[action];
   if (Object.keys(data).length !== fields.length || fields.some((field) => !Object.hasOwn(data, field))) throw Error();
   if ("purpose" in data && !passwordPurposes.has(data.purpose)) throw Error();
-  if ("code" in data && (typeof data.code !== "string" || !/^\d{6,10}$/.test(data.code))) throw Error();
+  if ("code" in data && (typeof data.code !== "string" || !/^\d{6}$/.test(data.code))) throw Error();
   if ("password" in data && (typeof data.password !== "string" || !data.password.isWellFormed() ||
     [...data.password].length < 12 || new TextEncoder().encode(data.password).length > 72)) throw Error();
   return { ...data, email: normalizedEmail(data.email) };
@@ -122,7 +122,7 @@ export function createPortalHandler({
         if (typeof data.email !== "string" || data.email.length > 254 ||
           !/^[^\s@]+@[^\s@]+[.][^\s@]+$/.test(data.email.trim()) ||
           Object.keys(data).length !== (action === "verify_auth" ? 2 : 1) ||
-          (action === "verify_auth" && (typeof data.code !== "string" || !/^\d{6,10}$/.test(data.code)))) throw Error();
+          (action === "verify_auth" && (typeof data.code !== "string" || !/^\d{6}$/.test(data.code)))) throw Error();
       } catch {
         return error(400, "invalid_request", "Check the sign-in details.");
       }

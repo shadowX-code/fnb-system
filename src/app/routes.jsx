@@ -467,7 +467,7 @@ export const routeDetails = {
   factory_agentship_orders: { component: FactoryWorkspacePage, permission: "factory_agents.view", props: { initialTab: "agentship-orders" } },
   factory_agentship_consignment: { component: FactoryWorkspacePage, permission: "factory_agents.view", props: { initialTab: "agentship-consignment" } },
   factory_agentship_settlements: { component: FactoryWorkspacePage, permission: "factory_agents.view", props: { initialTab: "agentship-settlements" } },
-  factory_agent_programme: { component: FactoryWorkspacePage, permission: "factory_agent_programme.view", props: { initialTab: "agent-programme" } },
+  factory_agent_programme: { component: FactoryWorkspacePage, permission: "factory_agent_programme.view OR factory_agents.view", props: { initialTab: "agent-programme" } },
   factory_product_feedback: { component: FactoryWorkspacePage, permission: "factory_product_feedback.view", props: { initialTab: "product-feedback" } },
   factory_petty_cash: {
     description: "Manage the Factory physical-cash ledger, draft transactions and posted corrections.",

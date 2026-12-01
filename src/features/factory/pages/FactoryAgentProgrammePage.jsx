@@ -1,3 +1,4 @@
+import ProgrammeAgreements from "./ProgrammeAgreements.jsx";
 import ProgrammePaymentSettings from "./ProgrammePaymentSettings.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
@@ -127,6 +128,16 @@ function NewProgrammeModal({ onClose, onCreate, busy, error }) {
 }
 
 export default function FactoryAgentProgrammePage() {
+  const {can}=useFactoryPermissions();
+  if (!can("factory_agent_programme.view") && can("factory_agents.view")) return <div className="space-y-4">
+    <PageHeader section="Agentship" title="Programme Settings" />
+    <AdminUnderlineTabs tabs={[{label:"Agreements",value:"agreements"}]} value="agreements" ariaLabel="Programme settings" onChange={()=>{}} />
+    <ProgrammeAgreements manage={can("factory_agents.manage")} />
+  </div>;
+  return <PolicySettings />;
+}
+
+function PolicySettings() {
   const { can } = useFactoryPermissions();
   const manage = can("factory_agent_programme.manage");
   const [data, setData] = useState(null);
@@ -241,17 +252,18 @@ export default function FactoryAgentProgrammePage() {
           <Select wrapValue label="Programme" value={programme.id} disabled={limited || dirty}
             options={data.programmes.map((item) => [item.id, item.policies[0]?.name || item.slug])}
             onChange={(id) => { setProgrammeId(id); setPolicyId(""); setEdited(null); setDateError(""); setError(""); setStatus(""); }} />
-          {policy && <Select wrapValue label="Policy version" value={policy.id} disabled={limited || dirty}
+          {policy && tab!=="agreements" && <Select wrapValue label="Policy version" value={policy.id} disabled={limited || dirty}
             options={programme.policies.map((item) => [
               item.id, `Version ${item.version} · ${policyState(item)}${item.effective_from ? ` · ${formatDateDisplay(item.effective_from)}` : ""}`,
             ])}
             onChange={(id) => { setPolicyId(id); setEdited(null); setDateError(""); setError(""); setStatus(""); }} />}
-        {manage && policy && !draft && <button className="btn-secondary" disabled={limited} type="button" onClick={() => run("start")}>Start Next Draft</button>}
+        {tab!=="agreements" && manage && policy && !draft && <button className="btn-secondary" disabled={limited} type="button" onClick={() => run("start")}>Start Next Draft</button>}
       </section>
       {!policy && <p role="status">No policy version is available for this programme.</p>}
       {policy && <>
-      <AdminUnderlineTabs tabs={settingsTabs} value={tab} onChange={setTab} ariaLabel="Programme settings" />
-      <form className="space-y-4" onInvalidCapture={(event) => {
+      <AdminUnderlineTabs tabs={can("factory_agents.view") ? [...settingsTabs,{label:"Agreements",value:"agreements"}] : settingsTabs} value={tab} onChange={setTab} ariaLabel="Programme settings" />
+      {tab==="agreements" && <ProgrammeAgreements key={programme.id} programme={programme.id} manage={can("factory_agents.manage")} />}
+      <form hidden={tab==="agreements"} className="space-y-4" onInvalidCapture={(event) => {
         const control = event.target;
         if (control !== event.currentTarget.querySelector("input:invalid, select:invalid, textarea:invalid")) return;
         const disclosure = control.closest("details");

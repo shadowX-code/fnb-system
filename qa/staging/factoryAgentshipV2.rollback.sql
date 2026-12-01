@@ -142,7 +142,7 @@ begin
   insert into factory_agent_programme.referral_clearances values(v_policy,v_at-interval '1 day','Fixture verified sales','Fixture net product basis','Fixture approval only');
   invitation:=public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','agent_invitation','{}')->>'code';
   assert invitation~'^a-[a-f0-9]{32}$';
-  args:=profile_data||jsonb_build_object('invitation_code',invitation);
+  args:=profile_data||jsonb_build_object('invitation_code',invitation,'accepted',true,'agreement_id',v_agreement);
   app:=(public.factory_agent_portal_v1(v_slug,v_issuer,'new-partner','child@example.test','register',args)->>'application_id')::uuid;
   assert (public.factory_agent_portal_v1(v_slug,v_issuer,'new-partner','child@example.test','register',args)->>'application_id')::uuid=app;
   begin

@@ -76,18 +76,18 @@ begin
   agreement:=(public.factory_agents_admin_command(programme,'publish_agreement',null,null,
     jsonb_build_object('title','QA ONLY Non-binding agreement','terms','Illustrative Staging acceptance only','effective_from',day))->>'id')::uuid;
 
-  application:=(public.factory_agent_portal_v1(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','register',customer_profile)->>'application_id')::uuid;
+  application:=(public.factory_agent_portal_v1(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','register',customer_profile||jsonb_build_object('agreement_id',agreement,'accepted',true))->>'application_id')::uuid;
   agent:=(public.factory_agents_admin_command(programme,'approve',application,null,jsonb_build_object('customer_id',customer))->>'id')::uuid;
   perform public.factory_agent_portal_v1(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','accept_agreement',
     jsonb_build_object('agreement_id',agreement,'accepted',true));
-  perform public.factory_agents_admin_command(programme,'activate',agent,1);
+  assert (select status='active' from factory_agent_programme.agents where id=agent);
   perform public.factory_agents_admin_command(programme,'update',agent,2,jsonb_build_object('customer_id',customer,
     'consignment_approval','approved','consignment_limit_packs',20));
-  application:=(public.factory_agent_portal_v1(slug,issuer,'trade-fixture-b-'||suffix,'trade-b@example.test','register',customer_profile)->>'application_id')::uuid;
+  application:=(public.factory_agent_portal_v1(slug,issuer,'trade-fixture-b-'||suffix,'trade-b@example.test','register',customer_profile||jsonb_build_object('agreement_id',agreement,'accepted',true))->>'application_id')::uuid;
   other_agent:=(public.factory_agents_admin_command(programme,'approve',application,null,jsonb_build_object('customer_id',other_customer))->>'id')::uuid;
   perform public.factory_agent_portal_v1(slug,issuer,'trade-fixture-b-'||suffix,'trade-b@example.test','accept_agreement',
     jsonb_build_object('agreement_id',agreement,'accepted',true));
-  perform public.factory_agents_admin_command(programme,'activate',other_agent,1);
+  assert (select status='active' from factory_agent_programme.agents where id=other_agent);
 
   response:=public.factory_agentship_payment_settings(programme,jsonb_build_object('bank_name','QA Bank',
     'account_holder','QA Programme','account_number','QA001','instructions','Quote order number'));

@@ -26,11 +26,11 @@ An accepted auth-start request deliberately returns the same response for unknow
 ## Flow
 
 1. Existing password users sign in with `POST /idamans/auth/password/sign-in` using email and password. The gateway confirms the Agent role and programme. For new applicants, collect email and a password, then send `POST /idamans/auth/password/start` with purpose `register`. FeedX can reserve a new portal-only Auth account and request an email code. Responses are generic across eligible and ineligible addresses.
-2. Send `POST /idamans/auth/password/complete` with the email, code, chosen password and the original purpose. Only registration returns a session. Existing passwordless agents use `setup` and password users use `reset`. Both flows require a fresh code and keep the original Auth subject and membership. On success, send the user to password sign-in. Store tokens server-side, then call `GET /idamans/session` with the access token to resolve the user's destination. Keep pending passwords only in browser memory. Use at least 12 characters and at most 72 UTF-8 bytes, preserving spaces. Legacy email-only routes are deprecated and are available only until the identity sets its password.
-3. For `registration_required`, collect contact/business details and sales channels. Submit `POST /idamans/applications`. Use `GET /idamans/application` for the caller's current status. Verified sign-in supplies the email.
-4. In FeedX Factory → Agentship → Agents → Applications, an authorized reviewer approves or rejects the application. Approval creates a separate membership pending activation and can link an existing Factory Customer.
-5. For `agreement_required`, fetch `GET /idamans/agreement`, display the exact version and text, then submit `POST /idamans/agreement/accept` with its agreement ID and explicit acceptance. For `agreement_unavailable`, display operator setup pending.
-6. In Registered Agents, activate the membership once the current agreement is accepted. On sign-in or refresh, an `active` session may fetch its profile, effective policy, catalogue and product pricing. A newer agreement can interrupt commercial access until accepted. Suspension and termination block commercial access.
+2. Send `POST /idamans/auth/password/complete` with the email, six-digit code, chosen password and the original purpose. Only registration returns a session. Existing passwordless agents use `setup` and password users use `reset`. Agent challenges expire five minutes after delivery and enforce a 60-second resend interval. Both flows require a fresh code and keep the original Auth subject and membership. On success, send the user to password sign-in. Store tokens server-side, then call `GET /idamans/session` with the access token to resolve the user's destination. Keep pending passwords only in browser memory. Use at least 12 characters and at most 72 UTF-8 bytes, preserving spaces. Legacy email-only routes are deprecated and are available only until the identity sets its password.
+3. For `registration_required`, fetch `GET /idamans/agreement`. Collect the profile once. Submit its fields, the displayed `agreement_id` and explicit `accepted: true` to `POST /idamans/applications`. Missing or stale terms prevent submission.
+4. For `information_requested`, load `GET /idamans/application`. Show the information request, prefill the saved profile and send the corrected application with its `application_revision` and current acceptance. Rejection reasons are private staff notes.
+5. If terms change, `agreement_required` returns the applicant to the effective agreement. Record renewed acceptance through `POST /idamans/agreement/accept`. Individually issued supplements follow any required standard acceptance.
+6. Approve & Activate uses one programme-locked Admin command. The session becomes active at the effective entry rank when prerequisites are satisfied. Show `activation_blocker` for an approved pending membership. Refresh session status while waiting and on return to the tab. An active session opens the dashboard. Suspension and termination still block commercial access.
 7. Fetch `/idamans/policy`, then `/idamans/catalogue` and `/idamans/pricing?sku_id=…`. Render prices as decimal MYR per programme pack. Clear the catalogue cursor after a policy version change. An unavailable published policy or SKU returns 404.
 
 ### Request and response examples
@@ -57,7 +57,7 @@ Host: ujkzdaaadnvcfayuldmh.supabase.co
 Authorization: Bearer <portal-access-token>
 Content-Type: application/json
 
-{"kind":"business","contact_name":"Example Agent","business_name":"Example Retail","sales_channels":["Retail","Online"]}
+{"kind":"business","contact_name":"Example Agent","business_name":"Example Retail","sales_channels":["Retail","Online"],"accepted":true,"agreement_id":"9d999999-9999-4999-8999-999999999999"}
 ```
 
 ```json
@@ -97,7 +97,7 @@ An active Agent with the current agreement can read `GET /idamans/workspace`. Th
 - Use the consolidated Agent module for portal views and same-origin session handling. Synthetic application, agreement and price examples support local development. Portal identity and the application are separate steps.
 - **Phase 2C** checks the existing Staging Supabase email delivery path and that the Confirm Signup and Magic Link templates provide the email code for this flow. Preserve Employee invite/reset behavior. Configure the Staging gateway for `idamans` and the approved mailbox digests, then run live send, verify, refresh and logout with those identities. Confirm an Employee email cannot be claimed and the Agent token cannot make direct Data API calls with a database role.
 - Verify missing, expired, wrong-environment, ordinary Admin and Crew tokens are denied. Sign in two separate agents and verify neither can read the other's profile or another programme's data.
-- Register an individual and business, replay the same request, reject a changed duplicate and verify status reads. Exercise rejection, approval with existing Customer linkage, acceptance of the applicable agreement, activation, successor agreement, suspension, reactivation and termination.
+- Register an individual and business, replay the same request, reject a changed duplicate and verify status reads. Exercise rejection, current acceptance, information requests, approval with existing Customer linkage and automatic activation, successor agreement, suspension, reactivation and termination.
 - Verify 404 with no published policy, then test pricing using an approved fixture. Confirm one warehouse Pack contains six 20g sachets and callers cannot override prices, tier, approval or the effective clock.
 - Verify the gateway responses are private and non-cacheable and the portal keeps tokens out of URLs, logs and browser storage.
 

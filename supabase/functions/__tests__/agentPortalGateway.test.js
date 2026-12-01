@@ -80,10 +80,11 @@ describe("Agent Portal gateway", () => {
     expect(request.status).toBe(202);
     expect(await request.json()).toEqual({ state: "code_requested" });
     expect(startPassword).toHaveBeenCalledExactlyOnceWith("idamans", "agent@example.test", "reset");
+    expect((await handler(post("complete", { email, purpose: "reset", code: "00123456", password }))).status).toBe(400);
     completePassword.mockResolvedValueOnce({ state: "password_updated" });
-    const response = await handler(post("complete", { email, purpose: "reset", code: "00123456", password }));
+    const response = await handler(post("complete", { email, purpose: "reset", code: "001234", password }));
     expect(await response.json()).toEqual({ state: "password_updated" });
-    expect(completePassword).toHaveBeenCalledExactlyOnceWith("idamans", "agent@example.test", "00123456", password, "reset");
+    expect(completePassword).toHaveBeenCalledExactlyOnceWith("idamans", "agent@example.test", "001234", password, "reset");
     startPassword.mockResolvedValueOnce("limited");
     expect((await handler(post("start", { email, purpose: "register" }))).status).toBe(429);
   });

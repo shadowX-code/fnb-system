@@ -128,11 +128,11 @@ describe("Agent password auth", () => {
     const { identity, createUser, passwordAuth, signInWithOtp, signInWithPassword } = fixture();
     passwordAuth.challenge.mockResolvedValueOnce({ state: "new" }).mockResolvedValueOnce({ subject: sub, reservation: "issued" });
     await identity.startPassword(programme, email, "register");
-    expect(createUser).toHaveBeenCalledExactlyOnceWith({ email, email_confirm: false, role, app_metadata: metadata });
+    expect(createUser).toHaveBeenCalledExactlyOnceWith({ email, email_confirm: false, role, app_metadata: { ...metadata, feedx_agent_password_registration: true } });
     expect(signInWithOtp).toHaveBeenCalledExactlyOnceWith({ email, options: { shouldCreateUser: false } });
     expect(passwordAuth.challenge.mock.lastCall).toEqual([programme, email, "register", "confirm", { reservation: "issued" }]);
     const password = "  fixture-password  ";
-    const code = "01234567";
+    const code = "012345";
     const providerToken = createHash("sha224").update(email + code).digest("hex");
     const fingerprint = createHash("sha256").update(providerToken).digest("hex");
     expect(await identity.completePassword(programme, email, code, password, "register")).toEqual(session);

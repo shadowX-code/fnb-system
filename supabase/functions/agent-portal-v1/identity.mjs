@@ -62,15 +62,16 @@ export function createPortalIdentity({
 
   async function authenticate(token, programme) {
     const { payload, user } = await verifiedAccount(token, programme);
+    if (user.app_metadata.feedx_agent_password_registration === true && user.app_metadata[passwordMarker] !== true) throw Error();
     if (user.app_metadata[passwordMarker] === true &&
       (!passwordMethod(payload) || !uuid.test(payload.session_id ?? "") ||
         !await passwordAuth.activeSession(programme, user.email, user.id, payload.session_id))) throw Error();
     return { issuer, subject: user.id, email: user.email };
   }
 
-  async function provision(programme, email) {
+  async function provision(programme, email, registration = false) {
     const { data, error } = await createUser({ email, email_confirm: false, role: authRole,
-      app_metadata: { feedx_identity: authRealm, feedx_agent_programme: programme } });
+      app_metadata: { feedx_identity: authRealm, feedx_agent_programme: programme, ...(registration && {feedx_agent_password_registration:true}) } });
     const user = data?.user;
     return !error && user?.role === authRole && await lookup(programme, email, user.id) === "portal";
   }
@@ -120,7 +121,7 @@ export function createPortalIdentity({
       if (!await allowsEmail(email)) return;
       let challenge = await passwordAuth.challenge(programme, email, purpose, "reserve");
       if (purpose === "register" && challenge?.state === "new") {
-        await provision(programme, email);
+        await provision(programme, email, true);
         // A concurrent request can have provisioned the same email. The
         // reservation re-checks whose identity won and serializes delivery.
         challenge = await passwordAuth.challenge(programme, email, purpose, "reserve");

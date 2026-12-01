@@ -42,10 +42,10 @@ export function authMessages({user,email_data:d}, {supabaseUrl, origins, agentPu
     if (!to || /[\r\n,;]/.test(to)) throw Error("Invalid recipient");
     if (type.endsWith("_notification")) template=render(brand,title,"If you did not make this change, contact your account administrator.");
     else if ((brand==="idamans" && ["magiclink","signup","email","recovery"].includes(type)) || type==="reauthentication") {
-      if (!/^\d{6,10}$/.test(token)) throw Error("Missing verification code");
+      if (!(brand==="idamans" ? /^\d{6}$/ : /^\d{6,10}$/).test(token)) throw Error("Missing verification code");
       const agentTitle={register:"Verify your Agent registration",setup:"Set your Agent password",reset:"Reset your Agent password"};
       const heading=brand==="idamans" ? (agentTitle[agentPurpose] || (type==="recovery" ? agentTitle.reset : "Your Agent verification code")) : title;
-      template=render(brand,heading,"Enter this one-time code in the screen where you started. Never share it with anyone.",{code:token});
+      template=render(brand,heading,agentTitle[agentPurpose] && brand==="idamans" ? "Enter this six-digit code within five minutes on the screen where you started. Never share it with anyone." : "Enter this one-time code in the screen where you started. Never share it with anyone.",{code:token});
     } else {
       const redirect=new URL(d.redirect_to || origins[brand][0]);
       if (!origins[brand].includes(redirect.origin) || redirect.username || redirect.password || !hash) throw Error("Unrecognized confirmation destination");

@@ -13,7 +13,7 @@ const agent = {
   email: "agent@example.test",
   app_metadata: { feedx_identity: "agent_portal_v1", feedx_agent_programme: "idamans" },
 };
-const data = { token: "01827364", token_hash: "fixture-hash", email_action_type: "magiclink" };
+const data = { token: "018273", token_hash: "fixture-hash", email_action_type: "magiclink" };
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
 function signingSecret() {
@@ -117,7 +117,7 @@ Deno.test("signed Auth hooks use distinct senders and preserve codes, callback l
   assert.equal(f.sent[0].key, f.sent[1].key);
   assert.equal(f.sent[1].authorization, "Bearer test-agent");
   assert.equal(f.sent[1].body.from, sender.idamans);
-  assert.match(f.sent[1].body.text, /01827364/);
+  assert.match(f.sent[1].body.text, /018273/);
   assert.match(f.sent[1].body.subject, /registration/);
   assert.deepEqual(f.sent[1].body.tags, [
     { name: "feedx_service", value: "transactional_email_staging" },
@@ -133,7 +133,7 @@ Deno.test("signed Auth hooks use distinct senders and preserve codes, callback l
   assert.equal(f.sent[2].body.from, sender.feedx);
   assert.match(f.sent[2].body.text, /type=recovery/);
   assert.ok(f.sent[2].body.text.includes(encodeURIComponent(redirect)));
-  assert.doesNotMatch(JSON.stringify(f.calls), /01827364|fixture-hash|@example.test/);
+  assert.doesNotMatch(JSON.stringify(f.calls), /018273|fixture-hash|@example.test/);
 });
 
 Deno.test("secure address changes send the matching links and replay both recipient keys independently", async () => {

@@ -76,7 +76,7 @@ describe("Factory route completeness contract", () => {
     expect(sections.flatMap((section) => section.items).filter((item) => item.id === settings.id)).toEqual([settings]);
     expect(canonicalPathForRoute(settings.id)).toBe("/factory/agent-programme/settings");
     expect(salesPurchaseRoutes.find((route) => route.id === settings.id)).toMatchObject({
-      permission: "factory_agent_programme.view",
+      permission: "factory_agent_programme.view OR factory_agents.view",
       props: { initialTab: "agent-programme" },
     });
   });

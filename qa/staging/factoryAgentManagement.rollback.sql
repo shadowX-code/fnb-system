@@ -48,12 +48,18 @@ begin
   select (entry->>'id')::uuid into strict v_programme
     from jsonb_array_elements(public.factory_agent_programme_admin_read()->'programmes') entry where entry->>'slug'=v_slug;
   assert public.factory_agents_admin_read(v_programme)->>'programme_id'=v_programme::text;
-  v_agreement := (public.factory_agents_admin_command(v_programme,'publish_agreement',null,null,
-    jsonb_build_object('title','QA Agreement','terms','Fixture terms for acceptance only.','effective_from',v_today))->>'id')::uuid;
   execute 'reset role';
+  insert into factory_agent_programme.agreements(programme_id,version,title,terms,effective_from,published_by)
+    select v_programme,1,'Fixture agreement','Nonbinding fixture terms.',v_today-5,id from public.employees where auth_user_id=v_admin returning id into v_agreement;
 
   execute 'set local role service_role';
   assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'session')->>'state'='registration_required';
+  assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'agreement')->>'id'=v_agreement::text;
+  begin
+    perform public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'register',v_profile);
+    raise exception 'Submission skipped agreement acceptance.';
+  exception when object_not_in_prerequisite_state then null; end;
+  v_profile:=v_profile||jsonb_build_object('accepted',true,'agreement_id',v_agreement);
   v_application := (public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'register',v_profile)->>'application_id')::uuid;
   assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'register',v_profile)->>'application_id'=v_application::text;
   begin
@@ -67,11 +73,42 @@ begin
   exception when no_data_found then null;
   end;
   v_rejected := (public.factory_agent_portal_v1(v_slug,v_issuer,'qa-rejected-subject','rejected@example.test','register',
-    '{"kind":"individual","contact_name":"Rejected Fixture","sales_channels":[]}'::jsonb)->>'application_id')::uuid;
+    '{"kind":"individual","contact_name":"Rejected Fixture","sales_channels":[]}'::jsonb||jsonb_build_object('accepted',true,'agreement_id',v_agreement))->>'application_id')::uuid;
   execute 'reset role';
 
   execute 'set local role authenticated';
   assert public.factory_agents_admin_command(v_programme,'reject',v_rejected,null,'{"reason":"Internal fixture reason"}')->>'status'='rejected';
+  perform public.factory_agents_admin_command(v_programme,'request_information',v_application,1,'{"reason":"Confirm your contact."}');
+  execute 'reset role';
+  execute 'set local role service_role';
+  row_data:=public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'application');
+  assert row_data->>'information_request'='Confirm your contact.' and row_data#>>'{profile,contact_name}'='Fixture Agent';
+  assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'session')->>'state'='information_requested';
+  perform public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'register',v_profile||jsonb_build_object('application_revision',2));
+  execute 'reset role';
+  -- Roll back an isolated missing-acceptance legacy applicant through the original table shape.
+  begin
+    insert into factory_agent_programme.applications(programme_id,issuer,subject,profile,verified_at)
+      values(v_programme,v_issuer,'legacy-pending',v_profile,clock_timestamp()) returning id into v_rejected;
+    begin
+      perform public.factory_agents_admin_command(v_programme,'approve_activate',v_rejected,1);
+      raise exception 'Legacy applicant bypassed current acceptance.';
+    exception when object_not_in_prerequisite_state then null; end;
+    raise sqlstate 'ZX001';
+  exception when sqlstate 'ZX001' then null; end;
+  execute 'set local role authenticated';
+  v_agreement:=(public.factory_agents_admin_command(v_programme,'publish_agreement',null,null,
+    jsonb_build_object('title','Updated fixture','terms','Nonbinding changed terms.','effective_from',v_today))->>'id')::uuid;
+  begin
+    perform public.factory_agents_admin_command(v_programme,'approve_activate',v_application,3);
+    raise exception 'Outdated terms allowed approval.';
+  exception when object_not_in_prerequisite_state then null; end;
+  execute 'reset role';
+  execute 'set local role service_role';
+  assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'session')->>'state'='agreement_required';
+  perform public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'accept_agreement',jsonb_build_object('agreement_id',v_agreement,'accepted',true));
+  execute 'reset role';
+  execute 'set local role authenticated';
   v_agent := (public.factory_agents_admin_command(v_programme,'approve',v_application,null,
     jsonb_build_object('customer_id',v_customer))->>'id')::uuid;
   begin
@@ -83,7 +120,7 @@ begin
   assert (select customer_id from factory_agent_programme.agents where programme_id=v_programme and id=v_agent)=v_customer;
 
   execute 'set local role service_role';
-  assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'session')->>'state'='agreement_required';
+  assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'session')->>'state'='pending_activation';
   row_data := public.factory_agent_portal_v1(v_slug,v_issuer,'qa-rejected-subject','rejected@example.test','application');
   assert row_data->>'status'='rejected' and not (row_data ? 'review_reason');
   begin
@@ -99,7 +136,7 @@ begin
   end;
   row_data := public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'accept_agreement',
     jsonb_build_object('agreement_id',v_agreement,'accepted',true));
-  assert row_data->>'version'='1' and row_data->>'accepted_at' is not null;
+  assert row_data->>'version'='2' and row_data->>'accepted_at' is not null;
   assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'accept_agreement',
     jsonb_build_object('agreement_id',v_agreement,'accepted',true))->>'accepted_at'=row_data->>'accepted_at';
   assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'session')->>'state'='pending_activation';
@@ -110,9 +147,7 @@ begin
   v_settings := jsonb_set(v_settings,'{products}',jsonb_build_array(jsonb_build_object('sku_id',v_sku,'qualifying_packs_per_unit',1,'reference_price',19.95,
     'overrides','{"consignment":{"kind":"fixed","value":12.5}}'::jsonb)));
   execute 'set local role authenticated';
-  assert public.factory_agents_admin_command(v_programme,'activate',v_agent,1)->>'status'='active';
-  assert public.factory_agents_admin_command(v_programme,'update',v_agent,2,
-    jsonb_build_object('consignment_approval','approved','consignment_limit_packs',5,'customer_id',v_customer))->>'status'='active';
+
   assert public.factory_agent_programme_admin_prices(v_policy,v_settings)->v_sku::text->'wholesale'->>'unit_amount'='13.97';
   assert public.factory_agent_programme_admin_prices(v_policy,v_settings)->v_sku::text->'consignment'->>'rule_source'='product_override';
   perform public.factory_agent_programme_admin_save('save',v_programme,v_policy,1,
@@ -122,6 +157,13 @@ begin
 
   execute 'set local role service_role';
   assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'session')->>'state'='active';
+  execute 'reset role';
+  execute 'set local role authenticated';
+  assert public.factory_agents_admin_command(v_programme,'approve_activate',v_application,null,jsonb_build_object('customer_id',v_customer))->>'id'=v_agent::text;
+  assert public.factory_agents_admin_command(v_programme,'update',v_agent,2,
+    jsonb_build_object('consignment_approval','approved','consignment_limit_packs',5,'customer_id',v_customer))->>'status'='active';
+  execute 'reset role';
+  execute 'set local role service_role';
   assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'profile')->'profile'->>'email'=v_email;
   assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'policy')->>'consignment_limit_packs'='5';
   assert jsonb_array_length(public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'catalogue')->'items')=1;
@@ -137,6 +179,17 @@ begin
   execute 'reset role';
 
   execute 'set local role authenticated';
+  declare individual uuid;
+  begin
+    individual:=(public.factory_agents_admin_command(v_programme,'issue_agreement',v_agent,null,
+      jsonb_build_object('title','QA individual terms','terms','Nonbinding individual supplement.','effective_from',v_today))->>'id')::uuid;
+    execute 'reset role'; execute 'set local role service_role';
+    assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'session')->>'state'='agreement_required';
+    assert public.factory_agent_portal_v1(v_slug,v_issuer,'unrelated','other@example.test','agreement')->>'id'=v_agreement::text;
+    perform public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'accept_agreement',jsonb_build_object('agreement_id',individual,'accepted',true));
+    assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'session')->>'state'='active';
+    execute 'reset role'; execute 'set local role authenticated';
+  end;
   assert public.factory_agents_admin_command(v_programme,'suspend',v_agent,3,'{"reason":"Fixture suspension"}')->>'status'='suspended';
   execute 'reset role';
   execute 'set local role service_role';
@@ -158,7 +211,7 @@ begin
   end;
   execute 'reset role';
 
-  assert (select count(*) from factory_agent_programme.agreement_acceptances where programme_id=v_programme)=1;
+  assert (select count(*) from factory_agent_programme.agreement_acceptances where programme_id=v_programme)=4;
   begin
     update factory_agent_programme.agreements set terms='Changed fixture' where id=v_agreement;
     raise exception 'Published agreement evidence was edited.';

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Plus } from "lucide-react";
+import Drawer from "../../../components/ui/Drawer.jsx";
+import { AgreementModal } from "./ProgrammeAgreements.jsx";
 import AdminFilterToolbar from "../../../components/layout/AdminFilterToolbar.jsx";
 import AdminSearchField from "../../../components/forms/AdminSearchField.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
@@ -12,19 +13,16 @@ import Field from "../../../components/forms/AdminFormField.jsx";
 import { FactoryDataSurface, FactoryTable } from "../components/FactoryDataDisplay.jsx";
 import FactoryPagination from "../components/FactoryPagination.jsx";
 import FactoryRowActions from "../components/FactoryRowActions.jsx";
-import FeedXDatePicker from "../components/FeedXDatePicker.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
 import useFactoryPermissions from "../hooks/useFactoryPermissions.js";
-import { formatDateDisplay } from "../utils/factoryDates.js";
 import { formatOperationalMoment } from "../../../lib/dateTime.js";
 
 const tabs = [
   { value: "applications", label: "Applications" },
   { value: "agents", label: "Registered Agents" },
-  { value: "agreements", label: "Agreements" },
 ];
 const labels = {
-  submitted: "Submitted", approved: "Approved", rejected: "Rejected", pending_activation: "Pending activation",
+  information_requested: "Information requested", submitted: "Submitted", approved: "Approved", rejected: "Rejected", pending_activation: "Pending activation",
   active: "Active", suspended: "Suspended", terminated: "Terminated", pending: "Pending", declined: "Declined",
 };
 const tones = { submitted: "blue", approved: "green", rejected: "red", pending_activation: "amber", active: "green", suspended: "amber", terminated: "gray" };
@@ -33,7 +31,6 @@ const membershipActions = {
   suspended: ["reactivate", "terminate"], terminated: [],
 };
 const actionLabels = { approve: "Approve", reject: "Reject", activate: "Activate", suspend: "Suspend", reactivate: "Reactivate", terminate: "Terminate", update: "Save", publish_agreement: "Publish Agreement" };
-const newAgreement = { title: "", terms: "", effective_from: "" };
 const errorClass = "type-body-sm font-semibold text-danger";
 
 function AgentStatus({ state }) {
@@ -106,8 +103,7 @@ function DecisionModal({ record, action, programme, tiers, onSave, onClose, busy
     }}>
       <ProfileDetails profile={record.profile} />
       {record.review_reason && <p className="type-body-sm text-text-secondary">{record.review_reason}</p>}
-      {(update || action === "approve") && <CustomerPicker programme={programme} value={customer} onChange={setCustomer} disabled={busy} />}
-      {action === "approve" && <p className="type-body-sm text-text-secondary">The approved application becomes a membership pending activation.</p>}
+      {update && <CustomerPicker programme={programme} value={customer} onChange={setCustomer} disabled={busy} />}
       {update && <div className="grid gap-3 sm:grid-cols-3">
         <SelectField label="Rank" value={tier} disabled={busy} onChange={setTier}
           options={[{ value: "", label: "Programme entry rank" }, ...tierOptions.map((item) => ({ value: item.key, label: item.name }))]} />
@@ -125,26 +121,32 @@ function DecisionModal({ record, action, programme, tiers, onSave, onClose, busy
   </Modal>;
 }
 
-function AgreementModal({ onClose, onSave, busy, error }) {
-  const [form, setForm] = useState(newAgreement);
-  return <Modal title="Publish Agent Agreement" description="The effective date and agreement terms are recorded with each acceptance."
-    size="lg" onClose={busy ? undefined : onClose} footer={
-      <><button className="btn-secondary" type="button" disabled={busy} onClick={onClose}>Cancel</button>
-        <button className="btn-primary" form="factory-agent-agreement" type="submit" disabled={busy || !form.effective_from}>Publish</button></>
-    }>
-    <form id="factory-agent-agreement" className="space-y-3" onSubmit={(event) => { event.preventDefault(); onSave("publish_agreement", null, form); }}>
-      <Field label="Agreement title">
-        <input className="control w-full" required maxLength={120} value={form.title} disabled={busy} onChange={(event) => setForm({ ...form, title: event.target.value })} />
-      </Field>
-      <Field label="Effective from"><FeedXDatePicker placeholder="Select agreement effective date" required disabled={busy}
-        value={form.effective_from} onChange={(effective_from) => setForm({ ...form, effective_from })} /></Field>
-      <Field label="Agreement terms">
-        <textarea className="control w-full" required maxLength={16000} rows={10} value={form.terms} disabled={busy}
-          onChange={(event) => setForm({ ...form, terms: event.target.value })} />
-      </Field>
-      {error && <p role="alert" className={errorClass}>{error}</p>}
-    </form>
-  </Modal>;
+function ApplicationReview({ record, programme, manage, busy, error, onClose, onSave }) {
+  const [reason,setReason]=useState("");
+  const [customer,setCustomer]=useState(null);
+  const readiness=record.readiness || {};
+  const open=manage && record.status==="submitted";
+  const mayDecline=manage && (open || record.status==="information_requested");
+  return <Drawer title="Application review" onClose={busy ? undefined : onClose} bodyClassName="space-y-4" footer={mayDecline && <>
+    <button className="btn-secondary" disabled={busy || !reason.trim()} onClick={()=>onSave("reject",record,{reason})}>Reject</button>
+    {open && <><button className="btn-secondary" disabled={busy || !reason.trim()} onClick={()=>onSave("request_information",record,{reason})}>Request Information</button>
+    <button className="btn-primary" disabled={busy || !!readiness.review_blocker || !readiness.accepted_at}
+      onClick={()=>onSave("approve_activate",record,{customer_id:customer?.id || null})}>
+      {readiness.activation_blocker ? "Approve · pending activation" : "Approve & Activate"}</button></>}
+  </>}>
+    <AgentStatus state={record.status}/><ProfileDetails profile={record.profile}/>
+    <dl className="grid gap-3 sm:grid-cols-2">{[
+      ["Verified email",readiness.verified_at ? formatOperationalMoment(readiness.verified_at) : "Verification required"],
+      ["Agreement",readiness.accepted_at ? `Version ${readiness.agreement_version} · ${formatOperationalMoment(readiness.accepted_at)}` : "Awaiting current terms"],
+      ["Initial rank",readiness.initial_rank?.name || "Unavailable"],
+      ["Activation readiness",readiness.review_blocker || readiness.activation_blocker || "Ready"],
+    ].map(([label,value])=><div key={label}><dt className="type-caption">{label}</dt><dd className="type-body-sm font-semibold">{value}</dd></div>)}</dl>
+    {record.review_reason && <p>{record.review_reason}</p>}
+    {open && <CustomerPicker programme={programme} value={customer} onChange={setCustomer} disabled={busy}/>}
+    {mayDecline && <Field label="Review note" helper="Required for information requests and rejection. The applicant sees information requests.">
+      <textarea className="control w-full" maxLength={1000} value={reason} onChange={event=>setReason(event.target.value)}/></Field>}
+    {error && <p role="alert" className={errorClass}>{error}</p>}
+  </Drawer>;
 }
 
 export default function FactoryAgentsPage() {
@@ -189,9 +191,9 @@ export default function FactoryAgentsPage() {
     setBusy(true);
     setError("");
     try {
-      await factoryService.updateFactoryAgent(modal.programme, action, record, payload);
+      const result = await factoryService.updateFactoryAgent(modal.programme, action, record, payload);
       setModal(null);
-      setNotice(action === "publish_agreement" ? "Agreement published." : "Agent record updated.");
+      setNotice(action === "approve_activate" ? (result.membership_status === "active" ? "Membership activated." : "Approved. Membership awaits the programme entry rank.") : "Agent record updated.");
       setRefresh((current) => current + 1);
     } catch (cause) {
       setError(cause.message);
@@ -210,12 +212,12 @@ export default function FactoryAgentsPage() {
       { key: "tier_key", label: "Rank", render: (row) => data?.tiers?.find((rank) => rank.key === row.tier_key)?.name || (row.tier_key ? "Previously assigned rank" : "Programme entry") },
       { key: "consignment_approval", label: "Consignment", render: (row) => <AgentStatus state={row.consignment_approval} /> },
       { key: "accepted_agreement_version", label: "Agreement", render: (row) => row.accepted_agreement_version
-        ? `Version ${row.accepted_agreement_version}${data?.current_agreement_version !== row.accepted_agreement_version ? " (earlier)" : ""}` : "Awaiting acceptance" },
+        ? `Version ${row.accepted_agreement_version}${row.required_version !== row.accepted_agreement_version ? " (earlier)" : ""}` : "Awaiting acceptance" },
       { key: "customer_name", label: "Factory Customer", render: (row) => row.customer_name || "—" },
     ] : [{ key: "submitted_at", label: "Submitted", render: (row) => formatOperationalMoment(row.submitted_at) }]),
     { key: "actions", label: "Actions", align: "right", render: (row) => {
-      const actions = tab === "agents" ? membershipActions[row.status] || [] : row.status === "submitted" ? ["approve", "reject"] : [];
-      return <FactoryRowActions onView={() => show("view", row)} primaryAction={manage && tab === "agents" && row.status !== "terminated"
+      const actions = tab === "agents" ? membershipActions[row.status] || [] : [];
+      return <FactoryRowActions onView={() => show(tab === "applications" ? "review" : "view", row)} primaryAction={manage && tab === "agents" && row.status !== "terminated"
         ? { label: "Manage", onClick: () => show("update", row) } : undefined}
         secondaryActions={manage ? actions.map((action) => ({
           label: actionLabels[action], destructive: ["reject", "terminate"].includes(action), onClick: () => show(action, row),
@@ -224,13 +226,11 @@ export default function FactoryAgentsPage() {
   ];
 
   return <div className="space-y-5">
-    <PageHeader section="Agentship" title="Agents" description="Review applications and manage programme memberships and agreements."
-      actions={manage && tab === "agreements" && programmeId && <button className="btn-primary" type="button"
-        onClick={() => show("publish_agreement", null)}><Plus size={15} /> New Agreement Version</button>} />
+    <PageHeader section="Agentship" title="Agents" description="Review applications and manage programme memberships." />
     <AdminUnderlineTabs tabs={tabs} value={tab} ariaLabel="Agents sections"
       onChange={(value) => { setTab(value); setPage(1); setSearch(""); setNotice(""); }} />
     <AdminFilterToolbar compact
-      search={tab !== "agreements" && <AdminSearchField label="Find an agent" placeholder="Name or email" maxLength={120} value={search}
+      search={<AdminSearchField label="Find an agent" placeholder="Name or email" maxLength={120} value={search}
         onChange={(value) => { setPage(1); setSearch(value); }} />}
       filters={<SelectField label="Programme" value={programmeId || ""}
         options={(result?.data?.programmes || []).map((item) => ({ value: item.id, label: item.name }))}
@@ -238,27 +238,20 @@ export default function FactoryAgentsPage() {
     {notice && <p role="status" className="type-body-sm font-semibold">{notice}</p>}
     {readError ? <div role="alert" className={errorClass}>{readError} <button className="btn-secondary" type="button"
       onClick={() => setRefresh((current) => current + 1)}>Retry</button></div> : <FactoryDataSurface>
-      {tab === "agreements" ? <FactoryTable mobileLayout="stack" loading={loading} rows={data?.agreements || []} emptyTitle="No agreement versions" emptyDescription={null}
-        columns={[
-          { key: "title", label: "Agreement" },
-          { key: "version", label: "Version" },
-          { key: "effective_from", label: "Effective from", render: (row) => formatDateDisplay(row.effective_from) },
-          { key: "status", label: "Status", render: (row) => <StatusBadge status={row.version === data?.current_agreement_version
-            ? "Active" : row.effective_from > data?.today ? "Scheduled" : "Superseded"} /> },
-          { key: "actions", label: "Actions", align: "right", render: (row) => <FactoryRowActions onView={() => show("agreement", row)} /> },
-        ]} /> : <>
         <FactoryTable mobileLayout="stack" loading={loading} rows={rows} columns={columns} emptyDescription={search.trim() ? "Try another name or email." : null} emptyTitle={search.trim() ? "No matching agents" : tab === "agents" ? "No registered agents" : "No applications"} />
         <FactoryPagination compact page={page} total={data?.total} loading={loading} onPageChange={setPage} />
-      </>}
     </FactoryDataSurface>}
-    {modal?.action === "view" && <Modal title="Agent details" onClose={() => setModal(null)}>
-      <div className="space-y-3"><AgentStatus state={modal.record.status} /><ProfileDetails profile={modal.record.profile} /></div>
-      {modal.record.review_reason && <p className="mt-3 type-body-sm">{modal.record.review_reason}</p>}
-    </Modal>}
-    {modal?.action === "agreement" && <Modal title={modal.record.title} description={`Version ${modal.record.version} · ${formatDateDisplay(modal.record.effective_from)}`}
-      onClose={() => setModal(null)} size="lg"><p className="whitespace-pre-wrap break-words type-body-sm">{modal.record.terms}</p></Modal>}
-    {modal?.action === "publish_agreement" && <AgreementModal onClose={() => setModal(null)} onSave={save} busy={busy} error={error} />}
-    {modal && !["view", "agreement", "publish_agreement"].includes(modal.action) &&
+    {modal?.action === "review" && <ApplicationReview record={modal.record} programme={modal.programme} manage={manage}
+      busy={busy} error={error} onClose={()=>setModal(null)} onSave={save} />}
+    {modal?.action === "view" && <Drawer title="Agent details" onClose={() => setModal(null)} bodyClassName="space-y-4">
+      <AgentStatus state={modal.record.status} /><ProfileDetails profile={modal.record.profile} />
+      {modal.record.status==="pending_activation" && <p>{modal.record.readiness?.review_blocker || modal.record.readiness?.activation_blocker || "Awaiting membership activation."}</p>}
+      <h3 className="type-title">Agreement history</h3>
+      {modal.record.agreement_history?.length ? <ul>{modal.record.agreement_history.map(item=><li key={item.version}>{item.title} · Version {item.version} · {formatOperationalMoment(item.accepted_at)}</li>)}</ul> : <p>No recorded acceptance.</p>}
+      {manage && modal.record.status!=="terminated" && <button className="btn-secondary" onClick={()=>show("issue_agreement",modal.record)}>Issue individual agreement</button>}
+    </Drawer>}
+    {modal?.action === "issue_agreement" && <AgreementModal individual={modal.record} onClose={()=>setModal(null)} onSave={save} busy={busy} error={error}/>}
+    {modal && !["view", "review", "issue_agreement"].includes(modal.action) &&
       <DecisionModal record={modal.record} programme={modal.programme} tiers={data?.tiers || []} action={modal.action}
         onClose={() => setModal(null)} onSave={save} busy={busy} error={error} />}
   </div>;

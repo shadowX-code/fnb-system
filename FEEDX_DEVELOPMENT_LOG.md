@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-12-01 — Agentship onboarding
+
+Verified applicants accept effective terms during application. Factory review can request corrections or approve and activate the membership at its applicable entry rank. Standard and individually issued terms retain versioned acceptance evidence. [Agentship](docs/domains/factory-agent-programme.md)
+
 ## 2026-12-01 — Staff-assisted Agentship operations
 
 Factory Admin can submit agent transactions and record payment evidence through the existing trade, checkout and settlement authorities. Programme Settings owns transfer instructions consumed by the Agent Portal. [Factory Agent Programme](docs/domains/factory-agent-programme.md#orders-and-consignment)
