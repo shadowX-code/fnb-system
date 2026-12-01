@@ -34,11 +34,39 @@ describe("Factory Agentship operations", () => {
   it("verifies approved order payment through the canonical trade command", async () => {
     const trade = mount({ id: "order", number: "WS-001", status: "approved", payment_status: "submitted", amount: 140 });
     fireEvent.click(await screen.findByRole("button", { name: "View details" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Verify payment" }));
-    fireEvent.click(screen.getByRole("button", { name: "Verify payment" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Review Payment" }));
+    fireEvent.click(screen.getByRole("button", { name: /Decision/ }));
+    fireEvent.click(screen.getByRole("option", { name: "Verify payment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm review" }));
     await waitFor(() => expect(trade).toHaveBeenCalledWith("programme", "order_verify_payment", {
       id: "order", approve: true, request_id: expect.stringMatching(/^[a-f0-9-]{36}$/),
     }));
+  });
+
+  it("creates an assisted wholesale order with the selected agent and canonical SKU", async () => {
+    const trade = mount({ id: "existing", number: "WS-001", status: "submitted" });
+    trade.mockImplementation(async (_, action, data) => {
+      if (action === "order_list") return { items: [] };
+      if (action === "staff_options") return data.agent_id
+        ? { rank: "Silver", products: [{ sku_id: "pack", name: "Retail pouch", code: "SKU6", unit_price: 10 }] }
+        : { agents: [{ id: "member", name: "QA agent" }] };
+      if (action === "staff_create_trade" || action === "order_detail") return { id: "new", number: "WS-002", status: "submitted" };
+      throw Error(action);
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Create Order" }));
+    const agentSelect = await screen.findByRole("button", { name: /^Agent / });
+    await waitFor(() => expect(agentSelect.disabled).toBe(false));
+    fireEvent.click(agentSelect);
+    fireEvent.click(screen.getByRole("option", { name: "QA agent" }));
+    fireEvent.change(await screen.findByRole("spinbutton", { name: "Retail pouch quantity" }), { target: { value: "10" } });
+    fireEvent.click(screen.getByRole("button", { name: /Order source/ }));
+    fireEvent.click(screen.getByRole("option", { name: "Phone" }));
+    fireEvent.change(screen.getByLabelText("Fulfilment details"), { target: { value: "Factory collection" } });
+    fireEvent.submit(document.getElementById("assisted-trade"));
+    await waitFor(() => expect(trade).toHaveBeenCalledWith("programme", "staff_create_trade", expect.objectContaining({
+      agent_id: "member", mode: "wholesale", source: "phone", items: [{ sku_id: "pack", quantity: 10 }], fulfilment: "Factory collection",
+    })));
+    await screen.findByRole("dialog", { name: "WS-002" });
   });
 
   it("keeps payment actions out of view-only order details", async () => {
@@ -46,6 +74,7 @@ describe("Factory Agentship operations", () => {
     mount({ id: "order", number: "WS-001", status: "approved", payment_status: "submitted", amount: 140 });
     fireEvent.click(await screen.findByRole("button", { name: "View details" }));
     await screen.findByRole("dialog", { name: "WS-001" });
-    expect(screen.queryByRole("button", { name: "Verify payment" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Review Payment" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create Order" })).toBeNull();
   });
 });

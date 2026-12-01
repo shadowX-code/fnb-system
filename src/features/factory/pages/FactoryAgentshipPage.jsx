@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import useResource from "../hooks/useAgentshipResource.js";
+import AssistedTradeDrawer from "./AssistedTradeDrawer.jsx";
+import DatePickerField from "../../../components/forms/DatePickerField.jsx";
 import AdminFilterToolbar, { allFilterOption } from "../../../components/layout/AdminFilterToolbar.jsx";
 import AdminSearchField from "../../../components/forms/AdminSearchField.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
@@ -34,21 +37,6 @@ const date = (value) => value ? formatOperationalMoment(value) : "—";
 const number = (row) => row.number || row.order_no || row.statement_no || row.month || row.title || "Record";
 const agent = (row) => row.agent_name || row.customer_name || row.customer_snapshot?.name || row.buyer?.name || "—";
 const errorClass = "type-body-sm font-semibold text-danger";
-
-function useResource(load, key) {
-  const owner = useRef(load);
-  owner.current = load;
-  const [state, setState] = useState(null);
-  useEffect(() => {
-    let active = true;
-    if (key !== null) Promise.resolve().then(() => owner.current()).then(
-      (data) => { if (active) setState({ key, data }); },
-      (error) => { if (active) setState({ key, error: error.message }); },
-    );
-    return () => { active = false; };
-  }, [key]);
-  return state?.key === key ? state : { loading: key !== null };
-}
 
 function LoadingError({ error, retry }) {
   return error && <div role="alert" className="space-x-2">
@@ -138,6 +126,10 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
     const fields = definition.fields || [];
     if (fields.some((field) => field.required && (!String(form[field.name] ?? "").trim() || (Array.isArray(form[field.name]) && !form[field.name].length)))) return;
     const body = { ...command.payload, ...form };
+    if (body.decision) {
+      body.approve = body.decision === "verify";
+      delete body.decision;
+    }
     const fingerprint = JSON.stringify(body);
     if (receipt.current?.fingerprint !== fingerprint) receipt.current = { fingerprint, id: crypto.randomUUID() };
     submit(definition.action || command.action, { ...body, request_id: receipt.current.id });
@@ -147,10 +139,18 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
     footer={<><button type="button" className="btn-secondary" disabled={busy} onClick={close}>Cancel</button>
       <button type="submit" form="agentship-command" className="btn-primary" disabled={busy || definition.fields?.some((field) => field.required && !String(form[field.name] ?? "").trim())}>{busy ? "Saving…" : definition.submitLabel || definition.label}</button></>}>
     <form id="agentship-command" onSubmit={onSubmit} className="space-y-4">
+      {command.action.startsWith("review_") && <div className="type-body-sm space-y-1">
+        <p className="font-semibold">{money(command.record.payment?.amount ?? command.record.amount)} · {command.record.payment?.reference}</p>
+        <p className="whitespace-pre-wrap break-words">{command.record.payment?.evidence}</p>
+        <p>{[command.record.payment?.paid_on, command.record.payment?.method && label(command.record.payment.method), command.record.payment?.notes].filter(Boolean).join(" · ")}</p>
+      </div>}
       {(definition.fields || []).map((field) => {
         const value = form[field.name];
         const change = (next) => set(field.name, next);
         let control;
+        if (field.type === "date") return <DatePickerField key={field.name} label={field.label} required value={value || ""} onChange={change} disabled={busy} />;
+        if (field.type === "choice") return <SelectField key={field.name} label={field.label} required value={value || ""} disabled={busy}
+          onChange={change} options={field.options.map(([v, title]) => ({ value: v, label: title }))} />;
         if (field.type === "dispatch") control = <DispatchPicker row={command.record} programme={programme} value={value} change={change} disabled={busy} />;
         else if (field.type === "customer") control = <CustomerPicker programme={programme} value={value} change={change} disabled={busy} />;
         else if (field.type === "select") control = <SearchableSelect ariaLabel={field.label} value={value || ""} onChange={change}
@@ -174,7 +174,7 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
         else if (field.type === "textarea") control = <textarea className="control w-full" rows={4} maxLength={2000} value={value || ""}
           required={field.required} disabled={busy} onChange={(event) => change(event.target.value)} />;
         else control = <input className="control w-full" type={field.type || "text"} step={field.type === "number" ? "0.01" : undefined}
-          value={value ?? ""} required={field.required} maxLength={300} disabled={busy}
+          value={value ?? ""} readOnly={field.readOnly} required={field.required} maxLength={300} disabled={busy}
           onChange={(event) => change(field.type === "number" && event.target.value !== "" ? Number(event.target.value) : event.target.value)} />;
         return <Field as={["events", "returned_items", "dispatch", "customer", "select"].includes(field.type) ? "div" : "label"} key={field.name} label={field.label}>{control}</Field>;
       })}
@@ -183,7 +183,7 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
   </Modal>;
 }
 
-function Detail({ family, detailAction, id, programme, refresh, manage, canViewDispatch, onAction, close }) {
+function Detail({ family, detailAction, id, programme, refresh, manage, canViewDispatch, onAction, onStatement, close }) {
   const call = family === "trade" ? factoryService.factoryAgentshipTrade : factoryService.factoryAgentshipEarnings;
   const [retry, setRetry] = useState(0);
   const detail = useResource(() => call(programme, detailAction, { id }), JSON.stringify([programme, id, refresh, retry]));
@@ -192,15 +192,18 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
   const payment = row?.payment;
   const actions = row ? recordActions(detailAction, row).filter((action) => !action.endsWith("dispatch_link") || canViewDispatch) : [];
   const config = family === "trade" ? tradeActions : earningsActions;
-  const show = (action, extra = {}, canRestock = false) => onAction({ family, action, record: row, canRestock, payload: { id, ...extra } });
+  const show = (action, extra = {}, canRestock = false) => onAction({ family, action, record: row, canRestock, initial: action.startsWith("staff_") ? { amount: row.outstanding ?? row.amount, method: "bank_transfer" } : undefined,
+    payload: { id, ...(action.startsWith("review_") && payment?.id && { payment_id: payment.id }), ...extra } });
 
   return <Modal title={row ? number(row) : "Record details"} onClose={close} size="xl">
     {detail.loading && <p role="status">Loading details…</p>}
     <LoadingError error={detail.error} retry={() => setRetry((current) => current + 1)} />
     {row && <div className="space-y-5">
       <dl className="grid gap-3 sm:grid-cols-3">
-        {[["Agent or customer", agent(row)], ["Status", <StatusBadge status={label(state)} />],
+        {[["Agent", agent(row)], ["Buyer",row.customer_snapshot?.name], ["Created by",row.staff_name], ["Source",row.assistance && label(row.assistance.source)], ["Fulfilment details",row.assistance?.fulfilment], ["Notes",row.assistance?.notes], ["Referral evidence",row.assistance?.attribution_evidence], ["Status", <StatusBadge status={label(state)} />],
           ["Amount", money(row.total ?? row.total_amount ?? row.amount)], ["Created", date(row.created_at)],
+          ["Outstanding", money(row.outstanding)], ["Fulfilment", row.mode && (row.received_at ? "Received" : row.delivered_at ? "Delivered" : row.dispatch_id ? "Dispatched" : ["cancelled", "rejected"].includes(state) ? "Closed before dispatch" : "Awaiting dispatch")],
+          ["Payment date", payment?.paid_on], ["Method", payment?.method && label(payment.method)], ["Payment notes", payment?.notes], ["Recorded by", payment?.recorded_by],
           ["Payment", label(row.payment_status ?? payment?.status)], ["Payment reference", payment?.reference || row.payment_reference || row.settlement_reference],
           ["Payment evidence", payment?.evidence || row.payment_evidence], ["Dispatch", row.dispatch_number || row.dispatch_no],
           ["Settled", row.settled_at && date(row.settled_at)], ["Due", row.due_date || row.due_on], ["Reason", row.reason], ["Customer contact", row.customer_snapshot?.contact_name || row.customer_snapshot?.email],
@@ -230,6 +233,16 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
           { key: "available_quantity", label: "Available (packs)" }, { key: "expiry_date", label: "Expiry",
             render: (lot) => <>{lot.expiry_date || "—"} {lot.expired && <StatusBadge status="Expired" />}</> },
         ]} /></section>}
+      {detailAction === "consignment_detail" && <section className="space-y-2">
+        <h3 className="type-heading-sm">Settlement of confirmed sales</h3>
+        {Array.from(new Set((row.events || []).map((e) => e.settlement_id).filter(Boolean))).map((key, i) =>
+          <button className="btn-secondary mr-2" key={key} onClick={() => onStatement(key)}>View statement {i + 1}</button>)}
+        {manage && row.events?.some((e) => e.kind === "sale" && e.status === "approved" && !e.settlement_id) &&
+          <button className="btn-secondary" onClick={() => onAction({ family: "trade", action: "consignment_settlement_create",
+            payload: { agent_id: row.agent_id }, events: row.events.filter((e) => e.kind === "sale" && e.status === "approved" && !e.settlement_id)
+              .map((e) => ({ ...e, quantity: e.items.reduce((sum, item) => sum + item.quantity, 0) })) })}>Create statement</button>}
+        {!row.events?.some((e) => e.kind === "sale" && e.status === "approved") && <p className="type-body-sm">No confirmed sales to settle.</p>}
+      </section>}
       <DetailsTable title="Approved adjustments" items={row.adjustments} />
       <DetailsTable title={detailAction === "order_detail" ? "Returns and adjustments" : "Stock and sales activity"} items={row.events} eventAction={manage ? show : null} />
       <DetailsTable title="Returns" items={row.returns} eventAction={manage ? show : null} />
@@ -271,7 +284,8 @@ function recordActions(detailAction, row) {
     return [
       ...(status === "submitted" ? ["order_approve", "order_reject"] : []),
       ...(["submitted", "approved"].includes(status) ? ["order_cancel"] : []),
-      ...(status === "approved" && payment === "submitted" ? ["order_verify_payment", "order_reject_payment"] : []),
+      ...(status === "approved" && payment === "submitted" ? ["review_order_payment"] : []),
+      ...(status === "approved" && ["unsubmitted", "rejected"].includes(payment) ? ["staff_order_payment"] : []),
       ...(status === "approved" && payment === "verified" ? ["order_dispatch_link"] : []),
       ...(status === "dispatched" ? ["order_deliver"] : []),
       ...(status === "delivered" ? ["order_return_request"] : []),
@@ -283,8 +297,9 @@ function recordActions(detailAction, row) {
     if (status === "received") return ["consignment_close"];
   }
   if (detailAction === "consignment_settlement_detail" && (payment === "submitted" || status === "payment_submitted")) {
-    return ["consignment_settlement_verify_payment", "consignment_settlement_reject_payment"];
+    return ["review_statement_payment"];
   }
+  if (detailAction === "consignment_settlement_detail" && status === "outstanding" && ["unsubmitted","rejected"].includes(payment)) return ["staff_statement_payment"];
   return [];
 }
 
@@ -320,7 +335,7 @@ function GrowthSettings({ data, manage, onAction }) {
         {data.referral_customer_id ? "Factory retail customer linked" : "Choose a Factory retail customer to enable checkout."}
       </p></div>
       {manage && <button className="btn-secondary" type="button" onClick={() => onAction("referral_settings", {}, {
-        customer_id: data.referral_customer_id, payment_instructions: data.payment_instructions,
+        customer_id: data.referral_customer_id,
       })}>Edit storefront settings</button>}
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3"><h3 className="type-heading-sm">Marketing materials</h3>
@@ -351,6 +366,7 @@ export default function FactoryAgentshipPage({ view }) {
   const [refresh, setRefresh] = useState(0);
   const [detail, setDetail] = useState(null);
   const [command, setCommand] = useState(null);
+  const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [mutationError, setMutationError] = useState("");
   const [notice, setNotice] = useState("");
@@ -370,7 +386,7 @@ export default function FactoryAgentshipPage({ view }) {
   };
   const records = useResource(() => call(programme, currentList?.list || "trade_overview", listPayload),
     programme ? JSON.stringify([programme, view, selectedTab, month, cursors, refresh]) : null);
-  const ancillaryAction = view === "orders" ? selectedTab === "referral" ? "earnings_list" : "trade_payment_instructions"
+  const ancillaryAction = view === "orders" && selectedTab === "referral" ? "earnings_list"
     : view === "settlements" && !isEarnings ? "consignment_settlement_candidates" : null;
   const ancillary = useResource(() => ancillaryAction === "earnings_list"
     ? factoryService.factoryAgentshipEarnings(programme, ancillaryAction)
@@ -407,7 +423,9 @@ export default function FactoryAgentshipPage({ view }) {
 
   return <div className="space-y-5">
     <PageHeader section="Agentship" title={pages[view][0]} description={pages[view][1]}
-      actions={manage && programme && isEarnings && !records.error && <button type="button" className="btn-primary"
+      actions={manage && programme && ["orders","consignment"].includes(view)
+        ? <button className="btn-primary" onClick={() => setCreating(true)}>{view === "consignment" ? "Create Consignment" : "Create Order"}</button>
+        : manage && programme && isEarnings && !records.error && <button type="button" className="btn-primary"
         onClick={() => open({ family, action: "earnings_generate", payload: { kind: selectedTab }, initial: { month } })}>Generate draft</button>} />
     {view === "orders" || view === "settlements" ? <AdminUnderlineTabs tabs={view === "orders" ? orderTabs : settlementTabs}
       value={selectedTab} ariaLabel={pages[view][0]} onChange={(tab) => { setSelection({ view, tab }); setCursors([]); setStatus(""); setSearch(""); setNotice(""); }} /> : null}
@@ -451,16 +469,13 @@ export default function FactoryAgentshipPage({ view }) {
         onNext={() => setCursors((items) => [...items, records.data.next_cursor])} />
     </FactoryDataSurface>}
     <LoadingError error={ancillary.error} retry={reload} />
-    {view === "orders" && selectedTab === "wholesale" && ancillary.data && <FactoryDataSurface className="space-y-2 p-4">
-      <h2 className="type-heading-sm">Payment instructions</h2><p className="whitespace-pre-wrap break-words type-body-sm text-text-secondary">{ancillary.data.instructions || ancillary.data.payment_instructions || "Add instructions before receiving payments."}</p>
-      {manage && <button className="btn-secondary" type="button" onClick={() => open({ family: "trade", action: "trade_payment_instructions_update",
-        initial: { instructions: ancillary.data.instructions || ancillary.data.payment_instructions } })}>Edit instructions</button>}
-    </FactoryDataSurface>}
     {view === "orders" && selectedTab === "referral" && ancillary.data && <GrowthSettings data={ancillary.data} manage={manage} onAction={updateGrowth} />}
     {view === "settlements" && !isEarnings && manage && <CandidateGroups items={ancillary.data?.items || []}
       onCreate={(id, items) => open({ family: "trade", action: "consignment_settlement_create", payload: { agent_id: id }, events: items })} />}
+    {creating && <AssistedTradeDrawer programme={programme} mode={view === "consignment" ? view : selectedTab} close={() => setCreating(false)}
+      completed={(result) => { setCreating(false); reload(); setDetail({ family: "trade", action: currentList.detail, id: result.id }); }} />}
     {detail && !command && <Detail family={detail.family} detailAction={detail.action} id={detail.id} programme={programme} refresh={refresh}
-      manage={manage} canViewDispatch={canViewDispatch} onAction={open} close={() => setDetail(null)} />}
+      manage={manage} canViewDispatch={canViewDispatch} onAction={open} onStatement={(id) => setDetail({ family: "trade", action: "consignment_settlement_detail", id })} close={() => setDetail(null)} />}
     {command && <CommandDialog command={command} programme={programme} candidates={records.data?.candidates || []} busy={saving}
       error={mutationError} close={() => setCommand(null)} submit={submit} />}
   </div>;

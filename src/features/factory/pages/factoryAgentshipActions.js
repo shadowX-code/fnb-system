@@ -3,7 +3,24 @@ const reference = { name: "reference", label: "Payment reference", required: tru
 const dispatch = { name: "dispatch_id", label: "Completed Factory dispatch", type: "dispatch", required: true };
 const review = (label, approve, fields = []) => ({ label, defaults: { approve }, fields });
 
+const paymentFields = [
+  { name: "amount", label: "Full outstanding amount (RM)", type: "number", required: true, readOnly: true },
+  { name: "paid_on", label: "Payment date", type: "date", required: true },
+  { name: "method", label: "Payment method", type: "choice", required: true, options: [
+    ["bank_transfer", "Bank transfer"], ["cash", "Cash"], ["card", "Card"], ["other", "Other"],
+  ] }, reference,
+  { name: "evidence", label: "Payment evidence or receipt reference", type: "textarea", required: true },
+  { name: "notes", label: "Notes (optional)", type: "textarea" },
+];
+const paymentReview = (action) => ({ label: "Review Payment", submitLabel: "Confirm review", action, fields: [
+  { name: "decision", label: "Decision", type: "choice", required: true, options: [["verify", "Verify payment"], ["reject", "Reject payment"]] },
+] });
+
 export const tradeActions = {
+  staff_order_payment: { label: "Record Payment", fields: paymentFields },
+  staff_statement_payment: { label: "Record Payment", fields: paymentFields },
+  review_order_payment: paymentReview("order_verify_payment"),
+  review_statement_payment: paymentReview("consignment_settlement_verify_payment"),
   retail_approve: { label: "Verify retail sale", fields: [{ name: "verified_reference", label: "Verified third-party seller and transaction reference", required: true }, reason] },
   retail_reject: { label: "Reject retail evidence", fields: [reason] },
   retail_refund: { label: "Record retail refund", fields: [{ name: "packs", label: "Refunded packs", type: "number", required: true }, reason] },
@@ -38,10 +55,7 @@ export const tradeActions = {
   consignment_settlement_reject_payment: {
     ...review("Reject settlement evidence", false), action: "consignment_settlement_verify_payment",
   },
-  trade_payment_instructions_update: {
-    label: "Edit payment instructions", submitLabel: "Save",
-    fields: [{ name: "instructions", label: "Instructions", type: "textarea", required: true }],
-  },
+
 };
 
 export const earningsActions = {
@@ -62,7 +76,6 @@ export const earningsActions = {
     label: "Edit storefront settings", submitLabel: "Save",
     fields: [
       { name: "customer_id", label: "Factory retail customer", type: "customer", required: true },
-      { name: "payment_instructions", label: "Customer payment instructions", type: "textarea", required: true },
     ],
   },
   material_save: {

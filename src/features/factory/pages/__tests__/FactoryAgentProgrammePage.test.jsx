@@ -29,6 +29,7 @@ function read(policy) {
 }
 
 function renderPage(canManage, onConfirm) {
+  vi.spyOn(factoryService, "agentPaymentSettings").mockResolvedValue({ instructions: "Quote order number" });
   render(<FactoryPermissionsProvider permissionSet={[]} can={() => canManage}>
     <FactoryAgentProgrammePage onConfirm={onConfirm} />
   </FactoryPermissionsProvider>);

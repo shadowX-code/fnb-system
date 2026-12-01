@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-12-01 — Staff-assisted Agentship operations
+
+Factory Admin can submit agent transactions and record payment evidence through the existing trade, checkout and settlement authorities. Programme Settings owns transfer instructions consumed by the Agent Portal. [Factory Agent Programme](docs/domains/factory-agent-programme.md#orders-and-consignment)
+
 ## 2026-12-01 — Agentship rank pricing and SKU enrolment
 
 Programme Settings shares one draft across General, Products and Ranks. New Finished Goods enrolments record their qualifying volume. The product preview and transaction resolver share the same rank and product exception precedence. [Factory Agent Programme](docs/domains/factory-agent-programme.md)

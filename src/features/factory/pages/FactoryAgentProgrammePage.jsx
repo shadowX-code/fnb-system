@@ -1,3 +1,4 @@
+import ProgrammePaymentSettings from "./ProgrammePaymentSettings.jsx";
 import { useCallback, useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import Modal from "../../../components/feedback/Modal.jsx";
@@ -250,6 +251,7 @@ export default function FactoryAgentProgrammePage({ onConfirm }) {
             onClick={publish}>Publish Policy</button>
         </div>}
       </form>
+      {tab === "general" && <ProgrammePaymentSettings key={programme.id} programme={programme.id} manage={manage} />}
       </>}
     </>}
     {creating && <NewProgrammeModal busy={busy} error={error} onClose={() => { setCreating(false); setError(""); }}

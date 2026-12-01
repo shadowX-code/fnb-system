@@ -1977,6 +1977,14 @@ const factoryServiceDefinition = {
     return data;
   },
 
+  async agentPaymentSettings(programme, changes = null) {
+    const { data, error } = await supabase.rpc("factory_agentship_payment_settings", {
+      p_programme: programme, p_changes: changes,
+    });
+    throwFactorySupabaseError("factory.agentPaymentSettings", error);
+    return data;
+  },
+
   async factoryAgentshipTrade(programme, action, payload = {}) {
     const { data, error } = await supabase.rpc("factory_agentship_trade_admin", {
       p_programme: programme, p_action: action, p_data: payload,

@@ -28,6 +28,9 @@ declare
   statement_id uuid;
   response jsonb;
   settings jsonb;
+  code text;
+  referral_id uuid;
+  portal_row jsonb;
   data jsonb;
   day date:=factory_agent_programme.business_day(clock_timestamp());
 begin
@@ -84,12 +87,38 @@ begin
     jsonb_build_object('agreement_id',agreement,'accepted',true));
   perform public.factory_agents_admin_command(programme,'activate',other_agent,1);
 
+  response:=public.factory_agentship_payment_settings(programme,jsonb_build_object('bank_name','QA Bank',
+    'account_holder','QA Programme','account_number','QA001','instructions','Quote order number'));
+  assert response->>'bank_name'='QA Bank';
+  response:=public.factory_agentship_trade_admin(programme,'staff_options',jsonb_build_object('agent_id',agent,'mode','consignment'));
+  assert (response->>'headroom')::int=20 and (response->'products'->0->>'unit_price')::numeric=15;
+  perform public.factory_agentship_earnings_admin(programme,'referral_settings',jsonb_build_object('customer_id',customer));
+  code:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','earnings','referral_link')->>'code';
+  data:=jsonb_build_object('agent_id',other_agent,'source','phone','fulfilment','QA delivery','request_id',gen_random_uuid(),
+    'mode','referral','referral_code',code,'attribution_evidence','QA only buyer referral message','customer',
+    jsonb_build_object('name','QA buyer','email','buyer@example.test','address','QA address'),
+    'items',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',1)));
+  begin
+    perform public.factory_agentship_trade_admin(programme,'staff_create_trade',data);
+    raise exception 'Wrong referral agent accepted.';
+  exception when raise_exception then assert SQLERRM like '%referral code%'; end;
+  data:=data || jsonb_build_object('agent_id',agent);
+  response:=public.factory_agentship_trade_admin(programme,'staff_create_trade',data);
+  referral_id:=(response->>'id')::uuid;
+  assert exists(select from factory_agent_programme.referral_checkouts checkout where checkout.order_id=referral_id and agent_id=agent);
+  portal_row:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','trade','order_detail',jsonb_build_object('id',referral_id));
+  assert portal_row->>'mode'='referral' and not (portal_row ? 'customer_snapshot') and not (portal_row ? 'assistance');
+  assert public.factory_agentship_trade_admin(programme,'staff_create_trade',data)=response;
+
   data:=jsonb_build_object('request_id',gen_random_uuid(),'items',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',10)));
-  response:=factory_agent_programme.trade_command(programme,agent,'order_submit',data);
+  data:=data || jsonb_build_object('agent_id',agent,'source','whatsapp','fulfilment','QA delivery','mode','wholesale');
+  response:=public.factory_agentship_trade_admin(programme,'staff_create_trade',data);
+  assert response->>'staff_name' is not null and (response->>'agent_id')::uuid=agent;
+  assert response->>'payment_instructions'=E'QA Bank\nQA Programme\nQA001\nQuote order number';
   order_id:=(response->>'id')::uuid;
   assert (response->>'amount')::numeric=140.00;
-  assert factory_agent_programme.trade_command(programme,agent,'order_submit',data)=response;
-  assert jsonb_array_length(factory_agent_programme.trade_command(programme,agent,'order_list','{}')->'items')=1;
+  assert public.factory_agentship_trade_admin(programme,'staff_create_trade',data)=response;
+  assert jsonb_array_length(factory_agent_programme.trade_command(programme,agent,'order_list','{"mode":"wholesale"}')->'items')=1;
   assert jsonb_array_length(factory_agent_programme.trade_command(programme,other_agent,'order_list','{}')->'items')=0;
   begin
     perform factory_agent_programme.trade_command(programme,other_agent,'order_detail',jsonb_build_object('id',order_id));
@@ -108,11 +137,23 @@ begin
     raise exception 'unpaid shipment allowed';
   exception when object_not_in_prerequisite_state then null;
   end;
-  response:=factory_agent_programme.trade_command(programme,agent,'order_payment',jsonb_build_object('request_id',gen_random_uuid(),
-    'id',order_id,'reference','simulated','evidence','simulated'));
+  data:=jsonb_build_object('request_id',gen_random_uuid(),'id',order_id,'reference','simulated','evidence','simulated',
+    'paid_on',day,'method','bank_transfer','amount',70);
+  begin
+    perform public.factory_agentship_trade_admin(programme,'staff_order_payment',data);
+    raise exception 'Partial payment accepted.';
+  exception when raise_exception then assert SQLERRM like '%full outstanding balance%'; end;
+  data:=data || jsonb_build_object('amount',140);
+  response:=public.factory_agentship_trade_admin(programme,'staff_order_payment',data);
+  assert (response->>'outstanding')::numeric=140 and (response#>>'{payment,amount}')::numeric=140;
+  perform public.factory_agentship_trade_admin(programme,'order_verify_payment',jsonb_build_object('id',order_id,'payment_id',response#>>'{payment,id}',
+    'request_id',gen_random_uuid(),'approve',false));
+  response:=public.factory_agentship_trade_admin(programme,'staff_order_payment',data || jsonb_build_object('request_id',gen_random_uuid()));
   assert response->>'payment_status'='submitted';
   response:=public.factory_agentship_trade_admin(programme,'order_verify_payment',jsonb_build_object('request_id',gen_random_uuid(),'id',order_id,'approve',true));
-  assert response->>'payment_status'='verified';
+  assert response->>'payment_status'='verified' and (response->>'outstanding')::numeric=0;
+  portal_row:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','trade','order_detail',jsonb_build_object('id',order_id));
+  assert portal_row->>'payment_status'='verified' and portal_row->'items'=response->'items';
   perform public.factory_complete_finished_good_dispatch(ship);
   assert (select status from factory_agent_programme.trade_orders where id=order_id)='dispatched';
   response:=public.factory_agentship_trade_admin(programme,'order_deliver',jsonb_build_object('request_id',gen_random_uuid(),'id',order_id));
@@ -127,12 +168,13 @@ begin
   assert (public.factory_agentship_trade_admin(programme,'trade_overview','{}')->>'net_sales')::numeric=112;
 
   data:=jsonb_build_object('request_id',gen_random_uuid(),'items',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',20)));
-  response:=factory_agent_programme.trade_command(programme,agent,'consignment_request',data);
+  data:=data || jsonb_build_object('agent_id',agent,'source','phone','fulfilment','QA delivery','mode','consignment');
+  response:=public.factory_agentship_trade_admin(programme,'staff_create_trade',data);
   order_id:=(response->>'id')::uuid;
   assert (response->>'amount')::numeric=300;
   assert (factory_agent_programme.trade_command(programme,agent,'consignment_list','{}')->>'exposure_packs')::numeric=20;
   begin
-    perform factory_agent_programme.trade_command(programme,agent,'consignment_request',
+    perform public.factory_agentship_trade_admin(programme,'staff_create_trade',
       jsonb_set(data,'{request_id}',to_jsonb(gen_random_uuid())));
     raise exception 'additional exposure allowed';
   exception when object_not_in_prerequisite_state then null;
@@ -169,12 +211,14 @@ begin
   statement_id:=(response->>'id')::uuid;
   assert (response->>'amount')::numeric=45;
   assert (response->>'overdue')::boolean;
-  response:=factory_agent_programme.trade_command(programme,agent,'consignment_settlement_payment',jsonb_build_object('request_id',gen_random_uuid(),
+  response:=public.factory_agentship_trade_admin(programme,'staff_statement_payment',jsonb_build_object('request_id',gen_random_uuid(),'amount',45,'method','cash','paid_on',day,
     'id',statement_id,'reference','simulated','evidence','simulated'));
   assert response->>'payment_status'='submitted';
   response:=public.factory_agentship_trade_admin(programme,'consignment_settlement_verify_payment',jsonb_build_object('request_id',gen_random_uuid(),
     'id',statement_id,'approve',true));
-  assert response->>'status'='settled';
+  assert response->>'status'='settled' and (response->>'outstanding')::numeric=0;
+  assert public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','trade','consignment_settlement_detail',
+    jsonb_build_object('id',statement_id))->>'status'='settled';
   assert (select quantity from factory_agent_programme.trade_exposure where programme_id=programme and agent_id=agent)=17;
   assert (select net_product_amount from factory_agent_programme.trade_earnings where programme_id=programme and mode='consignment')=45;
   response:=factory_agent_programme.trade_command(programme,agent,'consignment_disposition_request',jsonb_build_object('request_id',gen_random_uuid(),
