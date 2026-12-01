@@ -9,6 +9,7 @@ import RankPreview from "./ProgrammePayoutPreview.jsx";
 import { RankMatrix } from "./ProgrammeRanks.jsx";
 import { factoryService } from "../../../services/factoryService.js";
 import SelectField from "../../../components/forms/SelectField.jsx";
+import ToggleField from "../../../components/forms/ToggleField.jsx";
 import Field from "../../../components/forms/AdminFormField.jsx";
 import FeedXDatePicker from "../components/FeedXDatePicker.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
@@ -69,12 +70,20 @@ function PolicyFields({ form, setForm, data, disabled, tab, edited }) {
               options={[["weekly", "Weekly"], ["fortnightly", "Fortnightly"], ["monthly", "Monthly"]]}
               onChange={(settlement_cycle) => update({ settlement_cycle })} />
           </DashboardSection>
-          <DashboardSection title="Rebate" contentClassName="space-y-3">
+          <DashboardSection title="Rebate Policy" contentClassName="space-y-3">
+            <dl className="divide-y divide-border type-body-sm">
+              <div className="grid grid-cols-[7rem_1fr] gap-2 pb-2"><dt className="font-semibold">Wholesale</dt><dd>Eligible after delivery and verified payment.</dd></div>
+              <div className="grid grid-cols-[7rem_1fr] gap-2 py-2"><dt className="font-semibold">Consignment</dt><dd>{settings.consignment_eligibility === "disabled"
+                ? "Channel disabled." : "Eligible after a confirmed sale and settlement."}</dd></div>
+            </dl>
+            <ToggleField label="Customer Referral rebate" disabled={disabled} checked={settings.referral_rebate}
+              helper={settings.referral_rebate ? "Included for delivered, paid referral orders." : "Excluded. Customer Referral commission still applies."}
+              onChange={(referral_rebate) => update({ referral_rebate })} />
+            <p className="type-caption text-text-secondary">Rebates use eligible net product amounts after returns and cancellations. Shipping is excluded.</p>
             <Select label="Monthly rebate rank calculation" disabled={disabled} value={settings.rebate_tier_basis || "monthly_volume"}
               options={[["monthly_volume", "Eligible volume in the month"], ["transaction_tier", "Rank recorded on each transaction"]]}
               onChange={(rebate_tier_basis) => update({ rebate_tier_basis })} />
-            <label className="flex items-center gap-2 type-body-sm"><input type="checkbox" checked={settings.referral_rebate}
-              onChange={(event) => update({ referral_rebate: event.target.checked })} />Apply rank rebates to Customer Referral</label>
+            <p className="type-caption text-text-secondary">Monthly rank progress counts eligible sale units multiplied by each product’s qualifying packs per unit. A zero mapping adds no rank volume.</p>
           </DashboardSection>
           <DashboardSection title="Agent Referral" contentClassName="space-y-3">
             <p className="type-body-sm">{form.agent_referral_active ? "Compliance clearance recorded" : "Inactive pending compliance clearance"}</p>
@@ -88,7 +97,7 @@ function PolicyFields({ form, setForm, data, disabled, tab, edited }) {
       </fieldset>
     </div>
     <div role="tabpanel" aria-label="Products" data-settings-tab="products" hidden={tab !== "products"}>
-      <fieldset disabled={disabled} className="min-w-0"><ProgrammeProducts settings={settings} skus={skus} disabled={disabled} update={update} /></fieldset>
+      <ProgrammeProducts settings={settings} skus={skus} disabled={disabled} update={update} />
     </div>
     <div role="tabpanel" aria-label="Ranks" data-settings-tab="ranks" hidden={tab !== "ranks"} className="space-y-3">
       <RankMatrix settings={settings} disabled={disabled} update={update} />

@@ -56,12 +56,15 @@ it("saves operational rules and product exceptions across tabs, then publishes t
   fireEvent.change(minimum, { target: { value: "15" } });
   fireEvent.click(screen.getByRole("tab", { name: "Products" }));
 
-  const overrides = screen.getByText(/Advanced pricing exceptions/);
+  fireEvent.click(screen.getByRole("button", { name: "Edit QA Pack" }));
+  const overrides = screen.getByText(/Advanced Pricing Exceptions/);
   expect(overrides.closest("details").open).toBe(false);
   fireEvent.click(overrides);
   fireEvent.click(screen.getByRole("button", { name: "Wholesale" }));
   fireEvent.click(screen.getByRole("option", { name: "Fixed price" }));
   fireEvent.change(screen.getByRole("spinbutton", { name: "Wholesale (RM / sale unit)" }), { target: { value: "11.25" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apply changes" }));
+  expect(screen.getByText("Custom Pricing")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Publish Policy" }).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
   await waitFor(() => expect(reader).toHaveBeenCalledTimes(2));
@@ -105,7 +108,7 @@ it("enrols an active canonical SKU only after explicit volume mapping and preser
   expect(screen.queryByRole("option", { name: /QA Pack/ })).toBeNull();
   fireEvent.click(screen.getByRole("option", { name: /Bulk sambal/ }));
   expect(dialog.getByRole("button", { name: "Add Product" }).disabled).toBe(true);
-  fireEvent.change(dialog.getByRole("spinbutton"), { target: { value: "0.25" } });
+  fireEvent.change(dialog.getByRole("spinbutton", { name: /Qualifying packs per sale unit/ }), { target: { value: "0.25" } });
   fireEvent.click(dialog.getByRole("button", { name: "Add Product" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.getByRole("button", { name: "Add Product" }).disabled).toBe(true);
@@ -162,4 +165,46 @@ it("switches rule mode in the cell, restores inheritance and keeps preview input
   fireEvent.change(quantity, { target: { value: "3" } });
   fireEvent.click(screen.getByRole("tab", { name: "Customer Referral" }));
   await waitFor(() => expect(preview).toHaveBeenLastCalledWith(draft.id, "sku-1", "referral", 3, null));
+});
+
+it("passes applied product terms and referral eligibility to the existing unsaved payout preview", async () => {
+  vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue(read(draft));
+  const preview = vi.spyOn(factoryService, "readAgentPayoutPreview").mockResolvedValue({ ranks: {} });
+  const save = vi.spyOn(factoryService, "saveAgentProgrammePolicy");
+  renderPage(true);
+  const inclusion = await screen.findByRole("switch", { name: /Customer Referral rebate/ });
+  expect(inclusion.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(inclusion);
+  fireEvent.click(screen.getByRole("tab", { name: "Products" }));
+  expect(screen.getByText("Rank Pricing")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Edit QA Pack" }));
+  fireEvent.change(screen.getByRole("spinbutton", { name: /Qualifying packs per sale unit/ }), { target: { value: "0.25" } });
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit QA Pack" }));
+  expect(screen.getByRole("spinbutton", { name: /Qualifying packs per sale unit/ }).value).toBe("1");
+  fireEvent.change(screen.getByRole("spinbutton", { name: /Qualifying packs per sale unit/ }), { target: { value: "0.5" } });
+  fireEvent.change(screen.getByRole("spinbutton", { name: /Reference retail price/ }), { target: { value: "25" } });
+  fireEvent.click(screen.getByText(/Advanced Pricing Exceptions/));
+  fireEvent.click(screen.getByRole("button", { name: "Customer Referral", exact: true }));
+  fireEvent.click(screen.getByRole("option", { name: "Fixed commission" }));
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Customer Referral (RM / sale unit)" }), { target: { value: "3" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apply changes" }));
+  expect(screen.getByText("Custom Pricing")).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: "Ranks" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Customer Referral" }));
+  await waitFor(() => expect(preview).toHaveBeenLastCalledWith(draft.id, "sku-1", "referral", 10, {
+    ...draft.settings, referral_rebate: true,
+    products: [{ sku_id: "sku-1", qualifying_packs_per_unit: 0.5, reference_price: 25, overrides: { referral: { kind: "fixed", value: 3 } } }],
+  }));
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("opens published enrolment details read-only", async () => {
+  vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue(read({ ...draft, published_at: "2026-12-01T01:00:00Z" }));
+  renderPage(true);
+  fireEvent.click(await screen.findByRole("tab", { name: "Products" }));
+  fireEvent.click(screen.getByRole("button", { name: "View QA Pack" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Product Details" }));
+  expect(dialog.getByRole("spinbutton", { name: /Reference retail price/ }).closest("fieldset").disabled).toBe(true);
+  expect(dialog.queryByRole("button", { name: "Apply changes" })).toBeNull();
 });
