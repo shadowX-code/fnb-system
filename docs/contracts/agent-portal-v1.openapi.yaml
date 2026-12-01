@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.10.0
+  version: 1.11.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -474,6 +474,10 @@ components:
         amount: { type: number, description: Product subtotal before delivery. }
         quantity: { type: integer }
         fulfilment: { $ref: '#/components/schemas/FulfilmentSnapshot' }
+        stock_review_items:
+          description: IDs of requested products with insufficient allocatable stock at quote time. Advisory only. Submission and fulfilment recheck the relevant stock rules.
+          type: array
+          items: { type: string, format: uuid }
         items:
           type: array
           items:

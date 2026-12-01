@@ -455,6 +455,15 @@ begin
     assert factory_agent_programme.trade_command(programme,agent,'order_submit',submission)->>'id'=fee_order::text;
     assert response#>>'{fulfilment,address,postcode}'='50000' and response->>'payable_total' is null;
     assert response->>'confirmation_review_reason'='shipping_quote_required' and response->>'payment_readiness'='awaiting_shipping_quote';
+    response:=public.factory_agentship_trade_admin(programme,'order_list',jsonb_build_object(
+      'mode','wholesale','delivery_method','delivery','payment_status','unsubmitted','queue','shipping_quote','limit',1));
+    assert (response#>>'{summary,shipping_quote}')::int=1;
+    assert response#>>'{items,0,id}'=fee_order::text and response#>>'{items,0,delivery_method}'='delivery';
+    assert response#>'{items,0,payable_total}'='null'::jsonb;
+    response:=public.factory_agentship_trade_admin(programme,'order_list',jsonb_build_object(
+      'mode','wholesale','search','NO SUCH FIXTURE ORDER','limit',1));
+    assert response->'items'='[]'::jsonb and (response#>>'{summary,shipping_quote}')::int=1;
+
     assert (factory_agent_programme.trade_command(programme,agent,'trade_fulfilment_options','{}')->'addresses'->0)=address;
     assert factory_agent_programme.trade_command(programme,other_agent,'trade_fulfilment_options','{}')->'addresses'='[]'::jsonb;
     begin
@@ -490,6 +499,10 @@ begin
     assert response#>>'{payment,rejection_reason}'='QA slip unreadable';
     response:=factory_agent_programme.trade_command(programme,agent,'order_payment',submission||jsonb_build_object('request_id',gen_random_uuid(),'reference','QA-SECOND-TRANSFER'));
     assert response->>'payment_status'='submitted' and response#>>'{payment,id}'<>payment_id::text;
+    assert jsonb_array_length(public.factory_agentship_trade_admin(programme,'order_detail',
+      jsonb_build_object('id',fee_order))->'payment_history')=2;
+    assert not (factory_agent_programme.trade_command(programme,agent,'order_detail',jsonb_build_object('id',fee_order))?'payment_history');
+
     payment_id:=(response#>>'{payment,id}')::uuid;
     response:=public.factory_agentship_trade_admin(programme,'order_verify_payment',jsonb_build_object('id',fee_order,
       'payment_id',payment_id,'request_id',gen_random_uuid(),'approve',true));
@@ -548,6 +561,8 @@ begin
     -- At this point eligible stock is 77, and other approved orders already commit 10.
     submission:=jsonb_build_object('request_id',gen_random_uuid(),'fulfilment','{"method":"pickup"}'::jsonb,
       'items',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',75)));
+    quote:=factory_agent_programme.checkout_quote(programme,slug,agent,submission||jsonb_build_object('mode','wholesale'));
+    assert quote->'stock_review_items'=jsonb_build_array(sku);
     response:=factory_agent_programme.trade_command(programme,agent,'order_submit',submission);
     assert response->>'status'='submitted' and response->>'confirmation_review_reason'='stock_review';
     assert not (response->'allowed_actions'?'order_payment');

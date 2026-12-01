@@ -32,11 +32,10 @@ describe("Factory Agentship operations", () => {
     expect(screen.getByText("Active agents")).toBeTruthy();
   });
 
-  it("verifies approved order payment through the canonical trade command", async () => {
+  it("opens Review Payment directly from the row and uses the canonical trade command", async () => {
     const trade = mount({ id: "order", number: "WS-001", status: "approved", payment_status: "submitted", amount: 140 });
-    fireEvent.click(await screen.findByRole("button", { name: "View details" }));
     fireEvent.click(await screen.findByRole("button", { name: "Review Payment" }));
-    fireEvent.click(screen.getByRole("button", { name: /Decision/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Decision/ }));
     fireEvent.click(screen.getByRole("option", { name: "Verify payment" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm review" }));
     await waitFor(() => expect(trade).toHaveBeenCalledWith("programme", "order_verify_payment", {
@@ -73,7 +72,7 @@ describe("Factory Agentship operations", () => {
     fireEvent.click(screen.getByRole("button", { name: /Order source/ }));
     fireEvent.click(screen.getByRole("option", { name: "Phone" }));
     expect(screen.getAllByText("RM100.00").length).toBe(2);
-    fireEvent.click(screen.getByRole("button", { name: /^Delivery Method/ }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Create Order" })).getByRole("button", { name: /^Delivery Method/ }));
     fireEvent.click(screen.getByRole("option", { name: "Self Pickup" }));
     expect(screen.getByText("Factory collection")).toBeTruthy();
     fireEvent.submit(document.getElementById("assisted-trade"));

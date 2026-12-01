@@ -1116,7 +1116,11 @@ export default function FactoryWorkspaceRuntime({ initialTab = "dashboard", ui, 
   const [modal, setModal] = useState(null);
   const [receivingTab, setReceivingTab] = useState("history");
   const [editingReceiving, setEditingReceiving] = useState(null);
-  const [dispatchTab, setDispatchTab] = useState("history");
+  const [agentshipDispatchReference] = useState(() => {
+    const reference = new URLSearchParams(window.location.search).get("agentshipReference");
+    return /^AG-[CW]-[0-9]+$/.test(reference || "") ? reference : null;
+  });
+  const [dispatchTab, setDispatchTab] = useState(agentshipDispatchReference ? "create" : "history");
   const [dispatchCloseRequestNonce, setDispatchCloseRequestNonce] = useState(0);
   const [receivingHistoryFilters, setReceivingHistoryFilters] = useState({ dateFrom: "", dateTo: "", supplier: "" });
   const [dispatchHistoryFilters, setDispatchHistoryFilters] = useState({ dateFrom: "", dateTo: "", customer: "", status: "" });
@@ -3425,6 +3429,7 @@ export default function FactoryWorkspaceRuntime({ initialTab = "dashboard", ui, 
             {dispatchTab === "create" ? (
               can("factory_finished_goods_dispatch.create") ? (
                 <FinishedGoodDispatchModal
+                  initialValue={agentshipDispatchReference ? { reference_no: agentshipDispatchReference } : undefined}
                   finishedGoods={data.finishedGoods}
                   customers={data.factoryCustomers}
                   onClose={() => setDispatchTab("history")}
