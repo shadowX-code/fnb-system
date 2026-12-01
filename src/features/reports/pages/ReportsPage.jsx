@@ -30,7 +30,7 @@ export default function ReportsPage({ store, ui, auth }) {
   const [exportError, setExportError] = useState("");
   const [exportSuccess, setExportSuccess] = useState("");
   const outletOptions = useMemo(() => [
-    { value: ALL_OUTLETS_SCOPE, label: "All Outlets" },
+    { value: ALL_OUTLETS_SCOPE, label: "All" },
     ...getAccessibleOutletOptions(auth, store.outlets, { includeAll: false }),
   ], [auth, store.outlets]);
   const yearOptions = useMemo(() => Array.from({ length: 5 }, (_, index) => initial.year - 2 + index).map((year) => ({ value: year, label: year })), [initial.year]);

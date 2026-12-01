@@ -539,9 +539,9 @@ function InboxWorkspace({ whatsApp }) {
     filters={<>
       <SelectField searchable="auto" ariaLabel="Brand" value={brand}
         onChange={value => selectBrandContext(context,value,org,setOrg,setBrand)}
-        options={[{value:'',label:'All Brands'},...context.brands.map(b=>({value:b.id,label:b.name}))]} />
+        options={[{value:'',label:'All'},...context.brands.map(b=>({value:b.id,label:b.name}))]} />
       {!whatsApp && <SelectField ariaLabel="Channel" value={channel} onChange={value=>{setChannel(value);setPage(1);setSelected('');}}
-        options={[{value:'social_inbox',label:'All Channels'},{value:'facebook',label:'Messenger'},{value:'instagram',label:'Instagram'},{value:'internal',label:'Internal cases'}]} />}
+        options={[{value:'social_inbox',label:'Messenger and Instagram'},{value:'facebook',label:'Messenger'},{value:'instagram',label:'Instagram'},{value:'internal',label:'Internal cases'}]} />}
     </>}
     moreFilters={<><SelectField label="Assignee" value={assignee} onChange={value=>{setAssignee(value);setPage(1);setSelected('');}}
       options={[{value:'',label:'All'},{value:'me',label:'Assigned to me'},{value:'unassigned',label:'Unassigned'},...(data?.members||[]).map(m=>({value:m.id,label:m.name}))]} />

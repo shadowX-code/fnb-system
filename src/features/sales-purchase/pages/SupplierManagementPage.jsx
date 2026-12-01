@@ -356,7 +356,7 @@ export default function SupplierManagementPage({ store, setStore, ui, auth }) {
         <SelectField
           label="Outlet"
           value={outletFilter}
-          placeholder={getAccessibleOutletOptions(auth, activeOutlets)[0]?.label ?? "All Outlets"}
+          placeholder={getAccessibleOutletOptions(auth, activeOutlets)[0]?.label ?? "All"}
           className="min-w-56"
           searchable
           options={getAccessibleOutletOptions(auth, activeOutlets)}
@@ -373,17 +373,18 @@ export default function SupplierManagementPage({ store, setStore, ui, auth }) {
         <FieldLabel label="Category">
           <SelectField
             value={category === "all" ? "" : category}
-            placeholder="All Categories"
+            placeholder="All"
             searchable
-            options={store.purchaseCategories.map((item) => ({ value: item.id, label: item.name }))}
+            options={[{ value: "", label: "All" }, ...store.purchaseCategories.map((item) => ({ value: item.id, label: item.name }))]}
             onChange={(nextValue) => setCategory(nextValue || "all")}
           />
         </FieldLabel>
         <FieldLabel label="Status">
           <SelectField
             value={status === "all" ? "" : status}
-            placeholder="All Status"
+            placeholder="All"
             options={[
+              { value: "", label: "All" },
               { value: "active", label: "Active" },
               { value: "inactive", label: "Inactive" },
             ]}

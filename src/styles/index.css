@@ -751,6 +751,12 @@
     font-weight: 400;
     line-height: 1.5;
   }
+  .admin-progress { display: block; width: 100%; height: .5rem; appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: var(--theme-surface-muted); color: var(--theme-primary-ink); }
+  .admin-progress::-webkit-progress-bar { background: var(--theme-surface-muted); }
+  .admin-progress::-webkit-progress-value { background: var(--theme-primary-ink); border-radius: inherit; }
+  .admin-progress::-moz-progress-bar { background: var(--theme-primary-ink); border-radius: inherit; }
+
+  textarea.control { height: auto; padding-block: 0.5rem; }
   .control.admin-textarea { height: auto; padding-block: 0.625rem; resize: none; overflow-y: hidden; }
 
   .control[type="number"] { appearance: textfield; }
@@ -3017,7 +3023,7 @@
 .admin-checkbox:checked::after { content:""; width:8px; height:4px; border:solid white; border-width:0 0 2px 2px; transform:rotate(-45deg) translateY(-1px); }
 
 .admin-checkbox:disabled { opacity:.5; cursor:not-allowed; }
-:is(.btn-primary,.btn-secondary,.btn-ghost,.icon-btn,.admin-checkbox,.control):focus-visible { outline:2px solid var(--theme-primary-ink); outline-offset:2px; }
+:is(.btn-primary,.btn-secondary,.btn-ghost,.icon-btn,.admin-checkbox,.control,.month-picker-field-trigger,.admin-form-field summary,.admin-filter-field button[aria-haspopup]):focus-visible { outline:2px solid var(--theme-primary-ink); outline-offset:2px; }
 .btn-primary:not(:disabled):active,.btn-secondary:not(:disabled):active,.btn-ghost:not(:disabled):active { transform:translateY(1px); }
 .control::placeholder { color:var(--theme-muted); opacity:1; }
 .admin-action-menu [role=menuitem].is-danger { margin-top:4px; border-top:1px solid var(--theme-border); border-radius:0 0 6px 6px; }

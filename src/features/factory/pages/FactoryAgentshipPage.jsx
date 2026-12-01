@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from "react";
+import AdminFilterToolbar, { allFilterOption } from "../../../components/layout/AdminFilterToolbar.jsx";
+import AdminSearchField from "../../../components/forms/AdminSearchField.jsx";
+import SelectField from "../../../components/forms/SelectField.jsx";
+import MonthPickerField from "../../../components/forms/MonthPickerField.jsx";
+import AdminSummaryGrid from "../../../components/ui/AdminSummaryGrid.jsx";
+import DashboardSection from "../../../components/layout/DashboardSection.jsx";
+import { AdminCursorPagination } from "../../../components/tables/AdminPagination.jsx";
 import Modal from "../../../components/feedback/Modal.jsx";
 import PageHeader from "../../../components/layout/PageHeader.jsx";
 import AdminUnderlineTabs from "../../../components/navigation/AdminUnderlineTabs.jsx";
 import StatusBadge from "../../../components/ui/StatusBadge.jsx";
 import { formatOperationalMoment } from "../../../lib/dateTime.js";
 import { factoryService } from "../../../services/factoryService.js";
-import { Field, inputClass } from "../components/FactoryBulkSelectionModal.jsx";
+import Field from "../../../components/forms/AdminFormField.jsx";
 import { FactoryDataSurface, FactoryTable } from "../components/FactoryDataDisplay.jsx";
 import FactoryRowActions from "../components/FactoryRowActions.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
@@ -21,7 +28,8 @@ const pages = {
 const path = "/factory/agent-programme/";
 const moneyFormatter = new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" });
 const money = (value) => value == null ? "—" : moneyFormatter.format(Number(value));
-const label = (value) => value ? String(value).replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase()) : "—";
+const modeLabels = { wholesale: "Wholesale", consignment: "Consignment", referral: "Customer Referral", agent_referral: "Agent Referral" };
+const label = (value) => modeLabels[value] || (value ? String(value).replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase()) : "—");
 const date = (value) => value ? formatOperationalMoment(value) : "—";
 const number = (row) => row.number || row.order_no || row.statement_no || row.month || row.title || "Record";
 const agent = (row) => row.agent_name || row.customer_name || row.customer_snapshot?.name || row.buyer?.name || "—";
@@ -51,9 +59,8 @@ function LoadingError({ error, retry }) {
 
 const overviewMetrics = [
   ["net_sales", "Net product sales", money], ["active_agents", "Active agents"],
-  ["completed_orders", "Completed orders"], ["consignment_exposure_packs", "Consignment exposure (packs)"],
-  ["outstanding_settlement_amount", "Outstanding consignment", money], ["overdue_settlements", "Overdue settlements"],
-  ["expiring_lots", "Lots expiring within 30 days"], ["expired_lots", "Expired lots in custody"],
+  ["consignment_exposure_packs", "Consignment exposure (packs)"],
+  ["outstanding_settlement_amount", "Outstanding consignment", money],
 ];
 const tasks = [
   ["pending_orders", "Orders awaiting action", "orders"],
@@ -63,21 +70,39 @@ const tasks = [
   ["overdue_settlements", "Overdue settlements", "settlements"],
 ];
 
-function Overview({ data }) {
-  return <><dl className="grid grid-cols-2 gap-3 xl:grid-cols-3">
-    {overviewMetrics.map(([key, title, format]) => <div key={key} className="card space-y-2 p-4">
-      <dt className="type-body-sm text-text-secondary">{title}</dt>
-      <dd className="text-xl font-semibold tabular-nums">{format ? format(data[key]) : data[key]?.toLocaleString("en-MY") ?? "—"}</dd>
-    </div>)}
-  </dl><FactoryDataSurface className="space-y-3 p-4"><h2 className="type-heading-sm">Pending work</h2>
-    <ul className="divide-y divide-border">
-      {tasks.map(([key, title, page]) => <li key={key}>
-        <a href={path + page} className="flex justify-between gap-4 py-3 type-body-sm font-semibold">
-          <span>{title}</span><span className="tabular-nums">{data[key] ?? "—"}</span>
-        </a>
-      </li>)}
-    </ul>
-  </FactoryDataSurface></>;
+function Summary({ metrics, data, title }) {
+  return <AdminSummaryGrid variant="compact" mobileColumns={2} ariaLabel={title}
+    items={metrics.map(([key, label, format], index) => ({
+      key, label, wrapLabel: true, emphasis: index === 0,
+      value: format ? format(data[key]) : data[key]?.toLocaleString("en-MY") ?? "—",
+    }))} />;
+}
+
+function Overview({ data, programme }) {
+  const pending = tasks.filter(([key]) => data[key] > 0);
+  const total = data.orders_count;
+  const completed = data.completed_orders;
+  return <>
+    <Summary metrics={overviewMetrics} data={data} title="Programme performance" />
+    <div className="grid gap-3 lg:grid-cols-2">
+      <DashboardSection title="Pending work">
+        {pending.length ? <ul className="divide-y divide-border">{pending.map(([key, title, page]) =>
+          <li key={key}><a href={path + page + (programme ? `?programme=${encodeURIComponent(programme)}` : "")}
+            className="flex items-center justify-between gap-3 py-2.5 type-body-sm font-semibold text-primary-ink hover:underline">
+            {title}<span className="tabular-nums">{data[key]} ›</span>
+          </a></li>)}</ul> : <p className="type-body-sm text-text-secondary">{tasks.every(([key]) => data[key] === 0) ? "No pending work." : "Pending counts unavailable."}</p>}
+      </DashboardSection>
+      <DashboardSection title="Order completion" contentClassName="space-y-2">
+        {total > 0 && completed != null ? <>
+          <p className="type-heading-sm">{completed} of {total} delivered</p>
+          <progress className="admin-progress" aria-label="Delivered orders" value={completed} max={total} />
+        </> : <p className="type-body-sm">{total === 0 ? "No orders yet." : "Order totals unavailable."}</p>}
+        <h3 className="border-t border-border pt-3 type-body-sm font-semibold">Stock expiry</h3>
+        <dl className="grid grid-cols-2 gap-2">{[["Expiring within 30 days", data.expiring_lots], ["Expired lots", data.expired_lots]].map(([name, count]) =>
+          <div key={name}><dt className="type-caption text-text-secondary">{name}</dt><dd className="font-semibold">{count ?? "—"}</dd></div>)}</dl>
+      </DashboardSection>
+    </div>
+  </>;
 }
 
 function DispatchPicker({ row, programme, value, change, disabled }) {
@@ -95,7 +120,7 @@ function CustomerPicker({ programme, value, change, disabled }) {
   const [search, setSearch] = useState("");
   const load = useResource(() => factoryService.readFactoryAgents({ programme, customerSearch: search }), JSON.stringify([programme, search]));
   const options = (load.data?.customers || []).map((item) => ({ value: item.id, label: `${item.name}${item.code ? ` · ${item.code}` : ""}` }));
-  return <><input className={inputClass()} aria-label="Search Factory Customers" value={search} disabled={disabled}
+  return <><input className="control w-full" aria-label="Search Factory Customers" value={search} disabled={disabled}
     onChange={(event) => setSearch(event.target.value)} maxLength={120} />
     <SearchableSelect ariaLabel="Factory retail customer" value={value || ""} onChange={change} options={options} disabled={disabled} />
     {load.error && <p className={errorClass} role="alert">{load.error}</p>}
@@ -120,7 +145,7 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
 
   return <Modal title={definition.label} description={command.record && number(command.record)} onClose={busy ? undefined : close}
     footer={<><button type="button" className="btn-secondary" disabled={busy} onClick={close}>Cancel</button>
-      <button type="submit" form="agentship-command" className="btn-primary" disabled={busy}>{busy ? "Saving…" : definition.label}</button></>}>
+      <button type="submit" form="agentship-command" className="btn-primary" disabled={busy || definition.fields?.some((field) => field.required && !String(form[field.name] ?? "").trim())}>{busy ? "Saving…" : definition.submitLabel || definition.label}</button></>}>
     <form id="agentship-command" onSubmit={onSubmit} className="space-y-4">
       {(definition.fields || []).map((field) => {
         const value = form[field.name];
@@ -136,7 +161,7 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
           }} /> {item.number || item.order_number || label(item.kind)} · {item.quantity ?? item.packs ?? "—"} packs · {money(item.net_amount ?? item.amount)}
         </label>)}</div>;
         else if (field.type === "returned_items") control = <div className="space-y-2">{(command.record.items || []).map((item) => <Field key={item.sku_id} label={item.label}>
-          <input className={inputClass()} type="number" min={0} max={item.quantity} step={1} disabled={busy}
+          <input className="control w-full" type="number" min={0} max={item.quantity} step={1} disabled={busy}
             value={(value || []).find((entry) => entry.sku_id === item.sku_id)?.quantity || ""} onChange={(event) => {
               const quantity = Number(event.target.value);
               const remaining = (value || []).filter((entry) => entry.sku_id !== item.sku_id);
@@ -145,12 +170,13 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
         </Field>)}</div>;
         else if (field.type === "restock") control = command.canRestock ? <input type="checkbox" checked={Boolean(value)} disabled={busy}
           onChange={(event) => change(event.target.checked)} /> : <p className="type-caption text-text-secondary">Use Factory batch reconciliation for any physical stock return.</p>;
-        else if (field.type === "textarea") control = <textarea className={inputClass()} rows={4} maxLength={2000} value={value || ""}
+        else if (field.type === "month") return <MonthPickerField key={field.name} label={field.label} emptyLabel="Select month" value={value || ""} disabled={busy} onChange={change} />;
+        else if (field.type === "textarea") control = <textarea className="control w-full" rows={4} maxLength={2000} value={value || ""}
           required={field.required} disabled={busy} onChange={(event) => change(event.target.value)} />;
-        else control = <input className={inputClass()} type={field.type || "text"} step={field.type === "number" ? "0.01" : undefined}
+        else control = <input className="control w-full" type={field.type || "text"} step={field.type === "number" ? "0.01" : undefined}
           value={value ?? ""} required={field.required} maxLength={300} disabled={busy}
           onChange={(event) => change(field.type === "number" && event.target.value !== "" ? Number(event.target.value) : event.target.value)} />;
-        return <Field key={field.name} label={field.label}>{control}</Field>;
+        return <Field as={["events", "returned_items", "dispatch", "customer", "select"].includes(field.type) ? "div" : "label"} key={field.name} label={field.label}>{control}</Field>;
       })}
       {error && <p role="alert" className={errorClass}>{error}</p>}
     </form>
@@ -177,7 +203,7 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
           ["Amount", money(row.total ?? row.total_amount ?? row.amount)], ["Created", date(row.created_at)],
           ["Payment", label(row.payment_status ?? payment?.status)], ["Payment reference", payment?.reference || row.payment_reference || row.settlement_reference],
           ["Payment evidence", payment?.evidence || row.payment_evidence], ["Dispatch", row.dispatch_number || row.dispatch_no],
-          ["Due", row.due_date || row.due_on], ["Reason", row.reason], ["Customer contact", row.customer_snapshot?.contact_name || row.customer_snapshot?.email],
+          ["Settled", row.settled_at && date(row.settled_at)], ["Due", row.due_date || row.due_on], ["Reason", row.reason], ["Customer contact", row.customer_snapshot?.contact_name || row.customer_snapshot?.email],
           ["Delivery address", row.customer_snapshot?.address || row.buyer?.address],
         ].filter(([, value]) => value && value !== "—").map(([title, value]) => <div key={title}>
           <dt className="type-caption text-text-secondary">{title}</dt><dd className="break-words type-body-sm font-medium">{value}</dd>
@@ -188,7 +214,7 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
       </p>}
       {manage && <div className="flex flex-wrap gap-2">{actions.filter((action) => config[action]).map((action) => <button key={action} type="button"
         className="btn-secondary" onClick={() => show(action)}>{config[action].label}</button>)}</div>}
-      <DetailsTable title={family === "earnings" ? "Calculation breakdown" : "Products"} items={row.items || row.lines} />
+      <DetailsTable title={family === "earnings" ? "Calculation breakdown" : detailAction === "consignment_settlement_detail" ? "Confirmed sales" : "Products"} items={row.items || row.lines} />
       {!!row.retail_receipts?.length && <section><h3 className="type-heading-sm">Wholesale retail sales evidence</h3>
         <ul className="divide-y">{row.retail_receipts.map((receipt) => <li key={receipt.id} className="space-y-2 py-3">
           <strong>{receipt.reference}</strong> · {receipt.sold_on} · {receipt.packs} packs · <StatusBadge status={label(receipt.status)} />
@@ -198,7 +224,12 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
             receipt.status === "approved" && receipt.packs > receipt.refunded_packs ? ["retail_refund"] : []).map(action =>
               <button type="button" className="btn-secondary" key={action} onClick={() => show(action,{receipt_id:receipt.id})}>{config[action].label}</button>)}</div>}
         </li>)}</ul></section>}
-      <DetailsTable title="Batch custody" items={row.lots} />
+      {!!row.lots?.length && <section><h3 className="type-heading-sm">Batch custody</h3>
+        <FactoryTable mobileLayout="stack" rows={row.lots} columns={[
+          { key: "batch_no", label: "Batch" }, { key: "label", label: "Product" }, { key: "custody_quantity", label: "In custody (packs)" },
+          { key: "available_quantity", label: "Available (packs)" }, { key: "expiry_date", label: "Expiry",
+            render: (lot) => <>{lot.expiry_date || "—"} {lot.expired && <StatusBadge status="Expired" />}</> },
+        ]} /></section>}
       <DetailsTable title="Approved adjustments" items={row.adjustments} />
       <DetailsTable title={detailAction === "order_detail" ? "Returns and adjustments" : "Stock and sales activity"} items={row.events} eventAction={manage ? show : null} />
       <DetailsTable title="Returns" items={row.returns} eventAction={manage ? show : null} />
@@ -211,11 +242,11 @@ function DetailsTable({ title, items, eventAction }) {
   return <section className="space-y-2"><h3 className="type-heading-sm">{title}</h3>
     <FactoryTable mobileLayout="stack" rows={items} rowKey={(row) => row.id || row.lot_id || row.sku_id || row.source_id} columns={[
       { key: "record", label: "Record", render: (item) => item.batch_no || item.label || item.product_name || item.name || item.order_number || item.sku_snapshot?.name || item.snapshot?.sku?.name || label(item.kind || item.mode) },
-      { key: "quantity", label: "Packs", render: (item) => item.quantity ?? item.packs ?? item.remaining_packs ?? "—" },
+      { key: "quantity", label: "Packs", render: (item) => item.quantity ?? item.quantity_packs ?? item.packs ?? item.remaining_packs ?? (item.items?.length ? item.items.reduce((sum, line) => sum + line.quantity, 0) : "—") },
       { key: "amount", label: "Amount", render: (item) => money(item.amount ?? item.net_amount ?? item.line_total) },
-      { key: "status", label: "Status", render: (item) => item.status ? <StatusBadge status={label(item.status)} /> : item.expiry_date || item.expiry_on || "—" },
-      { key: "reason", label: "Notes", render: (item) => item.reason || item.reference || item.policy_version && `Policy v${item.policy_version}` || "—" },
-      ...(eventAction ? [{ key: "actions", label: "Actions", render: (item) => {
+      ...(items.some((item) => item.status) ? [{ key: "status", label: "Status", render: (item) => item.status ? <StatusBadge status={label(item.status)} /> : "—" }] : []),
+      ...(items.some((item) => item.reason || item.reference || item.policy_version) ? [{ key: "reason", label: "Notes", render: (item) => item.reason || item.reference || item.policy_version && `Policy v${item.policy_version}` || "—" }] : []),
+      ...(eventAction && items.some((item) => ["submitted", "pending"].includes(item.status)) ? [{ key: "actions", label: "Actions", render: (item) => {
         const type = item.kind;
         const orderReturn = ["Returns", "Returns and adjustments"].includes(title);
         const decisions = type === "sale" ? ["consignment_sale_review", "consignment_sale_reject"]
@@ -257,13 +288,13 @@ function recordActions(detailAction, row) {
   return [];
 }
 
-const orderTabs = [{ value: "wholesale", label: "Wholesale" }, { value: "referral", label: "Direct referral" }];
-const settlementTabs = [{ value: "consignment", label: "Consignment" }, { value: "rebate", label: "Monthly rebates" }, { value: "commission", label: "Customer referral" }, { value: "agent_referral", label: "Agent referral" }];
+const orderTabs = [{ value: "wholesale", label: "Wholesale" }, { value: "referral", label: "Customer Referral" }];
+const settlementTabs = [{ value: "consignment", label: "Consignment" }, { value: "rebate", label: "Monthly rebates" }, { value: "commission", label: "Customer Referral" }, { value: "agent_referral", label: "Agent Referral" }];
 const lists = {
-  orders: { list: "order_list", detail: "order_detail", empty: "No orders match these filters" },
-  consignment: { list: "consignment_list", detail: "consignment_detail", empty: "No consignment requests match these filters" },
-  settlements: { list: "consignment_settlement_list", detail: "consignment_settlement_detail", empty: "No settlement statements match these filters" },
-  earnings: { list: "earnings_list", detail: "earnings_statement", empty: "No earnings statements match these filters" },
+  orders: { list: "order_list", detail: "order_detail", noun: "orders" },
+  consignment: { list: "consignment_list", detail: "consignment_detail", noun: "consignment requests" },
+  settlements: { list: "consignment_settlement_list", detail: "consignment_settlement_detail", noun: "settlement statements" },
+  earnings: { list: "earnings_list", detail: "earnings_statement", noun: "earnings statements" },
 };
 
 function CandidateGroups({ items, onCreate }) {
@@ -327,7 +358,8 @@ export default function FactoryAgentshipPage({ view }) {
   const reload = () => setRefresh((current) => current + 1);
   const [directoryAttempt, setDirectoryAttempt] = useState(0);
   const programmes = useResource(() => factoryService.readFactoryAgents({ view: "agents" }), directoryAttempt);
-  const programme = selectedProgramme || programmes.data?.programme_id || programmes.data?.programmes?.[0]?.id;
+  const requestedProgramme = selectedProgramme || new URLSearchParams(window.location.search).get("programme");
+  const programme = programmes.data?.programmes?.find((item) => item.id === requestedProgramme)?.id || programmes.data?.programme_id || programmes.data?.programmes?.[0]?.id;
   const selectedTab = selection?.view === view ? selection.tab : view === "orders" ? "wholesale" : "consignment";
   const isEarnings = view === "settlements" && selectedTab !== "consignment";
   const currentList = lists[isEarnings ? "earnings" : view];
@@ -368,7 +400,8 @@ export default function FactoryAgentshipPage({ view }) {
   const rows = isEarnings ? records.data?.statements || [] : records.data?.items || [];
   const matched = rows.filter((row) => (!status || row.status === status) &&
     (!search.trim() || `${number(row)} ${agent(row)}`.toLowerCase().includes(search.trim().toLowerCase())));
-  const statuses = [...new Set(rows.map((row) => row.status).filter(Boolean))].sort();
+  const filtered = Boolean(search.trim() || status || (isEarnings && month));
+  const statuses = [...new Set([status, ...rows.map((row) => row.status)].filter(Boolean))].sort();
   const updateGrowth = (action, payload, initial) => open({ family: "earnings", action, payload,
     initial: initial && (action === "material_save" ? { title: initial.title, body: initial.body, url: initial.url } : initial) });
 
@@ -376,42 +409,46 @@ export default function FactoryAgentshipPage({ view }) {
     <PageHeader section="Agentship" title={pages[view][0]} description={pages[view][1]}
       actions={manage && programme && isEarnings && !records.error && <button type="button" className="btn-primary"
         onClick={() => open({ family, action: "earnings_generate", payload: { kind: selectedTab }, initial: { month } })}>Generate draft</button>} />
-    <div className="grid max-w-4xl gap-3 sm:grid-cols-3"><Field label="Programme">
-      <SearchableSelect ariaLabel="Programme" value={programme || ""} options={(programmes.data?.programmes || []).map((item) => ({ value: item.id, label: item.name }))}
-        onChange={(value) => { setProgramme(value); setDetail(null); setCursors([]); setSearch(""); setStatus(""); setNotice(""); }} />
-    </Field>
-      {currentList && <><Field label="Search current list"><input className={inputClass()} value={search} maxLength={120}
-        onChange={(event) => setSearch(event.target.value)} /></Field>
-      {isEarnings ? <Field label="Statement month"><input type="month" className={inputClass()} value={month} onChange={(event) => setMonth(event.target.value)} /></Field>
-        : <Field label="Status"><SearchableSelect ariaLabel="Status" value={status} onChange={setStatus}
-          options={[{ value: "", label: "All statuses" }, ...statuses.map((value) => ({ value, label: label(value) }))]} /></Field>}</>}
-    </div>
     {view === "orders" || view === "settlements" ? <AdminUnderlineTabs tabs={view === "orders" ? orderTabs : settlementTabs}
       value={selectedTab} ariaLabel={pages[view][0]} onChange={(tab) => { setSelection({ view, tab }); setCursors([]); setStatus(""); setSearch(""); setNotice(""); }} /> : null}
+    <AdminFilterToolbar compact presentation={currentList ? "surface" : "inline"}
+      search={currentList && <AdminSearchField label="Search current list" placeholder="Reference or name" value={search} maxLength={120} onChange={setSearch} />}
+      filters={<><SelectField label="Programme" value={programme || ""} options={(programmes.data?.programmes || []).map((item) => ({ value: item.id, label: item.name }))}
+        onChange={(value) => { setProgramme(value); setDetail(null); setCursors([]); setSearch(""); setStatus(""); setNotice(""); }} />
+        {currentList && (isEarnings ? <MonthPickerField label="Statement month" allowAll value={month} onChange={setMonth} />
+          : <SelectField label="Status" value={status} onChange={setStatus}
+            options={[allFilterOption(""), ...statuses.map((value) => ({ value, label: label(value) }))]} />)}</>} />
     <LoadingError error={programmes.error || records.error} retry={programmes.error ? () => setDirectoryAttempt((current) => current + 1) : reload} />
     {notice && <p className="type-body-sm font-semibold" role="status">{notice}</p>}
     {!programme && !programmes.loading && !programmes.error && <p className="type-body-sm text-text-secondary">Create a programme in Programme Settings to get started.</p>}
     {view === "overview" && records.loading && <p role="status">Loading programme overview…</p>}
-    {view === "overview" && records.data && <Overview data={records.data} />}
-    {view === "consignment" && records.data && <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      {[["Exposure (packs)", records.data.exposure_packs], ["Overdue balance", money(records.data.overdue_amount)],
-        ["Expiring within 30 days", records.data.expiring_lots], ["Expired lots", records.data.expired_lots]].map(([title, value]) =>
-        <div key={title} className="card p-3"><dt className="type-caption text-text-secondary">{title}</dt><dd className="type-heading-sm">{value ?? "—"}</dd></div>)}
-    </dl>}
-    {currentList && programme && !records.error && <FactoryDataSurface><FactoryTable mobileLayout="stack" rows={matched} loading={records.loading} emptyTitle={currentList.empty}
+    {view === "overview" && records.data && <Overview data={records.data} programme={programmes.data?.programmes?.length > 1 ? programme : null} />}
+    {view === "consignment" && records.data && <Summary title="Consignment exposure" data={records.data} metrics={[
+      ["exposure_packs", "Stock exposure (packs)"], ["overdue_amount", "Overdue balance", money],
+      ["expiring_lots", "Lots expiring within 30 days"], ["expired_lots", "Expired lots"],
+    ]} />}
+    {view === "settlements" && records.data && <AdminSummaryGrid ariaLabel="Visible statement summary" mobileColumns={2} variant="compact"
+      items={(isEarnings ? ["draft", "approved", "settled"] : ["outstanding", "settled"]).map((state) => {
+        const statements = matched.filter((row) => row.status === state);
+        return { key: state, label: label(state), value: money(statements.reduce((sum, row) => sum + Number(row.amount), 0)),
+          helper: `${statements.length} visible statement${statements.length === 1 ? "" : "s"}` };
+      })} />}
+    {currentList && programme && !records.error && <FactoryDataSurface><FactoryTable mobileLayout="stack" rows={matched} loading={records.loading} emptyTitle={filtered ? `No matching ${currentList.noun}` : `No ${currentList.noun} yet`}
+      emptyDescription={filtered ? "Change the filters to see other records." : null}
       columns={[
-        { key: "number", label: isEarnings ? "Month" : "Reference", render: number },
-        { key: "agent", label: "Agent or customer", render: agent },
+        { key: "number", label: isEarnings ? "Month" : "Reference", render: isEarnings ? (row) => row.month : number },
+        ...(view !== "settlements" || isEarnings ? [{ key: "agent", label: "Agent or customer", render: agent }] : []),
+        ...(view !== "settlements" ? [{ key: "quantity", label: "Packs", align: "right" }] : []),
         { key: "status", label: "Status", render: (row) => <StatusBadge status={label(row.status)} /> },
-        { key: "amount", label: "Amount", render: (row) => money(row.total ?? row.total_amount ?? row.amount) },
-        { key: "time", label: "Date", render: (row) => row.due_date || row.due_on || date(row.created_at) },
+        ...(view === "orders" || (view === "settlements" && !isEarnings) ? [{ key: "payment", label: "Payment", render: (row) => <StatusBadge status={label(row.payment_status)} /> }] : []),
+        { key: "amount", label: view === "consignment" ? "Stock value" : "Amount", align: "right", render: (row) => money(row.total ?? row.total_amount ?? row.amount) },
+        { key: "time", label: view === "settlements" && !isEarnings ? "Due" : "Created", render: (row) => view === "settlements" && !isEarnings
+          ? <>{row.due_date || "—"} {row.overdue && <StatusBadge status="Overdue" />}</> : date(row.created_at) },
         { key: "actions", label: "Actions", align: "right", render: (row) => <FactoryRowActions onView={() => setDetail({ id: row.id, family, action: currentList.detail })} /> },
       ]} />
-      {(cursors.length > 0 || records.data?.next_cursor) && <nav aria-label="List pages" className="flex items-center justify-end gap-2 p-3">
-        <button type="button" disabled={!cursors.length || records.loading} className="btn-secondary" onClick={() => setCursors((items) => items.slice(0, -1))}>Previous</button>
-        <span className="type-caption text-text-secondary">Page {cursors.length + 1}</span>
-        <button type="button" disabled={!records.data?.next_cursor || records.loading} className="btn-secondary" onClick={() => setCursors((items) => [...items, records.data.next_cursor])}>Next</button>
-      </nav>}
+      <AdminCursorPagination page={cursors.length + 1} hasNext={Boolean(records.data?.next_cursor)} loading={records.loading}
+        onPrevious={() => setCursors((items) => items.slice(0, -1))}
+        onNext={() => setCursors((items) => [...items, records.data.next_cursor])} />
     </FactoryDataSurface>}
     <LoadingError error={ancillary.error} retry={reload} />
     {view === "orders" && selectedTab === "wholesale" && ancillary.data && <FactoryDataSurface className="space-y-2 p-4">

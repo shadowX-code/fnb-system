@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
+import AdminFilterToolbar from "../../../components/layout/AdminFilterToolbar.jsx";
+import AdminSearchField from "../../../components/forms/AdminSearchField.jsx";
+import SelectField from "../../../components/forms/SelectField.jsx";
 import Modal from "../../../components/feedback/Modal.jsx";
 import PageHeader from "../../../components/layout/PageHeader.jsx";
 import AdminUnderlineTabs from "../../../components/navigation/AdminUnderlineTabs.jsx";
 import StatusBadge from "../../../components/ui/StatusBadge.jsx";
 import { factoryService } from "../../../services/factoryService.js";
-import { Field, inputClass } from "../components/FactoryBulkSelectionModal.jsx";
+import Field from "../../../components/forms/AdminFormField.jsx";
 import { FactoryDataSurface, FactoryTable } from "../components/FactoryDataDisplay.jsx";
 import FactoryPagination from "../components/FactoryPagination.jsx";
 import FactoryRowActions from "../components/FactoryRowActions.jsx";
@@ -29,12 +32,12 @@ const membershipActions = {
   pending_activation: ["activate", "terminate"], active: ["suspend", "terminate"],
   suspended: ["reactivate", "terminate"], terminated: [],
 };
-const actionLabels = { approve: "Approve", reject: "Reject", activate: "Activate", suspend: "Suspend", reactivate: "Reactivate", terminate: "Terminate", update: "Save Changes", publish_agreement: "Publish Agreement" };
+const actionLabels = { approve: "Approve", reject: "Reject", activate: "Activate", suspend: "Suspend", reactivate: "Reactivate", terminate: "Terminate", update: "Save", publish_agreement: "Publish Agreement" };
 const newAgreement = { title: "", terms: "", effective_from: "" };
 const errorClass = "type-body-sm font-semibold text-danger";
 
 function AgentStatus({ state }) {
-  return <StatusBadge status={labels[state]} tone={tones[state]} />;
+  return <StatusBadge status={labels[state] || state || "Unavailable"} tone={tones[state]} />;
 }
 
 function ProfileDetails({ profile }) {
@@ -73,7 +76,7 @@ function CustomerPicker({ programme, value, onChange, disabled }) {
   if (value?.id && !items.some((item) => item.id === value.id)) options.push({ value: value.id, label: value.name });
   return <div className="grid gap-3 sm:grid-cols-2">
     <Field label="Search Factory Customers" helper="Link a matching existing Customer when there is one.">
-      <input className={inputClass()} value={search} maxLength={120} disabled={disabled} onChange={(event) => setSearch(event.target.value)} />
+      <input className="control w-full" value={search} maxLength={120} disabled={disabled} onChange={(event) => setSearch(event.target.value)} />
     </Field>
     <Field label="Linked Factory Customer" error={error}>
       <SearchableSelect ariaLabel="Linked Factory Customer" searchable={false} options={options} disabled={disabled}
@@ -90,7 +93,7 @@ function DecisionModal({ record, action, programme, tiers, onSave, onClose, busy
   const [limit, setLimit] = useState(record.consignment_limit_packs ?? "");
   const needsReason = ["reject", "suspend", "terminate"].includes(action);
   const update = action === "update";
-  const tierOptions = tiers.some((item) => item.key === tier) || !tier ? tiers : [...tiers, { key: tier, name: "Previously assigned tier" }];
+  const tierOptions = tiers.some((item) => item.key === tier) || !tier ? tiers : [...tiers, { key: tier, name: "Previously assigned rank" }];
   return <Modal title={update ? "Membership settings" : `${actionLabels[action]} ${["approve","reject"].includes(action) ? "application" : "membership"}`}
     onClose={busy ? undefined : onClose} size="md"
     footer={<><button className="btn-secondary" type="button" disabled={busy} onClick={onClose}>Cancel</button>
@@ -106,23 +109,16 @@ function DecisionModal({ record, action, programme, tiers, onSave, onClose, busy
       {(update || action === "approve") && <CustomerPicker programme={programme} value={customer} onChange={setCustomer} disabled={busy} />}
       {action === "approve" && <p className="type-body-sm text-text-secondary">The approved application becomes a membership pending activation.</p>}
       {update && <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Tier">
-          <select className={inputClass()} value={tier} disabled={busy} onChange={(event) => setTier(event.target.value)}>
-            <option value="">Programme entry tier</option>
-            {tierOptions.map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Consignment decision">
-          <select className={inputClass()} value={consignment} disabled={busy} onChange={(event) => setConsignment(event.target.value)}>
-            {["pending", "approved", "declined"].map((state) => <option key={state} value={state}>{labels[state]}</option>)}
-          </select>
-        </Field>
-        <Field label="Agent limit (packs)" helper="Blank uses the tier limit.">
-          <input className={inputClass()} type="number" min={0} max={2147483647} step={1} value={limit} disabled={busy} onChange={(event) => setLimit(event.target.value)} />
+        <SelectField label="Rank" value={tier} disabled={busy} onChange={setTier}
+          options={[{ value: "", label: "Programme entry rank" }, ...tierOptions.map((item) => ({ value: item.key, label: item.name }))]} />
+        <SelectField label="Consignment decision" value={consignment} disabled={busy} onChange={setConsignment}
+          options={["pending", "approved", "declined"].map((value) => ({ value, label: labels[value] }))} />
+        <Field label="Agent limit (packs)" helper="Blank uses the rank limit.">
+          <input className="control w-full" type="number" min={0} max={2147483647} step={1} value={limit} disabled={busy} onChange={(event) => setLimit(event.target.value)} />
         </Field>
       </div>}
       {needsReason && <Field label="Reason">
-        <textarea className={inputClass()} required maxLength={1000} rows={3} value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} />
+        <textarea className="control w-full" required maxLength={1000} rows={3} value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} />
       </Field>}
       {error && <p role="alert" className={errorClass}>{error}</p>}
     </form>
@@ -134,16 +130,16 @@ function AgreementModal({ onClose, onSave, busy, error }) {
   return <Modal title="Publish Agent Agreement" description="The effective date and agreement terms are recorded with each acceptance."
     size="lg" onClose={busy ? undefined : onClose} footer={
       <><button className="btn-secondary" type="button" disabled={busy} onClick={onClose}>Cancel</button>
-        <button className="btn-primary" form="factory-agent-agreement" type="submit" disabled={busy || !form.effective_from}>Publish Agreement</button></>
+        <button className="btn-primary" form="factory-agent-agreement" type="submit" disabled={busy || !form.effective_from}>Publish</button></>
     }>
     <form id="factory-agent-agreement" className="space-y-3" onSubmit={(event) => { event.preventDefault(); onSave("publish_agreement", null, form); }}>
       <Field label="Agreement title">
-        <input className={inputClass()} required maxLength={120} value={form.title} disabled={busy} onChange={(event) => setForm({ ...form, title: event.target.value })} />
+        <input className="control w-full" required maxLength={120} value={form.title} disabled={busy} onChange={(event) => setForm({ ...form, title: event.target.value })} />
       </Field>
       <Field label="Effective from"><FeedXDatePicker placeholder="Select agreement effective date" required disabled={busy}
         value={form.effective_from} onChange={(effective_from) => setForm({ ...form, effective_from })} /></Field>
       <Field label="Agreement terms">
-        <textarea className={inputClass()} required maxLength={16000} rows={10} value={form.terms} disabled={busy}
+        <textarea className="control w-full" required maxLength={16000} rows={10} value={form.terms} disabled={busy}
           onChange={(event) => setForm({ ...form, terms: event.target.value })} />
       </Field>
       {error && <p role="alert" className={errorClass}>{error}</p>}
@@ -211,7 +207,8 @@ export default function FactoryAgentsPage() {
     </div> },
     { key: "status", label: tab === "agents" ? "Membership" : "Application", render: (row) => <AgentStatus state={row.status} /> },
     ...(tab === "agents" ? [
-      { key: "consignment_approval", label: "Consignment", render: (row) => labels[row.consignment_approval] },
+      { key: "tier_key", label: "Rank", render: (row) => data?.tiers?.find((rank) => rank.key === row.tier_key)?.name || (row.tier_key ? "Previously assigned rank" : "Programme entry") },
+      { key: "consignment_approval", label: "Consignment", render: (row) => <AgentStatus state={row.consignment_approval} /> },
       { key: "accepted_agreement_version", label: "Agreement", render: (row) => row.accepted_agreement_version
         ? `Version ${row.accepted_agreement_version}${data?.current_agreement_version !== row.accepted_agreement_version ? " (earlier)" : ""}` : "Awaiting acceptance" },
       { key: "customer_name", label: "Factory Customer", render: (row) => row.customer_name || "—" },
@@ -230,19 +227,18 @@ export default function FactoryAgentsPage() {
     <PageHeader section="Agentship" title="Agents" description="Review applications and manage programme memberships and agreements."
       actions={manage && tab === "agreements" && programmeId && <button className="btn-primary" type="button"
         onClick={() => show("publish_agreement", null)}><Plus size={15} /> New Agreement Version</button>} />
-    <div className="grid max-w-xl gap-3 sm:grid-cols-2">
-      <Field label="Programme"><SearchableSelect ariaLabel="Programme" value={programmeId || ""}
-        options={(result?.data?.programmes || []).map((item) => ({ value: item.id, label: item.name }))}
-        onChange={(id) => { setProgramme(id); setPage(1); setSearch(""); setNotice(""); }} /></Field>
-      {tab !== "agreements" && <Field label="Find an agent"><input className={inputClass()} maxLength={120} value={search}
-        onChange={(event) => { setPage(1); setSearch(event.target.value); }} /></Field>}
-    </div>
     <AdminUnderlineTabs tabs={tabs} value={tab} ariaLabel="Agents sections"
       onChange={(value) => { setTab(value); setPage(1); setSearch(""); setNotice(""); }} />
+    <AdminFilterToolbar compact
+      search={tab !== "agreements" && <AdminSearchField label="Find an agent" placeholder="Name or email" maxLength={120} value={search}
+        onChange={(value) => { setPage(1); setSearch(value); }} />}
+      filters={<SelectField label="Programme" value={programmeId || ""}
+        options={(result?.data?.programmes || []).map((item) => ({ value: item.id, label: item.name }))}
+        onChange={(id) => { setProgramme(id); setPage(1); setSearch(""); setNotice(""); }} />} />
     {notice && <p role="status" className="type-body-sm font-semibold">{notice}</p>}
     {readError ? <div role="alert" className={errorClass}>{readError} <button className="btn-secondary" type="button"
       onClick={() => setRefresh((current) => current + 1)}>Retry</button></div> : <FactoryDataSurface>
-      {tab === "agreements" ? <FactoryTable loading={loading} rows={data?.agreements || []} emptyTitle="No agreement versions"
+      {tab === "agreements" ? <FactoryTable mobileLayout="stack" loading={loading} rows={data?.agreements || []} emptyTitle="No agreement versions" emptyDescription={null}
         columns={[
           { key: "title", label: "Agreement" },
           { key: "version", label: "Version" },
@@ -251,12 +247,12 @@ export default function FactoryAgentsPage() {
             ? "Active" : row.effective_from > data?.today ? "Scheduled" : "Superseded"} /> },
           { key: "actions", label: "Actions", align: "right", render: (row) => <FactoryRowActions onView={() => show("agreement", row)} /> },
         ]} /> : <>
-        <FactoryTable loading={loading} rows={rows} columns={columns} emptyTitle={tab === "agents" ? "No registered agents" : "No applications"} />
-        <FactoryPagination page={page} total={data?.total} loading={loading} onPageChange={setPage} />
+        <FactoryTable mobileLayout="stack" loading={loading} rows={rows} columns={columns} emptyDescription={search.trim() ? "Try another name or email." : null} emptyTitle={search.trim() ? "No matching agents" : tab === "agents" ? "No registered agents" : "No applications"} />
+        <FactoryPagination compact page={page} total={data?.total} loading={loading} onPageChange={setPage} />
       </>}
     </FactoryDataSurface>}
     {modal?.action === "view" && <Modal title="Agent details" onClose={() => setModal(null)}>
-      <ProfileDetails profile={modal.record.profile} />
+      <div className="space-y-3"><AgentStatus state={modal.record.status} /><ProfileDetails profile={modal.record.profile} /></div>
       {modal.record.review_reason && <p className="mt-3 type-body-sm">{modal.record.review_reason}</p>}
     </Modal>}
     {modal?.action === "agreement" && <Modal title={modal.record.title} description={`Version ${modal.record.version} · ${formatDateDisplay(modal.record.effective_from)}`}

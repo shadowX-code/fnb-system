@@ -18,7 +18,7 @@ export function OutletSelector({ outlets, value, onChange, auth, includeAll = tr
       label="Outlet"
       value={value}
       disabled={!outlets.length && !value}
-      placeholder={auth ? getAccessibleOutletOptions(auth, outlets, { includeAll: true })[0]?.label : "All Outlets"}
+      placeholder={auth ? getAccessibleOutletOptions(auth, outlets, { includeAll: true })[0]?.label : "All"}
       className="min-w-52"
       searchable
       options={getAccessibleOutletOptions(auth, outlets, { includeAll })}

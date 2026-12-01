@@ -35,7 +35,7 @@ import { formatQuantity, projectStockCheckCount, stockCheckCountState, summarize
 
 const auditTypes = [MONTH_END_CLOSING, "Full Stock Audit", "Spot Check", "Category Audit", "Custom Audit"];
 const countStatusOptions = [
-  { value: "all", label: "All Statuses" }, { value: "pending", label: "Pending" },
+  { value: "all", label: "All" }, { value: "pending", label: "Pending" },
   { value: "counted", label: "Counted" }, { value: "skipped", label: "Skipped" },
 ];
 function parLevelForOutlet(item = {}, outletId) { return outletConfigForItem(item, outletId).parLevel; }
@@ -1115,7 +1115,7 @@ export default function InventoryStockCheckPage({ auth, ui, outlets: suppliedOut
         search={<AdminSearchField hideLabel label="Search item" placeholder="Search item" value={checkSearch} onChange={setCheckSearch} />}
         filters={<>
           <SelectField ariaLabel="Category" value={checkCategory} onChange={setCheckCategory}
-            options={[{ value: "all", label: "All Categories" }, ...categories.map(group => ({ value: group.id, label: group.category?.name || "Uncategorized" }))]} />
+            options={[{ value: "all", label: "All" }, ...categories.map(group => ({ value: group.id, label: group.category?.name || "Uncategorized" }))]} />
           <SelectField ariaLabel="Status" value={checkStatus} onChange={setCheckStatus} options={countStatusOptions} searchable={false} />
         </>}
       />;

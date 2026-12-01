@@ -45,8 +45,8 @@ export default function AdsCampaigns({accounts,account,onAccount,report,brands,c
     </>}>
       <AdminSearchField label="Search campaigns" placeholder="Campaign name or ID" value={search} onChange={setSearch}/>
       <SelectField label="Ad Account" value={account} onChange={onAccount} options={accounts.map(a=>({value:a.id,label:a.name}))}/>
-      <SelectField label="Brand attribution" value={assignment} onChange={setAssignment} options={[{value:'all',label:'All campaigns'},{value:'unassigned',label:'Unassigned'},{value:'assigned',label:'Assigned'}]}/>
-      <SelectField label="Status" value={status} onChange={setStatus} options={[{value:'',label:'All statuses'},...[...new Set(configs.map(r=>r.effective_status).filter(Boolean))].map(value=>({value,label:value.replaceAll('_',' ')}))]}/>
+      <SelectField label="Brand attribution" value={assignment} onChange={setAssignment} options={[{value:'all',label:'All'},{value:'unassigned',label:'Unassigned'},{value:'assigned',label:'Assigned'}]}/>
+      <SelectField label="Status" value={status} onChange={setStatus} options={[{value:'',label:'All'},...[...new Set(configs.map(r=>r.effective_status).filter(Boolean))].map(value=>({value,label:value.replaceAll('_',' ')}))]}/>
     </AdminFilterToolbar>
     <div className="ads-campaign-options">
       <SelectField label="Level" value={level} onChange={v=>{setLevel(v);setParent('')}} options={[{value:'campaign',label:'Campaigns'},{value:'adset',label:'Ad Sets'},{value:'ad',label:'Ads'}]}/>

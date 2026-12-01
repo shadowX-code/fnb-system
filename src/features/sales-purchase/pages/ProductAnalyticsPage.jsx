@@ -1153,7 +1153,7 @@ export default function ProductAnalyticsPage({ store, ui, auth }) {
             <SelectField
               label="Category"
               value={productCategory}
-              options={productCategories.map((category) => ({ value: category, label: category === "all" ? "All Categories" : category }))}
+              options={productCategories.map((category) => ({ value: category, label: category === "all" ? "All" : category }))}
               onChange={(value) => {
                 setProductCategory(value);
               }}

@@ -19,6 +19,7 @@ it('uses canonical header actions followed by a separate control surface without
   expect(within(header).queryByRole('button',{name:'Scope'})).toBeNull();
   expect(document.querySelector('[data-admin-filter-toolbar]').previousElementSibling).toBe(header);
   fireEvent.click(screen.getByRole('button',{name:'Scope'}));
+  expect(screen.getByRole('option',{name:'All',exact:true})).toBeTruthy();
   fireEvent.click(screen.getByRole('option',{name:'One outlet'}));
   fireEvent.click(screen.getByRole('button',{name:'Selected driver'}));
   view.rerender(<WorkspacePageActionsProvider actions={<button>Exit preview</button>} notice="Simulated evidence">{content}</WorkspacePageActionsProvider>);

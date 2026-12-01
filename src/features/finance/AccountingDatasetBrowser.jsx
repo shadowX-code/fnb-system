@@ -20,7 +20,7 @@ const fields = {
   Project: [['key', 'Project'], ['description', 'Description'], ['parent', 'Parent project'], ['active', 'Active at source']],
 };
 const datasets = Object.entries(accountingDatasets).map(([value, label]) => ({ value, label: value === 'COA' || value === 'GL' ? value : label }));
-const postingPeriods = [{ value: 'all', label: 'All dates' }, { value: 'month', label: 'By month' }, { value: 'range', label: 'Date range' }];
+const postingPeriods = [{ value: 'all', label: 'All' }, { value: 'month', label: 'By month' }, { value: 'range', label: 'Date range' }];
 const amountBases = [{ value: 'original', label: 'Original currency' }, { value: 'home', label: 'Book home currency' }];
 const amountFormat = new Intl.NumberFormat('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 20 });
 const amount = (value) => value == null || value === '' ? '—' : amountFormat.format(value);
@@ -62,7 +62,7 @@ function AcceptedGlTable({ connection, timestamp }) {
   }, [connectionId, from, to, hasRange, account, search, page, pageSize, requestKey]);
 
   function changeFilter(setter, value) { setPage(1); setError(''); setter(value); }
-  const accountOptions = [{ value: '', label: 'All accounts' }, ...(loaded?.data.accounts ?? []).map(({ code, name }) => ({
+  const accountOptions = [{ value: '', label: 'All' }, ...(loaded?.data.accounts ?? []).map(({ code, name }) => ({
     value: code, label: name ? `${code} · ${name}` : code,
   }))];
   if (account && !accountOptions.some((option) => option.value === account)) accountOptions.push({ value: account, label: account });

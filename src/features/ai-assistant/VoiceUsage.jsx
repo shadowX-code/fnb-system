@@ -12,7 +12,7 @@ import {usageNumber,formatVoiceCost,formatVoiceDuration,voiceCostCoverage} from 
 
 const statuses={reserved:'Reserved',connecting:'Connecting',active:'Active',closing:'Closing',closed:'Closed',failed:'Failed',historical:'Historical evaluation'};
 const availability={available:'Available to start',disabled:'Disabled by Admin',active_elsewhere:'Session already active',approval_required:'Approval required by policy',daily_limit:'Daily limit reached',capacity:'Environment at capacity'};
-const periods = [{value:'month',label:'This month'},{value:'7d',label:'Last 7 days'},{value:'30d',label:'Last 30 days'},{value:'all',label:'All time'}];
+const periods = [{value:'month',label:'This month'},{value:'7d',label:'Last 7 days'},{value:'30d',label:'Last 30 days'},{value:'all',label:'All'}];
 const billingUrl = 'https://platform.openai.com/settings/organization/billing/overview';
 const sessionKey = session => `${session.actor}:${session.request_id}`;
 const policyGrid={gridTemplateColumns:'repeat(auto-fit, minmax(min(100%, 190px), 1fr))'};

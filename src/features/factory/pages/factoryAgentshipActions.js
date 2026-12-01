@@ -39,7 +39,7 @@ export const tradeActions = {
     ...review("Reject settlement evidence", false), action: "consignment_settlement_verify_payment",
   },
   trade_payment_instructions_update: {
-    label: "Edit payment instructions",
+    label: "Edit payment instructions", submitLabel: "Save",
     fields: [{ name: "instructions", label: "Instructions", type: "textarea", required: true }],
   },
 };
@@ -59,14 +59,14 @@ export const earningsActions = {
   earnings_approve: { label: "Approve statement" },
   earnings_settle: { label: "Record settlement", fields: [reference] },
   referral_settings: {
-    label: "Edit storefront settings",
+    label: "Edit storefront settings", submitLabel: "Save",
     fields: [
       { name: "customer_id", label: "Factory retail customer", type: "customer", required: true },
       { name: "payment_instructions", label: "Customer payment instructions", type: "textarea", required: true },
     ],
   },
   material_save: {
-    label: "Save marketing material",
+    label: "Save marketing material", submitLabel: "Save",
     fields: [
       { name: "title", label: "Title", required: true },
       { name: "body", label: "Content", type: "textarea", required: true },

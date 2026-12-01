@@ -29,7 +29,7 @@ function formatDay(value) {
 }
 
 export function rangeLabel(from, to, today) {
-  if (!from && !to) return "All dates";
+  if (!from && !to) return "All";
   if (!from) return `Until ${formatDay(to)}`;
   if (!to) return `From ${formatDay(from)}`;
   if (from === today && to === today) return "Today";
@@ -117,7 +117,7 @@ function MonthCalendar({ month, from, to, today, onSelect, onMonthChange, pane }
   </section>;
 }
 
-export default function CrewAttendanceDateRangePicker({ from, to, today, onApply, label = "Date Range", placeholder = "All dates" }) {
+export default function CrewAttendanceDateRangePicker({ from, to, today, onApply, label = "Date Range", placeholder = "All" }) {
   const effectiveFrom = from || today;
   const effectiveTo = to || effectiveFrom;
   const anchorRef = useRef(null);

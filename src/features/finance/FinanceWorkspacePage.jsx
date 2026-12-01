@@ -96,7 +96,7 @@ function LiveFinanceWorkspacePage({ section = 'overview', store = {}, auth }) {
   const [datasetKey,setDatasetKey] = useState(null);
   const requestKey = JSON.stringify([mode,month,outletId,demoScope,section,attempt]);
   const currentDataset = datasetKey === requestKey && !error;
-  const outletOptions = [{ value: 'all', label: 'All authorized outlets' }, ...getAccessibleOutletOptions(auth, store.outlets ?? [], { includeAll: false })];
+  const outletOptions = [{ value: 'all', label: 'All' }, ...getAccessibleOutletOptions(auth, store.outlets ?? [], { includeAll: false })];
   useEffect(() => {
     if (!financeDemoEnabled || mode !== 'demo') return;
     let active = true;

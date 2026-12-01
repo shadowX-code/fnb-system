@@ -7,11 +7,14 @@ afterEach(cleanup);
 describe("MonthPickerField", () => {
   it("can show an explicit all-months state without pretending a month is selected", () => {
     const onChange = vi.fn();
-    render(<MonthPickerField label="Created month" value="" emptyLabel="All months" onChange={onChange} />);
-    expect(screen.getByRole("button", { name: "Created month" }).textContent).toContain("All months");
+    render(<MonthPickerField label="Created month" value="" allowAll onChange={onChange} />);
+    expect(screen.getByRole("button", { name: "Created month" }).textContent).toBe("All");
     fireEvent.click(screen.getByRole("button", { name: "Created month" }));
     fireEvent.click(screen.getByRole("gridcell", { name: "Oct" }));
     expect(onChange).toHaveBeenCalledWith(`${new Date().getFullYear()}-10`);
+    fireEvent.click(screen.getByRole("button", { name: "Created month" }));
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    expect(onChange).toHaveBeenLastCalledWith("");
   });
   it("selects a canonical YYYY-MM value from the year-aware month grid", () => {
     const onChange = vi.fn();

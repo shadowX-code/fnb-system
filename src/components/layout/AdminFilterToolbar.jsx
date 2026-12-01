@@ -3,16 +3,25 @@ import { SlidersHorizontal, X } from "lucide-react";
 import ActionMenu from "../ui/ActionMenu.jsx";
 import SelectField from "../forms/SelectField.jsx";
 
-export const ALL_FILTER_OPTION = Object.freeze({ value: "all", label: "All" });
+export function allFilterOption(value = "all") {
+  return { value, label: "All" };
+}
+
+export const ALL_FILTER_OPTION = Object.freeze(allFilterOption());
 
 export function AdminOutletField({ value, onChange, options = [], allowAll = false, allValue = "all", label = "Outlet", ariaLabel = label, searchable = false }) {
-  const outletOptions = allowAll ? [{ value: allValue, label: "All" }, ...options] : options;
+  const outletOptions = allowAll ? [allFilterOption(allValue), ...options] : options;
   return <SelectField label={label} ariaLabel={ariaLabel} value={value} onChange={onChange} options={outletOptions} searchable={searchable} />;
 }
 
 function filterSelection(field) {
   if (!isValidElement(field)) return field;
-  if (field.type === SelectField) return cloneElement(field, { searchable: field.props.searchable ?? "auto" });
+  if (field.type === SelectField) {
+    const options = field.props.options?.map((option) =>
+      (option.value === "" || option.value === "all") && /^All\s/i.test(option.label)
+        ? { ...option, label: ALL_FILTER_OPTION.label } : option);
+    return cloneElement(field, { options, searchable: field.props.searchable ?? "auto" });
+  }
   return field.props.children ? cloneElement(field, { children: Children.map(field.props.children, filterSelection) }) : field;
 }
 

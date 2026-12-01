@@ -3,9 +3,11 @@ import { Plus } from "lucide-react";
 import Modal from "../../../components/feedback/Modal.jsx";
 import PageHeader from "../../../components/layout/PageHeader.jsx";
 import AdminUnderlineTabs from "../../../components/navigation/AdminUnderlineTabs.jsx";
-import StatusBadge from "../../../components/ui/StatusBadge.jsx";
+import DashboardSection from "../../../components/layout/DashboardSection.jsx";
+import AdminFilterToolbar from "../../../components/layout/AdminFilterToolbar.jsx";
 import { factoryService } from "../../../services/factoryService.js";
-import { Field, inputClass } from "../components/FactoryBulkSelectionModal.jsx";
+import SelectField from "../../../components/forms/SelectField.jsx";
+import Field from "../../../components/forms/AdminFormField.jsx";
 import { FactoryTable } from "../components/FactoryDataDisplay.jsx";
 import FeedXDatePicker from "../components/FeedXDatePicker.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
@@ -16,13 +18,13 @@ import { money } from "../utils/factoryFormatters.js";
 const modes = {
   wholesale: { name: "Wholesale", percentage: "Discount (%)", fixed: "Purchase price (RM / pack)" },
   consignment: { name: "Consignment", percentage: "Discount (%)", fixed: "Settlement price (RM / pack)" },
-  referral: { name: "Direct Referral", percentage: "Commission (%)", fixed: "Commission (RM / pack)" },
+  referral: { name: "Customer Referral", percentage: "Commission (%)", fixed: "Commission (RM / pack)" },
 };
 const modeEntries = Object.entries(modes);
 const settingsTabs = [
   { value: "general", label: "General" },
   { value: "pricing", label: "Pricing & Products" },
-  { value: "tiers", label: "Tiers & Rebate" },
+  { value: "tiers", label: "Ranks & Rebate" },
   { value: "orders", label: "Order & Settlement" },
 ];
 const priceLabels = { wholesale: "Wholesale Price", consignment: "Consignment Price", referral: "Referral Commission" };
@@ -31,27 +33,14 @@ const productLabel = (sku) => [sku.name, sku.code].filter(Boolean).join(" · ");
 const named = (row) => ({ value: row.id, label: row.active === false ? `${row.name} (inactive)` : row.name, disabled: row.active === false });
 const numberValue = (value) => value === "" ? null : Number(value);
 
-function Section({ title, description, children }) {
-  return <section className="card space-y-4 p-4 sm:p-5">
-    <div>
-      <h2 className="type-title font-bold text-text-primary">{title}</h2>
-      {description && <p className="mt-1 type-body-sm text-text-secondary">{description}</p>}
-    </div>
-    {children}
-  </section>;
-}
-
 function Select({ label, value, onChange, options, disabled }) {
-  return <Field label={label}>
-    <select className={inputClass()} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
-      {options.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-    </select>
-  </Field>;
+  return <SelectField label={label} value={value} disabled={disabled} onChange={onChange}
+    options={options.map(([value, label]) => ({ value, label }))} />;
 }
 
 function NumberField({ label, value, onChange, required = true, min = 0, max, step = 1 }) {
   return <Field label={label}>
-    <input className={inputClass()} type="number" value={value ?? ""} onChange={(event) => onChange(numberValue(event.target.value))}
+    <input className="control w-full" type="number" value={value ?? ""} onChange={(event) => onChange(numberValue(event.target.value))}
       required={required} min={min} max={max} step={step} />
   </Field>;
 }
@@ -70,7 +59,7 @@ function RuleEditor({ mode, rule, onChange, inherits = false }) {
   </div>;
 }
 
-function ResolvedPrices({ prices }) {
+function ResolvedPrices({ prices, loading }) {
   return <dl className="grid gap-3 border-t border-border pt-3 sm:grid-cols-3">
     {modeEntries.map(([mode]) => {
       const price = prices?.[mode];
@@ -78,7 +67,7 @@ function ResolvedPrices({ prices }) {
         <dt className="type-caption text-text-secondary">{priceLabels[mode]}</dt>
         <dd className="type-body-sm font-semibold" aria-live="polite">
           {price?.status === "priced" ? `${money(price.unit_amount)} / pack`
-            : priceStates[price?.status] || "Calculating…"}
+            : loading ? "Calculating…" : priceStates[price?.status] || "Price unavailable"}
         </dd>
         {price && <dd className="type-caption text-text-secondary">{price.rule_source === "product_override" ? "Product override" : price.rule_source === "rank_override" ? "Rank override" : "Programme default"}</dd>}
       </div>;
@@ -126,9 +115,9 @@ function PolicyFields({ form, setForm, data, disabled, tab, idamans, edited }) {
 
   return <fieldset disabled={disabled} className="min-w-0 space-y-4">
     <div role="tabpanel" aria-label="General" data-settings-tab="general" hidden={tab !== "general"}>
-      <Section title="Programme details">
+      <DashboardSection contentClassName="space-y-3" title="Programme details">
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Programme name"><input className={inputClass()} value={form.name} required maxLength={120}
+          <Field label="Programme name"><input className="control w-full" value={form.name} required maxLength={120}
             onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field>
           <Field label="Operating Legal Entity">
             <SearchableSelect value={form.legal_entity_id || ""} options={[{ value: "", label: "Select Legal Entity" }, ...operators]}
@@ -139,31 +128,36 @@ function PolicyFields({ form, setForm, data, disabled, tab, idamans, edited }) {
               onChange={(date) => setForm({ ...form, effective_from: date || null })} />
           </Field>
         </div>
-      </Section>
+      </DashboardSection>
     </div>
     <div role="tabpanel" aria-label="Pricing & Products" data-settings-tab="pricing" hidden={tab !== "pricing"} className="space-y-4">
-      <Section title="Pricing defaults">
+      <DashboardSection contentClassName="space-y-3" title="Pricing defaults">
         <div className="grid gap-4 sm:grid-cols-3">
           {modeEntries.map(([mode]) => <RuleEditor key={mode} mode={mode} rule={settings.defaults[mode]}
             onChange={(rule) => updateSettings({ defaults: { ...settings.defaults, [mode]: rule } })} />)}
         </div>
-      </Section>
-      <Section title="Eligible products" description={idamans
+      </DashboardSection>
+      <DashboardSection contentClassName="space-y-3" title="Eligible products" subtitle={idamans
         ? "One programme pack is one 120g retail pack containing six 20g sachets. Confirm the composition before publication."
         : "One SKU unit counts as one programme pack. Percentage rules use the policy reference price."}>
         {resolved?.error && <p className="type-body-sm text-danger" role="alert">{resolved.error}</p>}
         {settings.products.length === 0 && <p className="type-body-sm text-text-secondary">No products selected.</p>}
         {settings.products.map((item) => {
           const sku = productSnapshots.get(item.sku_id) || data.skus.find((row) => row.id === item.sku_id);
-          return <div key={item.sku_id} className="space-y-3 rounded-xl border border-border p-3 sm:p-4">
+          return <div key={item.sku_id} className="space-y-3 border-t border-border py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="type-body-sm font-bold">{sku ? productLabel(sku) : "Unavailable product"} {sku?.active === false && "(inactive)"}</h3>
               {!disabled && <button className="btn-secondary" type="button" aria-label={`Remove ${sku?.name || "product"}`}
                 onClick={() => updateSettings({ products: settings.products.filter((row) => row.sku_id !== item.sku_id) })}>Remove</button>}
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="max-w-xs">
               <NumberField label="Reference price (RM / pack)" value={item.reference_price} required={false} min={0.01} max={9999999999.99}
                 step={0.01} onChange={(reference_price) => updateProduct(item.sku_id, { reference_price })} />
+            </div>
+            {!resolved?.error && <ResolvedPrices loading={!resolved} prices={resolved?.prices?.[item.sku_id]} />}
+            <details>
+              <summary className="cursor-pointer type-body-sm font-semibold text-primary-ink">Product pricing overrides ({Object.keys(item.overrides).length})</summary>
+              <div className="mt-2 grid gap-3 sm:grid-cols-3">
               {modeEntries.map(([mode]) => <RuleEditor key={mode} mode={mode} inherits rule={item.overrides[mode]}
                 onChange={(rule) => {
                   const overrides = { ...item.overrides };
@@ -171,14 +165,14 @@ function PolicyFields({ form, setForm, data, disabled, tab, idamans, edited }) {
                   else delete overrides[mode];
                   updateProduct(item.sku_id, { overrides });
                 }} />)}
-            </div>
+              </div>
+            </details>
             {idamans && <label className="flex items-center gap-2 type-body-sm font-semibold">
               <input type="checkbox" checked={item.retail_pack_confirmed === true}
                 disabled={!sku?.idamans_retail_pack || disabled}
                 onChange={(event) => updateProduct(item.sku_id, { retail_pack_confirmed: event.target.checked })} />
               Confirm this SKU contains six 20g sachets per pack
             </label>}
-            {!resolved?.error && <ResolvedPrices prices={resolved?.prices?.[item.sku_id]} />}
           </div>;
         })}
         {!disabled && idamans && availableSkus.length === 0 && settings.products.length === 0 &&
@@ -195,25 +189,25 @@ function PolicyFields({ form, setForm, data, disabled, tab, idamans, edited }) {
             setSkuToAdd("");
           }}><Plus size={15} /> Add Product</button>
         </div>}
-      </Section>
+      </DashboardSection>
     </div>
-    <div role="tabpanel" aria-label="Tiers & Rebate" data-settings-tab="tiers" hidden={tab !== "tiers"}>
-      <Section title="Agent tiers" description="Rebates use eligible net product amounts after returns and cancellations, excluding shipping. Consignment limits are separate from agent approval.">
-        <FactoryTable rows={settings.tiers} rowKey={(tier) => tier.key} emptyTitle="No agent tiers" columns={[
-          { key: "name", label: "Tier name", className: "w-1/4", render: (tier) =>
-            <input className={inputClass()} aria-label="Tier name" value={tier.name} maxLength={80} required
+    <div role="tabpanel" aria-label="Ranks & Rebate" data-settings-tab="tiers" hidden={tab !== "tiers"}>
+      <DashboardSection contentClassName="space-y-3" title="Agent ranks" subtitle="Rebates use eligible net product amounts after returns and cancellations, excluding shipping. Consignment limits are separate from agent approval.">
+        <FactoryTable mobileLayout="stack" rows={settings.tiers} rowKey={(tier) => tier.key} emptyTitle="No agent ranks" columns={[
+          { key: "name", label: "Rank name", className: "sm:min-w-28", render: (tier) =>
+            <input className="control w-full" aria-label="Rank name" value={tier.name} maxLength={80} required
               onChange={(event) => updateTier(tier.key, { name: event.target.value })} /> },
           ...[
             { key: "minimum_packs", label: "Volume threshold (packs)", step: 1, max: 2147483647 },
-            ...(settings.agent_referral ? [{ key: "agent_referral_percent", label: "Agent referral (%)", step: 0.0001, max: 100 }] : []),
+            ...(settings.agent_referral ? [{ key: "agent_referral_percent", label: "Agent Referral (%)", step: 0.0001, max: 100 }] : []),
             { key: "rebate_percent", label: "Rebate (%)", step: 0.0001, max: 100 },
             { key: "consignment_limit_packs", label: "Consignment limit (packs)", step: 1, max: 2147483647 },
           ].map((column) => ({ ...column, render: (tier) =>
-            <input className={inputClass()} type="number" aria-label={`${tier.name || "New tier"} ${column.label.toLowerCase()}`}
+            <input className="control w-full" type="number" aria-label={`${tier.name || "New rank"} ${column.label.toLowerCase()}`}
               value={tier[column.key] ?? ""} required min={0} max={column.max} step={column.step}
               onChange={(event) => updateTier(tier.key, { [column.key]: numberValue(event.target.value) })} /> })),
-          { key: "benefits", label: "Benefits", render: (tier) => <textarea className={inputClass()} rows={2} maxLength={1127}
-            aria-label={`${tier.name || "New tier"} benefits`} placeholder="One benefit per line" value={tier.benefits?.join("\n") || ""}
+          { key: "benefits", label: "Benefits", render: (tier) => <textarea className="control w-full" rows={2} maxLength={1127}
+            aria-label={`${tier.name || "New rank"} benefits`} placeholder="One benefit per line" value={tier.benefits?.join("\n") || ""}
             onChange={(event) => updateTier(tier.key, { benefits: event.target.value.split("\n") })}
             onBlur={(event) => {
               const benefits = event.target.value.split("\n").map((value) => value.trim()).filter(Boolean);
@@ -221,23 +215,23 @@ function PolicyFields({ form, setForm, data, disabled, tab, idamans, edited }) {
             }} /> },
           ...(!disabled ? [{ key: "actions", label: "Actions", align: "right", render: (tier) =>
             <button className="btn-secondary" type="button" disabled={settings.tiers.length === 1}
-              aria-label={`Remove ${tier.name || "tier"}`}
+              aria-label={`Remove ${tier.name || "rank"}`}
               onClick={() => updateSettings({ tiers: settings.tiers.filter((row) => row.key !== tier.key) })}>Remove</button> }] : []),
         ]} />
         {!disabled && <button className="btn-secondary" type="button" onClick={() => updateSettings({
           tiers: [...settings.tiers, { key: crypto.randomUUID(), name: "", minimum_packs: null, ...(settings.agent_referral && { agent_referral_percent: 0 }), rebate_percent: 0, consignment_limit_packs: 0 }],
-        })}><Plus size={15} /> Add Tier</button>}
+        })}><Plus size={15} /> Add Rank</button>}
         {settings.agent_referral && <>
-          <Field label="Monthly personal sales qualification (packs)"><input className={inputClass()} type="number" min="1" step="1"
+          <Field label="Monthly personal sales qualification (packs)"><input className="control w-full" type="number" min="1" step="1"
             value={settings.agent_referral.minimum_personal_packs ?? ""} onChange={(e) => updateSettings({agent_referral: {...settings.agent_referral, minimum_personal_packs: numberValue(e.target.value)}})} /></Field>
           {settings.agent_referral.wholesale_sell_through && <p className="type-body-sm">Wholesale qualification requires reviewed retail receipts within paid, delivered stock. Refunds reduce eligible volume.</p>}
           <p className="type-body-sm text-text-secondary">Agent Referral requires verified personal sales. Activation requires owner clearance for evidence, transaction basis and compliance.</p>
           <details><summary className="cursor-pointer font-semibold">Rank pricing overrides</summary>
             <p className="type-body-sm">Leave blank to use programme pricing. Product overrides take priority.</p>
-            <FactoryTable rows={settings.tiers} rowKey={t => t.key} columns={[
+            <FactoryTable mobileLayout="stack" rows={settings.tiers} rowKey={t => t.key} columns={[
               { key: "name", label: "Rank", render: t => t.name },
               ...[["wholesale","Wholesale discount"],["consignment","Consignment discount"],["referral","Customer commission"]].map(([mode,title]) => ({
-                key:mode,label:title+" (%)",render:t => <input className={inputClass()} aria-label={t.name+" "+title} type="number" min="0" max="100" step="0.0001"
+                key:mode,label:title+" (%)",render:t => <input className="control w-full" aria-label={t.name+" "+title} type="number" min="0" max="100" step="0.0001"
                   placeholder="Default" value={t.pricing_percent?.[mode] ?? ""} onChange={e => {
                     const pricing = {...t.pricing_percent};
                     if(e.target.value==="") delete pricing[mode]; else pricing[mode]=numberValue(e.target.value);
@@ -246,17 +240,17 @@ function PolicyFields({ form, setForm, data, disabled, tab, idamans, edited }) {
               }))
             ]} /></details>
         </>}
-        <Select label="Monthly rebate tier calculation" value={settings.rebate_tier_basis || "monthly_volume"}
-          options={[["monthly_volume", "Eligible volume in the month"], ["transaction_tier", "Tier recorded on each transaction"]]}
+        <Select label="Monthly rebate rank calculation" value={settings.rebate_tier_basis || "monthly_volume"}
+          options={[["monthly_volume", "Eligible volume in the month"], ["transaction_tier", "Rank recorded on each transaction"]]}
           onChange={(rebate_tier_basis) => updateSettings({ rebate_tier_basis })} />
         <label className="flex items-center gap-2 type-body-sm font-semibold">
           <input type="checkbox" checked={settings.referral_rebate} onChange={(event) => updateSettings({ referral_rebate: event.target.checked })} />
-          Apply tier rebates to Customer Referral
+          Apply rank rebates to Customer Referral
         </label>
-      </Section>
+      </DashboardSection>
     </div>
     <div role="tabpanel" aria-label="Order & Settlement" data-settings-tab="orders" hidden={tab !== "orders"}>
-      <Section title="Order and settlement">
+      <DashboardSection contentClassName="space-y-3" title="Order and settlement">
         <div className="grid gap-3 sm:grid-cols-3">
           <NumberField label="Minimum wholesale order (packs)" value={settings.minimum_wholesale_packs} min={1}
             onChange={(minimum_wholesale_packs) => updateSettings({ minimum_wholesale_packs })} />
@@ -267,7 +261,7 @@ function PolicyFields({ form, setForm, data, disabled, tab, idamans, edited }) {
             options={[["weekly", "Weekly"], ["fortnightly", "Fortnightly"], ["monthly", "Monthly"]]}
             onChange={(settlement_cycle) => updateSettings({ settlement_cycle })} />
         </div>
-      </Section>
+      </DashboardSection>
     </div>
   </fieldset>;
 }
@@ -299,7 +293,7 @@ function PricingPreview({ programme, data }) {
     return (value) => { setValue(value); setPrice(null); setError(""); };
   }
 
-  return <Section title="Published price preview">
+  return <DashboardSection contentClassName="space-y-3" title="Published price preview">
     <form onSubmit={checkPrice} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_auto]">
       <Field label="Product">
         <SearchableSelect value={skuId} options={data.skus.filter((sku) => skuIds.has(sku.id)).map((sku) => ({ value: sku.id, label: productLabel(sku) }))}
@@ -316,7 +310,7 @@ function PricingPreview({ programme, data }) {
       {" · "}{price.rule_source === "product_override" ? "Product override" : price.rule_source === "rank_override" ? "Rank override" : "Programme default"}
       {" · "}Version {price.policy_version} · effective {formatDateDisplay(price.effective_from)}
     </p>}
-  </Section>;
+  </DashboardSection>;
 }
 
 function NewProgrammeModal({ onClose, onCreate, busy, error }) {
@@ -327,10 +321,10 @@ function NewProgrammeModal({ onClose, onCreate, busy, error }) {
   }>
     <form id="agent-programme-create" className="space-y-3" onSubmit={(event) => { event.preventDefault(); onCreate({ name, slug }); }}>
       {error && <p role="alert" className="type-body-sm text-danger">{error}</p>}
-      <Field label="Programme name"><input className={inputClass()} value={name} required maxLength={120}
+      <Field label="Programme name"><input className="control w-full" value={name} required maxLength={120}
         onChange={(event) => setName(event.target.value)} /></Field>
       <Field label="Programme code" helper="Use letters, numbers and hyphens. The code is permanent.">
-        <input className={inputClass()} value={slug} required maxLength={60} pattern="[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
+        <input className="control w-full" value={slug} required maxLength={60} pattern="[a-z][a-z0-9]*(?:-[a-z0-9]+)*"
           onChange={(event) => setSlug(event.target.value.toLowerCase())} />
       </Field>
     </form>
@@ -425,24 +419,24 @@ export default function FactoryAgentProgrammePage({ onConfirm }) {
     {!data && !error && <p role="status" className="card p-4 type-body-sm">Loading programme settings…</p>}
     {data && !programme && <p className="card p-4 type-body-sm">No Agent Programmes yet.</p>}
     {programme && <>
-      <Section title="Policy versions">
-        <div className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
+      <AdminFilterToolbar compact presentation="inline" ariaLabel="Policy versions" filters={<>
           <Select label="Programme" value={programme.id} disabled={limited || dirty}
             options={data.programmes.map((item) => [item.id, item.policies[0]?.name || item.slug])}
             onChange={(id) => { setProgrammeId(id); setPolicyId(""); setEdited(null); setError(""); setStatus(""); }} />
-          <Select label="Policy version" value={policy.id} disabled={limited || dirty}
+          {policy && <Select label="Policy version" value={policy.id} disabled={limited || dirty}
             options={programme.policies.map((item) => [
               item.id, `Version ${item.version} · ${policyState(item)}${item.effective_from ? ` · ${formatDateDisplay(item.effective_from)}` : ""}`,
             ])}
-            onChange={(id) => { setPolicyId(id); setEdited(null); setError(""); setStatus(""); }} />
-          <div className="pb-2"><StatusBadge status={policyState(policy)} /></div>
-        </div>
-        {manage && !draft && <button className="btn-primary" disabled={limited} type="button" onClick={() => run("start")}>Start Next Draft</button>}
-      </Section>
+            onChange={(id) => { setPolicyId(id); setEdited(null); setError(""); setStatus(""); }} />}
+        </>} secondaryActions={manage && policy && !draft && <button className="btn-secondary" disabled={limited} type="button" onClick={() => run("start")}>Start Next Draft</button>} />
+      {!policy && <p role="status">No policy version is available for this programme.</p>}
+      {policy && <>
       <AdminUnderlineTabs tabs={settingsTabs} value={tab} onChange={setTab} ariaLabel="Programme settings" />
       <form className="space-y-4" onInvalidCapture={(event) => {
         const control = event.target;
-        if (control !== event.currentTarget.querySelector(":invalid")) return;
+        if (control !== event.currentTarget.querySelector("input:invalid, select:invalid, textarea:invalid")) return;
+        const disclosure = control.closest("details");
+        if (disclosure) disclosure.open = true;
         const section = control.closest("[data-settings-tab]")?.dataset.settingsTab;
         if (section && section !== tab) {
           event.preventDefault();
@@ -455,14 +449,15 @@ export default function FactoryAgentProgrammePage({ onConfirm }) {
       }}>
         <PolicyFields key={policy.id} form={form} setForm={setEdited} data={data} disabled={!editable || limited}
           tab={tab} idamans={programme.slug === "idamans"} edited={dirty} />
-        {editable && <div className="flex flex-wrap items-center justify-end gap-2">
-          {dirty && <button type="button" className="btn-secondary" disabled={limited} onClick={() => setEdited(null)}>Discard Unsaved Changes</button>}
+        {editable && <div className="sticky bottom-2 z-10 flex flex-wrap items-center justify-end gap-2 rounded-control border border-border bg-surface p-2 shadow-sm">
+          {dirty && <button type="button" className="btn-secondary" disabled={limited} onClick={() => setEdited(null)}>Discard changes</button>}
           <button type="submit" className="btn-primary" disabled={limited || !dirty}>Save Draft</button>
           <button type="button" className="btn-secondary" disabled={limited || dirty || !policy.effective_from || !policy.legal_entity_id || !policy.settings.products.length}
             onClick={publish}>Publish Policy</button>
         </div>}
       </form>
       {tab === "pricing" && programme.policies.some((item) => item.published_at) && <PricingPreview key={programme.id} programme={programme} data={data} />}
+      </>}
     </>}
     {creating && <NewProgrammeModal busy={busy} error={error} onClose={() => { setCreating(false); setError(""); }}
       onCreate={(payload) => run("start", payload, true)} />}

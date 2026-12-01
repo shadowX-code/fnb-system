@@ -15,7 +15,7 @@ const statuses = {
   confirmed: 'Confirmed', group: 'Group only', ambiguous: 'Hierarchy review',
 };
 const filters = [
-  ['all', 'All accounts'], ['exceptions', 'Exceptions'], ['unresolved', 'Needs review'], ['suggested', 'With suggestions'],
+  ['all', 'All'], ['exceptions', 'Exceptions'], ['unresolved', 'Needs review'], ['suggested', 'With suggestions'],
   ['confirmed', 'Confirmed'], ['changed', 'Changed or new'], ['group', 'Group accounts'], ['posted', 'Used in accepted GL'],
 ];
 const issues = {

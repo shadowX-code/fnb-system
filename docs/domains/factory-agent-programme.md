@@ -4,6 +4,8 @@
 
 Factory Admin → Agentship → Programme Settings opens `/factory/agent-programme/settings`. The collapsible Agentship group sits between Raw Material and MeSTI. It contains Overview, Agents, Orders, Consignment, Settlements and Programme Settings. Applications, Registered Agents and Agreements are views within Agents. Referral orders and storefront settings are views within Orders. Consignment balances, monthly rebates and referral commission are views within Settlements.
 
+Overview shows delivered orders against the programme order count. Consignment distinguishes batch custody, available packs and expiry. Settlement summaries cover the statements visible under the current list, period and filters. Programme Settings keeps one draft across tabs, with resolved prices above optional SKU overrides and a shared rank matrix.
+
 A stable programme code identifies each operator's tenant. The policy version owns the display name, operating Legal Entity, catalogue, commercial rules and rebate terms. Idamans is the first programme. Its external portal is part of the `shadowX-code/idamans` repository under `modules/agent` and has a separate browser origin from the corporate website. FeedX owns the data and business decisions.
 
 | Existing authority | Agent Programme use |
@@ -29,7 +31,7 @@ Agreement versions are published with a Malaysia effective date and exact terms.
 
 The programme code is permanent. Admins can start one draft per programme, including by copying the latest published policy. Programme View permits reading and running published price previews. Manage plus View allows programme creation, draft edits and publication. These are Factory-wide permissions on the Admin platform. Agent accounts and portal membership are never within this Admin settings projection. The canonical RBAC catalogue and `audit_logs` own permission assignments and settings action evidence.
 
-Programme Settings uses General, Pricing & Products, Tiers & Rebate and Order & Settlement tabs over one draft. The tier register uses shared table columns. Pricing & Products shows the three authoritative resolved amounts per SKU and marks whether each uses a programme default or product override. Draft previews include unsaved edits and show incomplete or disabled rules in place.
+Programme Settings uses General, Pricing & Products, Ranks & Rebate and Order & Settlement tabs over one draft. The rank register uses shared table columns. Pricing & Products shows the three authoritative resolved amounts per SKU and marks whether each uses a programme default, rank override or product override. Draft previews include unsaved edits and show incomplete or disabled rules in place.
 
 The Idamans V2.0 commercial proposal remains an editable, unpublished policy revision. It retains a ten-pack minimum wholesale order, weekly consignment settlement and separate consignment approval. One programme pack is the retail pouch of six 20g sachets.
 

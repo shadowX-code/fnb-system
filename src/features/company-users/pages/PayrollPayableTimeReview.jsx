@@ -223,7 +223,7 @@ export default function PayrollPayableTimeReview({ employee, month, canManage, c
         </div>
         <div className="flex flex-wrap items-end gap-2">
           {issueOptions.length > 0 && <div className="w-48 max-w-full"><SelectField label="Issue" value={issueFilter} onChange={setIssueFilter}
-            options={[{ value: '', label: 'All issues' }, ...issueOptions.map(issue => ({ value: issue, label: issue }))]} /></div>}
+            options={[{ value: '', label: 'All' }, ...issueOptions.map(issue => ({ value: issue, label: issue }))]} /></div>}
           <button type="button" className="btn-secondary btn-sm min-h-11 min-[701px]:hidden" onClick={toggleDateDirection}>
             Date within status · {dateDirection === 'asc' ? 'Oldest first' : 'Newest first'}
           </button>

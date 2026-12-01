@@ -178,7 +178,7 @@ export default function InventoryDashboardPage({ auth, store }) {
   return <div className="space-y-3">
     <PageHeader section="INVENTORY CONTROL" title="Inventory Operations & Cost Control" />
     <AdminFilterToolbar compact denseFields outlet={<SelectField label="Outlet" value={activeOutletId} onChange={setSelectedOutletId}
-      options={[{ value: "all", label: "All Outlets" }, ...outlets.map(outlet => ({ value: outlet.id, label: outlet.name }))]} searchable />}
+      options={[{ value: "all", label: "All" }, ...outlets.map(outlet => ({ value: outlet.id, label: outlet.name }))]} searchable />}
       secondaryActions={<button className="btn-secondary" type="button" onClick={read.refresh} disabled={!outlets.length || read.state === "loading" || read.state === "refreshing"}>Refresh</button>} />
     {!outlets.length && <div className="card p-4" role="alert">Inventory Dashboard is unavailable for your outlet access.</div>}
     {read.error && <div className="card p-4" role="alert">

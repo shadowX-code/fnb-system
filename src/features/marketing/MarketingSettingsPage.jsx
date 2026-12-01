@@ -81,7 +81,7 @@ export default function MarketingSettingsPage({section='connections',ui}){
  useEffect(()=>{if(page==='knowledge'&&context&&!brandId){const b=context.brands.find(b=>b.organization_id===org&&b.is_active!==false)||context.brands.find(b=>b.organization_id===org);if(b)setBrandId(b.id)}},[page,context,org,brandId]);
  const data=read?.key===scope.current?read.data:null;
  const brands=context?.brands.filter(b=>b.organization_id===org)||[],brand=brands.find(b=>b.id===brandId);
- const brandControl=context?<div className="admin-scope-controls" aria-label="Settings Brand context"><SelectField label="Brand" value={brandId} onChange={changeBrand} searchable="auto" options={[...(page==='knowledge'?[]:[{value:'',label:'All Brands'}]),...context.brands.map(b=>({value:b.id,label:b.name}))]}/></div>:null;
+ const brandControl=context?<div className="admin-scope-controls" aria-label="Settings Brand context"><SelectField label="Brand" value={brandId} onChange={changeBrand} searchable="auto" options={[...(page==='knowledge'?[]:[{value:'',label:'All'}]),...context.brands.map(b=>({value:b.id,label:b.name}))]}/></div>:null;
  const providerProps={organizationId:org,brandId,brands,actionTarget,managedHeader:true};
  return <WorkspacePage section="Marketing · Settings" title={titles[page]} wrapTitle={page==='access'} density="compact"
  controls={page!=='access'?brandControl:null}>

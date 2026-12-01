@@ -669,7 +669,7 @@ export default function SettingsPage({ store, setStore, ui, auth, initialTab = "
         action={isTax ? (
           <SelectField
             value={taxOutletFilter === "all" ? "" : taxOutletFilter}
-            placeholder={getAccessibleOutletOptions(auth, store.outlets)[0]?.label ?? "All Outlets"}
+            placeholder={getAccessibleOutletOptions(auth, store.outlets)[0]?.label ?? "All"}
             className="w-44"
             searchable
             options={getAccessibleOutletOptions(auth, store.outlets)}
