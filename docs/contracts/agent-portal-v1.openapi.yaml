@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.11.0
+  version: 1.12.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -292,7 +292,7 @@ paths:
     post:
       operationId: runAgentTradeAction
       summary: Run an order, consignment or payment-evidence action under the verified membership.
-      description: Use checkout_quote before submitting wholesale or consignment. Return its token as quote_token with the same items and a unique request_id. After an uncertain response, retry the identical request and ID to recover the original result. After checkout_quote_changed, fetch a new quote and ask the Agent to confirm the updated prices or terms before starting a new request. Wholesale order responses include nullable payment_due_at and payment_expired_at timestamps. During payment review the deadline is suspended. After rejection the original policy window starts again. An expired order returns wholesale_payment_expired when a new payment is attempted.
+      description: The payments_workspace action accepts PaymentsWorkspaceRequest and returns PaymentsWorkspace. Authorized Wholesale and settlement detail responses provide payment_history entries with AgentPaymentEvidence metadata. Use checkout_quote before submitting wholesale or consignment. Return its token as quote_token with the same items and a unique request_id. After an uncertain response, retry the identical request and ID to recover the original result. After checkout_quote_changed, fetch a new quote and ask the Agent to confirm the updated prices or terms before starting a new request. Wholesale order responses include nullable payment_due_at and payment_expired_at timestamps. During payment review the deadline is suspended. After rejection the original policy window starts again. An expired order returns wholesale_payment_expired when a new payment is attempted.
       requestBody:
         required: true
         content:
@@ -446,7 +446,7 @@ components:
       required: [action, data]
       properties:
         action:
-          enum: [checkout_quote, order_list, order_detail, retail_submit, order_submit, order_payment, order_cancel, order_return_request, consignment_list, consignment_detail, consignment_request, consignment_cancel, consignment_receive, consignment_sale_declare, consignment_disposition_request, consignment_settlement_list, consignment_settlement_detail, consignment_settlement_payment, trade_payment_instructions, trade_fulfilment_options, trade_payment_slip]
+          enum: [checkout_quote, order_list, order_detail, retail_submit, order_submit, order_payment, order_cancel, order_return_request, consignment_list, consignment_detail, consignment_request, consignment_cancel, consignment_receive, consignment_sale_declare, consignment_disposition_request, consignment_settlement_list, consignment_settlement_detail, consignment_settlement_payment, payments_workspace, trade_payment_instructions, trade_fulfilment_options, trade_payment_slip]
         data: { type: object, additionalProperties: true }
     WholesaleConfirmationReviewReason:
       description: On Wholesale order submissions, list rows and details, this field identifies an exception requiring review. Null means there is no recorded exception. Existing pending orders may still require explicit confirmation.
@@ -454,6 +454,60 @@ components:
     WholesalePaymentReadiness:
       description: order_list and order_detail project this state as payment_readiness for wholesale orders. A qualifying new Wholesale submission may immediately return ready_to_pay. Pay Now is available only for ready_to_pay. A missing instruction snapshot must be resolved with the operator.
       enum: [awaiting_approval, awaiting_shipping_quote, payment_instructions_missing, ready_to_pay, under_review, paid, unavailable, expired]
+    PaymentsWorkspaceRequest:
+      type: object
+      description: Filters apply to rows only. The summary always covers all payment records of the signed-in Agent within the programme.
+      properties:
+        tab: { type: string, enum: [to_pay, under_review, history], default: to_pay }
+        type: { type: string, enum: [wholesale, consignment] }
+        search: { type: string, maxLength: 120 }
+        after: { type: string, format: uuid }
+        limit: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    PaymentsWorkspace:
+      type: object
+      required: [summary, items, next_cursor]
+      properties:
+        summary:
+          type: object
+          required: [total_outstanding, actionable_amount, under_review, next_due, total_paid]
+          properties:
+            total_outstanding: { type: number, description: Confirmed unpaid obligations including amounts under review. }
+            actionable_amount: { type: number, description: Unpaid obligations ready for a payment or replacement slip. }
+            under_review: { type: number }
+            next_due: { type: [string, 'null'], description: The next actionable Wholesale timestamp or Malaysia Consignment due date. }
+            total_paid: { type: number, description: Gross verified transfers before refunds. Rejected evidence does not count. }
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, transaction_id, payment_id, reference, type, amount, status, action, relevant_date, date_kind]
+            properties:
+              id: { type: string, format: uuid }
+              transaction_id: { type: string, format: uuid }
+              payment_id: { type: [string, 'null'], format: uuid }
+              reference: { type: string }
+              payment_reference: { type: [string, 'null'] }
+              type: { type: string, enum: [wholesale, consignment] }
+              amount: { type: number }
+              status: { type: string, enum: [pending, under_review, instructions_missing, rejected, verified] }
+              action: { type: string, enum: [pay, view, resubmit] }
+              relevant_date: { type: string }
+              date_kind: { type: string, enum: [due, issued, submitted, reviewed, paid] }
+              overdue: { type: [boolean, 'null'] }
+        next_cursor: { type: [string, 'null'], format: uuid }
+    AgentPaymentEvidence:
+      type: object
+      required: [id, reference, status, amount, submitted_at, has_slip]
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string }
+        status: { type: string, enum: [submitted, rejected, verified] }
+        amount: { type: number }
+        submitted_at: { type: string, format: date-time }
+        reviewed_at: { type: [string, 'null'], format: date-time }
+        paid_on: { type: [string, 'null'], format: date }
+        rejection_reason: { type: [string, 'null'] }
+        has_slip: { type: boolean }
     WholesalePaymentWindow:
       type: object
       properties:

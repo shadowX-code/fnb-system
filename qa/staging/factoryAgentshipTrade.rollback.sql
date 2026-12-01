@@ -387,17 +387,79 @@ begin
   end;
   assert not exists (select from factory_agent_programme.trade_earnings where programme_id=programme and mode='consignment');
   assert jsonb_array_length(public.factory_agentship_trade_admin(programme,'consignment_settlement_candidates','{}')->'items')=1;
+  assert (factory_agent_programme.trade_command(programme,agent,'consignment_list','{}')->>'awaiting_statement')::numeric=45;
+  response:=factory_agent_programme.trade_command(programme,agent,'payments_workspace','{"tab":"to_pay"}');
+  assert response->'items'='[]'::jsonb and (response#>>'{summary,total_outstanding}')::numeric=0;
+  assert (response#>>'{summary,total_paid}')::numeric=140;
+
   response:=public.factory_agentship_trade_admin(programme,'consignment_settlement_create',jsonb_build_object('request_id',gen_random_uuid(),
     'agent_id',agent,'event_ids',jsonb_build_array(event_id)));
   statement_id:=(response->>'id')::uuid;
   assert (response->>'amount')::numeric=45;
   assert (response->>'overdue')::boolean;
+  response:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test',
+    'trade','payments_workspace','{"tab":"to_pay","type":"consignment","limit":1}');
+  assert (response#>>'{summary,total_outstanding}')::numeric=45 and (response#>>'{summary,actionable_amount}')::numeric=45;
+  assert response#>>'{summary,next_due}'=(day-1)::text;
+  assert response#>>'{items,0,action}'='pay' and response#>>'{items,0,transaction_id}'=statement_id::text;
+  declare
+    temp_order uuid;
+  begin
+    response:=public.factory_agentship_trade_admin(programme,'staff_create_trade',jsonb_build_object(
+      'request_id',gen_random_uuid(),'items',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',10)),
+      'agent_id',agent,'source','phone','fulfilment','QA delivery','mode','wholesale'));
+    temp_order:=(response->>'id')::uuid;
+    perform public.factory_agentship_trade_admin(programme,'order_approve',
+      jsonb_build_object('request_id',gen_random_uuid(),'id',temp_order));
+    response:=factory_agent_programme.trade_command(programme,agent,'payments_workspace','{"type":"wholesale","limit":1}');
+    assert response#>>'{items,0,transaction_id}'=temp_order::text;
+    assert (response#>>'{summary,total_outstanding}')::numeric=185 and (response#>>'{summary,actionable_amount}')::numeric=185;
+    assert response#>>'{summary,next_due}'=(day-1)::text;
+    perform factory_agent_programme.trade_command(programme,agent,'order_cancel',
+      jsonb_build_object('request_id',gen_random_uuid(),'id',temp_order));
+    response:=factory_agent_programme.trade_command(programme,agent,'payments_workspace','{"type":"wholesale"}');
+    assert response->'items'='[]'::jsonb and (response#>>'{summary,total_outstanding}')::numeric=45;
+    raise sqlstate 'P9000';
+  exception when sqlstate 'P9000' then null;
+  end;
+
+
   response:=public.factory_agentship_trade_admin(programme,'staff_statement_payment',jsonb_build_object('request_id',gen_random_uuid(),'amount',45,'method','cash','paid_on',day,
     'id',statement_id,'reference','simulated','evidence','simulated'));
+  assert response->>'payment_status'='submitted';
+  response:=factory_agent_programme.trade_command(programme,agent,'payments_workspace','{"tab":"under_review","type":"consignment"}');
+  assert (response#>>'{summary,under_review}')::numeric=45 and (response#>>'{summary,actionable_amount}')::numeric=0;
+  assert response#>>'{items,0,action}'='view' and response#>>'{items,0,status}'='under_review';
+  perform public.factory_agentship_trade_admin(programme,'consignment_settlement_verify_payment',jsonb_build_object(
+    'request_id',gen_random_uuid(),'id',statement_id,'approve',false,'reason','QA resubmit statement slip'));
+  response:=factory_agent_programme.trade_command(programme,agent,'payments_workspace','{"tab":"to_pay","type":"consignment"}');
+  assert response#>>'{items,0,action}'='resubmit';
+  response:=factory_agent_programme.trade_command(programme,agent,'consignment_settlement_payment',
+    jsonb_build_object('id',statement_id,'request_id',gen_random_uuid(),'reference','QA-STATEMENT-RESUBMIT',
+      'slip',jsonb_build_object('mime','application/pdf','content',encode(convert_to('%PDF-1.4 QA STATEMENT','UTF8'),'base64'))));
   assert response->>'payment_status'='submitted';
   response:=public.factory_agentship_trade_admin(programme,'consignment_settlement_verify_payment',jsonb_build_object('request_id',gen_random_uuid(),
     'id',statement_id,'approve',true));
   assert response->>'status'='settled' and (response->>'outstanding')::numeric=0;
+  assert factory_agent_programme.trade_command(programme,agent,'trade_payment_slip',jsonb_build_object('id',response#>>'{payment,id}'))->>'mime'='application/pdf';
+  begin
+    perform factory_agent_programme.trade_command(programme,other_agent,'trade_payment_slip',jsonb_build_object('id',response#>>'{payment,id}'));
+    raise exception 'An unrelated Agent opened settlement evidence.';
+  exception when no_data_found then null; end;
+  portal_row:=factory_agent_programme.trade_command(programme,agent,'payments_workspace','{"tab":"history","limit":1}');
+  assert jsonb_array_length(portal_row->'items')=1 and portal_row->>'next_cursor' is not null;
+  assert (portal_row#>>'{summary,total_paid}')::numeric=185 and (portal_row#>>'{summary,total_outstanding}')::numeric=0;
+  response:=factory_agent_programme.trade_command(programme,agent,'payments_workspace',jsonb_build_object(
+    'tab','history','limit',1,'after',portal_row->>'next_cursor'));
+  assert jsonb_array_length(response->'items')=1 and response#>>'{items,0,id}'<>portal_row#>>'{items,0,id}';
+  assert response->'summary'=portal_row->'summary';
+  response:=factory_agent_programme.trade_command(programme,agent,'payments_workspace','{"tab":"history","type":"consignment","search":"QA-STATEMENT"}');
+  assert jsonb_array_length(response->'items')=1 and response#>>'{items,0,payment_reference}'='QA-STATEMENT-RESUBMIT';
+  assert response->'summary'=portal_row->'summary';
+  response:=factory_agent_programme.trade_command(programme,other_agent,'payments_workspace',jsonb_build_object(
+    'tab','history','agent_id',agent));
+  assert response->'items'='[]'::jsonb and (response#>>'{summary,total_paid}')::numeric=0;
+
   assert public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','trade','consignment_settlement_detail',
     jsonb_build_object('id',statement_id))->>'status'='settled';
   assert (select quantity from factory_agent_programme.trade_exposure where programme_id=programme and agent_id=agent)=17;
@@ -455,6 +517,9 @@ begin
     assert factory_agent_programme.trade_command(programme,agent,'order_submit',submission)->>'id'=fee_order::text;
     assert response#>>'{fulfilment,address,postcode}'='50000' and response->>'payable_total' is null;
     assert response->>'confirmation_review_reason'='shipping_quote_required' and response->>'payment_readiness'='awaiting_shipping_quote';
+    assert not exists(select from jsonb_array_elements(factory_agent_programme.trade_command(programme,agent,
+      'payments_workspace','{"type":"wholesale"}')->'items') i where i->>'transaction_id'=fee_order::text);
+
     response:=public.factory_agentship_trade_admin(programme,'order_list',jsonb_build_object(
       'mode','wholesale','delivery_method','delivery','payment_status','unsubmitted','queue','shipping_quote','limit',1));
     assert (response#>>'{summary,shipping_quote}')::int=1;
@@ -501,7 +566,9 @@ begin
     assert response->>'payment_status'='submitted' and response#>>'{payment,id}'<>payment_id::text;
     assert jsonb_array_length(public.factory_agentship_trade_admin(programme,'order_detail',
       jsonb_build_object('id',fee_order))->'payment_history')=2;
-    assert not (factory_agent_programme.trade_command(programme,agent,'order_detail',jsonb_build_object('id',fee_order))?'payment_history');
+    portal_row:=factory_agent_programme.trade_command(programme,agent,'order_detail',jsonb_build_object('id',fee_order));
+    assert jsonb_array_length(portal_row->'payment_history')=2 and not (portal_row#>'{payment_history,0}'?'notes');
+    assert portal_row#>>'{payment_history,1,status}'='rejected';
 
     payment_id:=(response#>>'{payment,id}')::uuid;
     response:=public.factory_agentship_trade_admin(programme,'order_verify_payment',jsonb_build_object('id',fee_order,
@@ -625,6 +692,9 @@ begin
         and response->>'payment_expired_at' is not null and (response->>'outstanding_amount')::numeric=0
         and not (response->'allowed_actions'?'order_payment');
       assert (select status from factory_agent_programme.trade_orders where id=fee_order)='approved';
+      assert not exists(select from jsonb_array_elements(factory_agent_programme.trade_command(programme,agent,
+        'payments_workspace','{"tab":"to_pay"}')->'items') i where i->>'transaction_id'=held_order::text);
+
       capacity:=public.factory_get_finished_good_batch_availability(sku,null,day);
       assert (capacity->>'agentship_reserved_quantity')::numeric=10 and (capacity->>'available_to_commit')::numeric=67;
       response:=factory_agent_programme.trade_command(programme,agent,'order_submit',
