@@ -2,38 +2,85 @@ import { useRef, useState } from "react";
 import Drawer from "../../../components/ui/Drawer.jsx";
 import Field from "../../../components/forms/AdminFormField.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
-import AdminSearchField from "../../../components/forms/AdminSearchField.jsx";
 import { factoryService } from "../../../services/factoryService.js";
 import useResource from "../hooks/useAgentshipResource.js";
 import { money } from "../utils/factoryFormatters.js";
+import TradeLineItems, { validQuantity } from "./TradeLineItems.jsx";
 
 const sources = [["phone","Phone"],["whatsapp","WhatsApp"],["email","Email"],["in_person","In person"],["other","Other"]];
-const buyerFields = [["name","Buyer name"],["email","Buyer email"],["phone","Buyer phone (optional)"],["address","Delivery address"]];
+const noPolicy = "No published policy is currently effective. Product selection is unavailable.";
+
+function catalogueMessage(list, agent, context, consignment, search) {
+  if (context.data?.state === "no_effective_policy" || list.data?.policy_available === false) return noPolicy;
+  if (!agent) {
+    if (list.error) return list.error;
+    if (list.loading) return "Loading programme and agent options…";
+    if (!search && !list.data?.agents.length) return "No active agents are available in this programme.";
+    return "Select an agent to see eligible products and rank pricing.";
+  }
+  if (context.loading) return "Loading eligible products and rank pricing…";
+  if (context.error) return context.error;
+  if (context.data?.state === "membership_required") return "An active membership and current agreement acceptance are required.";
+  if (consignment && context.data?.limit === 0) return context.data.approval !== "approved"
+    ? "Consignment approval is required for this agent." : "This agent has no approved consignment allowance.";
+  if (!context.data?.products?.length) return "No eligible products for this agent and channel.";
+  return "";
+}
+
+function Summary({ values }) {
+  return <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">{values.map(([label, value]) =>
+    <div key={label}><dt className="type-caption text-text-secondary">{label}</dt><dd className="type-body-sm font-semibold tabular-nums">{value}</dd></div>)}</dl>;
+}
+
 export default function AssistedTradeDrawer({ programme, mode, close, completed }) {
   const [search, setSearch] = useState("");
-  const [agent, setAgent] = useState("");
+  const [agent, setAgent] = useState(null);
   const [quantities, setQuantities] = useState({});
   const [source, setSource] = useState("");
+  const [method, setMethod] = useState("delivery");
+  const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const receipt = useRef(null);
-  const list = useResource(() => factoryService.factoryAgentshipTrade(programme, "staff_options", { search }), JSON.stringify([programme, search]));
-  const context = useResource(() => factoryService.factoryAgentshipTrade(programme, "staff_options", { agent_id: agent, mode }), agent ? JSON.stringify([programme, agent, mode]) : null);
+  const agentId = agent?.id;
+  const list = useResource(() => factoryService.factoryAgentshipTrade(programme, "staff_options", { search }), JSON.stringify([programme, search, attempt]));
+  const context = useResource(() => factoryService.factoryAgentshipTrade(programme, "staff_options", { agent_id: agentId, mode }),
+    agentId ? JSON.stringify([programme, agentId, mode, attempt]) : null);
+  const policy = context.data;
   const consignment = mode === "consignment";
   const referral = mode === "referral";
   const title = consignment ? "Create Consignment" : "Create Order";
-  const items = (context.data?.products || []).filter((item) => Number(quantities[item.sku_id]) > 0)
-    .map(({ sku_id }) => ({ sku_id, quantity: Number(quantities[sku_id]) }));
-  const count = items.reduce((sum, i) => sum + i.quantity, 0);
-  const amount = (context.data?.products || []).reduce((sum, item) =>
-    sum + Number(item.unit_price) * Number(quantities[item.sku_id] || 0), 0);
+  const products = policy?.products || [];
+  const message = catalogueMessage(list, agent, context, consignment, search);
+  const rows = products.filter((p) => Object.hasOwn(quantities, p.sku_id)).map((p) => {
+    const quantity = quantities[p.sku_id];
+    return { ...p, quantity, cents: validQuantity(quantity) ? Math.round(Number(p.unit_price) * 100) * Number(quantity) : null };
+  });
+  const invalid = rows.some((p) => p.cents == null);
+  const count = rows.reduce((sum, p) => sum + (validQuantity(p.quantity) ? Number(p.quantity) : 0), 0);
+  const cents = rows.reduce((sum, p) => sum + (p.cents ?? 0), 0);
+  const remaining = policy?.headroom - count;
+  const minimum = policy?.minimum_wholesale_packs;
+  let validation = "";
+  if (invalid) validation = "Enter a whole quantity from 1 to 100,000 for each product.";
+  else if (consignment && remaining < 0) validation = "Requested quantity exceeds available headroom.";
+  else if (consignment && !policy?.headroom && policy?.limit > 0) validation = "No consignment headroom is available.";
+  else if (mode === "wholesale" && rows.length && count < minimum) validation = `Add ${minimum - count} more packs to meet the wholesale minimum.`;
+  const canSubmit = !pending && !message && !validation && rows.length > 0;
   async function submit(event) {
     event.preventDefault();
-    if (!count || pending) return;
+    if (!canSubmit) return;
     const inputs = Object.fromEntries(new FormData(event.currentTarget));
-    const data = { mode, agent_id: agent, source, items, fulfilment: inputs.fulfilment, notes: inputs.notes };
+    const address = inputs.destination.trim();
+    if (!address || (referral && address.length < 5)) {
+      setError(method === "delivery" ? "Enter a complete delivery address." : "Enter the collection location and arrangements.");
+      return;
+    }
+    const fulfilment = (method === "delivery" ? "Delivery · " : "Collection · ") + address;
+    const data = { mode, agent_id: agentId, source, items: rows.map((p) => ({ sku_id: p.sku_id, quantity: Number(p.quantity) })),
+      fulfilment, notes: inputs.notes };
     if (referral) Object.assign(data, { referral_code: inputs.code.trim(), attribution_evidence: inputs.evidence,
-      customer: Object.fromEntries(buyerFields.map(([key]) => [key, inputs[key]])) });
+      customer: { name: inputs.name, email: inputs.email, phone: inputs.phone, address } });
     const fingerprint = JSON.stringify(data);
     if (receipt.current?.fingerprint !== fingerprint) receipt.current = { fingerprint, id: crypto.randomUUID() };
     setPending(true); setError("");
@@ -42,36 +89,51 @@ export default function AssistedTradeDrawer({ programme, mode, close, completed 
       completed(result);
     } catch (cause) { setError(cause.message); setPending(false); }
   }
-  return <Drawer title={title} eyebrow={consignment ? "Consignment" : referral ? "Customer Referral" : "Wholesale"} onClose={pending ? undefined : close}
+  return <Drawer title={title} width="xl" eyebrow={consignment ? "Consignment" : referral ? "Customer Referral" : "Wholesale"} onClose={pending ? undefined : close}
     footer={<><button type="button" className="btn-secondary" disabled={pending} onClick={close}>Cancel</button>
-      <button type="submit" form="assisted-trade" className="btn-primary" disabled={pending || !count || (consignment && count > context.data?.headroom)}>{title}</button></>}>
+      <button type="submit" form="assisted-trade" className="btn-primary" disabled={!canSubmit}>{title}</button></>}>
     <form id="assisted-trade" onSubmit={submit}><fieldset className="space-y-4" disabled={pending}>
-      <AdminSearchField label="Find agent" placeholder="Search active agents" value={search} onChange={(v) => { setSearch(v); setAgent(""); setQuantities({}); }} />
-      <SelectField label="Agent" required value={agent} disabled={list.loading} options={(list.data?.agents || []).map((a) => ({ value: a.id, label: a.name }))}
-        onChange={(v) => { setAgent(v); setQuantities({}); setError(""); }} />
-      {context.loading && <p role="status">Loading eligible products…</p>}
-      {context.data && <>
-        <p className="type-body-sm">Rank · {context.data.rank || "Unavailable"}</p>
-        {consignment && <dl className="grid grid-cols-2 gap-3">{[["Approval",context.data.approval],["Approved limit",context.data.limit],
-          ["Current exposure",context.data.exposure],["Available headroom",context.data.headroom]].map(([name,v]) =>
-          <div key={name}><dt className="type-caption">{name}</dt><dd className="font-semibold">{typeof v === "number" ? v + " packs" : v}</dd></div>)}</dl>}
-        <h3 className="type-heading-sm">Eligible products</h3>
-        {context.data.products.map((item) => <Field key={item.sku_id} label={item.name + " · " + item.code} helper={money(item.unit_price) + " per sale unit"}>
-          <input aria-label={item.name + " quantity"} type="number" className="control w-full" min="0" max="100000" step="1" placeholder="Quantity"
-            value={quantities[item.sku_id] ?? ""} onChange={(e) => setQuantities({ ...quantities, [item.sku_id]: e.target.value })} /></Field>)}
-        {count > 0 && <p className="type-body-sm font-semibold">{count} sale units · {consignment ? "Stock value" : "Order value"} {money(amount)}</p>}
-        {consignment && count > context.data.headroom && <p role="alert" className="text-danger">Requested quantity exceeds available headroom.</p>}
-        {!context.data.products.length && <p>No eligible products for this agent and channel.</p>}
-      </>}
-      <SelectField label="Order source" required value={source} options={sources.map(([value,label]) => ({ value,label }))} onChange={setSource} />
-      {referral && <>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <SelectField label="Agent" required searchable searchPlaceholder="Search active agents" onSearchChange={setSearch}
+          placeholder={agent?.name || "Select an agent"} value={agentId || ""} disabled={pending}
+          emptyText={list.loading ? "Searching…" : list.error || "No matching active agents"}
+          options={(list.data?.agents || []).map((a) => ({ value: a.id, label: a.name }))}
+          onChange={(id) => {
+            if (id === agentId) return;
+            setAgent(list.data.agents.find((a) => a.id === id)); setQuantities({}); setError("");
+          }} />
+        <SelectField label="Order source" required value={source} options={sources.map(([value,label]) => ({ value,label }))} onChange={setSource} />
+      </div>
+      {policy?.state === "ready" && <Summary values={[["Applicable rank",policy.rank],["Pricing policy",`Version ${policy.policy_version}`],
+        ...(mode === "wholesale" ? [["Minimum order",minimum + " packs"]] : [])]} />}
+      <TradeLineItems title={consignment ? "Consignment Items" : "Order Items"} products={products} rows={rows}
+        quantities={quantities} update={setQuantities} message={message} pending={pending}
+        error={Boolean(context.error || (!agent && list.error))} retry={() => setAttempt((n) => n+1)} />
+      {policy?.state === "ready" && <section className="space-y-2"><h3 className="type-heading-sm">Transaction summary</h3>
+        <Summary values={[
+          ...(consignment ? [["Approval",policy.approval],["Approved limit",policy.limit + " packs"],
+            ["Current exposure",policy.exposure + " packs"],["Available headroom",policy.headroom + " packs"]] : []),
+          ["Requested quantity",invalid ? "—" : count + " packs"],
+          ...(consignment ? [["Remaining headroom",invalid ? "—" : Math.max(0, remaining) + " packs"]] : []),
+          [consignment ? "Requested stock value" : "Order value",invalid ? "—" : money(cents / 100)],
+        ]} />
+        {consignment && <p className="type-caption text-text-secondary">No payment is due on this request. Confirmed sales are payable through settlement statements.</p>}
+        {validation && <p role="status" className="type-body-sm text-danger">{validation}</p>}
+      </section>}
+      {referral && <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Buyer-provided referral code"><input name="code" className="control w-full" required maxLength={32} /></Field>
-        <Field label="Attribution evidence"><textarea name="evidence" className="control w-full" required maxLength={1000} /></Field>
-        {buyerFields.map(([key,label]) => <Field key={key} label={label}><input className="control w-full" name={key} type={key === "email" ? "email" : "text"} required={key !== "phone"} /></Field>)}
-      </>}
-      <Field label="Fulfilment details"><textarea name="fulfilment" className="control w-full" required maxLength={1000} /></Field>
-      <Field label="Notes (optional)"><textarea name="notes" className="control w-full" maxLength={1000} /></Field>
-      {(error || context.error || list.error) && <p role="alert" className="text-danger">{error || context.error || list.error}</p>}
+        <Field label="Attribution evidence"><input name="evidence" className="control w-full" required maxLength={1000} /></Field>
+        <Field label="Buyer name"><input name="name" className="control w-full" required maxLength={120} /></Field>
+        <Field label="Buyer email"><input name="email" type="email" className="control w-full" required maxLength={254} /></Field>
+        <Field label="Buyer phone (optional)"><input name="phone" type="tel" className="control w-full" maxLength={32} /></Field>
+      </div>}
+      <section className="space-y-3"><h3 className="type-heading-sm">Fulfilment</h3>
+        {!referral && <SelectField label="Method" value={method} onChange={setMethod} options={[{ value:"delivery",label:"Delivery" },{ value:"collection",label:"Collection" }]} />}
+        <Field label={method === "delivery" ? "Delivery address" : "Collection location and arrangements"}>
+          <textarea key={method} name="destination" className="control w-full" required minLength={referral ? 5 : 1} maxLength={referral ? 500 : 980} /></Field>
+        <Field label="Notes (optional)"><textarea name="notes" className="control w-full" maxLength={1000} /></Field>
+      </section>
+      {error && <p role="alert" className="text-danger">{error}</p>}
     </fieldset></form>
   </Drawer>;
 }

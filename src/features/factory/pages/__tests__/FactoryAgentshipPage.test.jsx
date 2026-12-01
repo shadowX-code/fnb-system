@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { factoryService } from "../../../../services/factoryService.js";
+import AssistedTradeDrawer from "../AssistedTradeDrawer.jsx";
 import FactoryAgentshipPage from "../FactoryAgentshipPage.jsx";
 
 const permissions = vi.hoisted(() => ({ manage: true }));
@@ -48,8 +49,8 @@ describe("Factory Agentship operations", () => {
     trade.mockImplementation(async (_, action, data) => {
       if (action === "order_list") return { items: [] };
       if (action === "staff_options") return data.agent_id
-        ? { rank: "Silver", products: [{ sku_id: "pack", name: "Retail pouch", code: "SKU6", unit_price: 10 }] }
-        : { agents: [{ id: "member", name: "QA agent" }] };
+        ? { state: "ready", policy_version: 2, minimum_wholesale_packs: 10, rank: "Silver", products: [{ sku_id: "pack", name: "Retail pouch", code: "SKU6", unit_price: 10 }] }
+        : { policy_available: true, agents: [{ id: "member", name: "QA agent" }] };
       if (action === "staff_create_trade" || action === "order_detail") return { id: "new", number: "WS-002", status: "submitted" };
       throw Error(action);
     });
@@ -57,14 +58,24 @@ describe("Factory Agentship operations", () => {
     const agentSelect = await screen.findByRole("button", { name: /^Agent / });
     await waitFor(() => expect(agentSelect.disabled).toBe(false));
     fireEvent.click(agentSelect);
-    fireEvent.click(screen.getByRole("option", { name: "QA agent" }));
+    const search = screen.getByRole("textbox", { name: "Search Agent" });
+    fireEvent.change(search, { target: { value: "QA" } });
+    await waitFor(() => expect(trade).toHaveBeenCalledWith("programme", "staff_options", { search: "QA" }));
+    fireEvent.click(await screen.findByRole("option", { name: "QA agent" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add Product" }).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Add Product" }));
+    fireEvent.click(screen.getByRole("option", { name: /Retail pouch/ }));
+    expect(screen.getByText(/9 more packs/)).toBeTruthy();
     fireEvent.change(await screen.findByRole("spinbutton", { name: "Retail pouch quantity" }), { target: { value: "10" } });
     fireEvent.click(screen.getByRole("button", { name: /Order source/ }));
     fireEvent.click(screen.getByRole("option", { name: "Phone" }));
-    fireEvent.change(screen.getByLabelText("Fulfilment details"), { target: { value: "Factory collection" } });
+    expect(screen.getAllByText("RM100.00").length).toBe(2);
+    fireEvent.click(screen.getByRole("button", { name: "Method" }));
+    fireEvent.click(screen.getByRole("option", { name: "Collection" }));
+    fireEvent.change(screen.getByLabelText("Collection location and arrangements"), { target: { value: "Factory collection" } });
     fireEvent.submit(document.getElementById("assisted-trade"));
     await waitFor(() => expect(trade).toHaveBeenCalledWith("programme", "staff_create_trade", expect.objectContaining({
-      agent_id: "member", mode: "wholesale", source: "phone", items: [{ sku_id: "pack", quantity: 10 }], fulfilment: "Factory collection",
+      agent_id: "member", mode: "wholesale", source: "phone", items: [{ sku_id: "pack", quantity: 10 }], fulfilment: "Collection · Factory collection",
     })));
     await screen.findByRole("dialog", { name: "WS-002" });
   });
@@ -76,5 +87,91 @@ describe("Factory Agentship operations", () => {
     await screen.findByRole("dialog", { name: "WS-001" });
     expect(screen.queryByRole("button", { name: "Review Payment" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Create Order" })).toBeNull();
+  });
+});
+
+describe("Staff trade catalogue states", () => {
+  const directory = { policy_available: true, agents: [{ id: "member", name: "QA member" }] };
+  const product = { sku_id: "pouch", code: "QA-6", name: "Retail pouch", unit_price: 15 };
+  const ready = { state: "ready", rank: "Starter", policy_version: 1, minimum_wholesale_packs: 10,
+    approval: "approved", limit: 20, exposure: 5, headroom: 15, products: [product] };
+  function drawer(mode, load) {
+    const service = vi.spyOn(factoryService, "factoryAgentshipTrade").mockImplementation(load);
+    render(<AssistedTradeDrawer mode={mode} programme="programme" close={vi.fn()} completed={vi.fn()} />);
+    return service;
+  }
+  async function chooseAgent() {
+    fireEvent.click(screen.getByRole("button", { name: /^Agent / }));
+    fireEvent.click(await screen.findByRole("option", { name: "QA member" }));
+  }
+  async function addProduct() {
+    const add = screen.getByRole("button", { name: "Add Product" });
+    await waitFor(() => expect(add.disabled).toBe(false));
+    fireEvent.click(add);
+    fireEvent.click(screen.getByRole("option", { name: /Retail pouch/ }));
+  }
+
+  it("keeps items visible when a draft is the only policy", async () => {
+    drawer("wholesale", async () => ({ ...directory, policy_available: false }));
+    const items = within(screen.getByRole("region", { name: "Order Items" }));
+    await items.findByText(/No published policy is currently effective/);
+    expect(items.getByRole("button", { name: "Add Product" }).disabled).toBe(true);
+    expect(screen.getByRole("button", { name: "Close drawer", exact: true })).toBe(document.activeElement);
+  });
+
+  it("distinguishes an agent prerequisite, a pending read, a failed read and a successful empty catalogue", async () => {
+    let fail;
+    let retry = false;
+    drawer("wholesale", async (_, action, data) => {
+      if (!data.agent_id) return directory;
+      if (retry) return { ...ready, products: [] };
+      return new Promise((resolve, reject) => { fail = reject; });
+    });
+    await screen.findByText(/Select an agent to see/);
+    await chooseAgent();
+    await screen.findByText(/Loading eligible products/);
+    fail(new Error("Catalogue service unavailable"));
+    await screen.findByText("Catalogue service unavailable");
+    retry = true;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByText("No eligible products for this agent and channel.");
+  });
+
+  it("calculates consignment exposure and distinguishes stock value from settlement", async () => {
+    drawer("consignment", async (_, action, data) => data.agent_id ? ready : directory);
+    await chooseAgent();
+    await addProduct();
+    const input = screen.getByRole("spinbutton", { name: "Retail pouch quantity" });
+    fireEvent.change(input, { target: { value: "10" } });
+    expect(screen.getByText("Remaining headroom").nextSibling.textContent).toBe("5 packs");
+    expect(screen.getByText("Requested stock value").nextSibling.textContent).toBe("RM150.00");
+    expect(screen.getByText(/No payment is due/)).toBeTruthy();
+    fireEvent.change(input, { target: { value: "16" } });
+    expect(screen.getByText(/exceeds available headroom/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Create Consignment" }).disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "0.5" } });
+    expect(screen.getByText(/Enter a whole quantity/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Retail pouch" }));
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    expect(screen.getByText("Remaining headroom").nextSibling.textContent).toBe("15 packs");
+  });
+
+  it("uses the buyer delivery address once and keeps referral attribution on submission", async () => {
+    const service = drawer("referral", async (_, action, data) => action === "staff_create_trade" ? { id: "order" }
+      : data.agent_id ? { ...ready, products: [{ ...product, unit_price: 20 }] } : directory);
+    await chooseAgent();
+    await addProduct();
+    expect(screen.queryByText("Minimum order")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Order source/ }));
+    fireEvent.click(screen.getByRole("option", { name: "Phone" }));
+    for (const [label, value] of [["Buyer-provided referral code","fixture-code"],["Attribution evidence","Buyer message"],
+      ["Buyer name","Test buyer"],["Buyer email","buyer@example.test"],["Delivery address","Fixture address"]]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Create Order" }));
+    await waitFor(() => expect(service).toHaveBeenCalledWith("programme","staff_create_trade",expect.objectContaining({
+      fulfilment:"Delivery · Fixture address", customer:expect.objectContaining({ address:"Fixture address" }),
+      referral_code:"fixture-code", attribution_evidence:"Buyer message",items:[{ sku_id:"pouch",quantity:1 }],
+    })));
   });
 });

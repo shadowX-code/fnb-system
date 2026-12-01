@@ -33,7 +33,8 @@ export default function Drawer({
   useEffect(() => {
     if (!open) return;
     const panel=panelRef.current, previous=document.activeElement;
-    panel?.focus();
+    const initialFocus = panel?.querySelector('[data-drawer-close]:not(:disabled)');
+    (initialFocus || panel)?.focus();
     const key=event=>{
       if(event.defaultPrevented || event.target.closest('[role="dialog"]')!==panel)return;
       if(event.key==='Escape'&&panel.querySelector('[data-floating-ancestors]'))return;
@@ -58,7 +59,7 @@ export default function Drawer({
         aria-label="Close drawer backdrop"
         onClick={closeOnOverlay ? onClose : undefined}
       />
-      <aside ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined} className={`relative z-modal-content-layer flex h-full w-full ${widthClass} flex-col border-l border-border bg-surface shadow-2xl ${className}`}>
+      <aside ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined} className={`focus:outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-ink relative z-modal-content-layer flex h-full w-full ${widthClass} flex-col border-l border-border bg-surface shadow-2xl ${className}`}>
         {header === false ? null : header ?? (
           <header className="sticky top-0 z-sticky-layer shrink-0 border-b border-border bg-surface/95 p-4 shadow-sm backdrop-blur">
             <div className="flex items-start justify-between gap-3">
@@ -73,7 +74,7 @@ export default function Drawer({
                 {title ? <h2 className="mt-0.5 truncate type-section-title font-bold text-text-primary">{title}</h2> : null}
                 {description ? <p className="mt-1 type-body-sm text-text-secondary">{description}</p> : null}
               </div>
-              <button className="icon-btn" type="button" onClick={onClose} aria-label="Close drawer">
+              <button className="icon-btn" type="button" onClick={onClose} aria-label="Close drawer" data-drawer-close disabled={!onClose}>
                 <X size={17} />
               </button>
             </div>

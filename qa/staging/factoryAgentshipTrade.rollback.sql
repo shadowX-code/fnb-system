@@ -70,6 +70,8 @@ begin
   settings:=jsonb_set(settings,'{products}',jsonb_build_array(jsonb_build_object('sku_id',sku,'qualifying_packs_per_unit',1,'reference_price',20,'overrides','{}'::jsonb)));
   perform public.factory_agent_programme_admin_save('save',programme,policy,1,
     jsonb_build_object('name','QA ONLY Agentship','legal_entity_id',entity,'effective_from',day,'settings',settings));
+  response:=public.factory_agentship_trade_admin(programme,'staff_options','{}');
+  assert (response->>'policy_available')::boolean is false;
   perform public.factory_agent_programme_admin_save('publish',programme,policy,2);
   agreement:=(public.factory_agents_admin_command(programme,'publish_agreement',null,null,
     jsonb_build_object('title','QA ONLY Non-binding agreement','terms','Illustrative Staging acceptance only','effective_from',day))->>'id')::uuid;
@@ -91,6 +93,7 @@ begin
     'account_holder','QA Programme','account_number','QA001','instructions','Quote order number'));
   assert response->>'bank_name'='QA Bank';
   response:=public.factory_agentship_trade_admin(programme,'staff_options',jsonb_build_object('agent_id',agent,'mode','consignment'));
+  assert response->>'state'='ready' and (response->>'minimum_wholesale_packs')::int=10 and (response->>'policy_version')::int=1;
   assert (response->>'headroom')::int=20 and (response->'products'->0->>'unit_price')::numeric=15;
   perform public.factory_agentship_earnings_admin(programme,'referral_settings',jsonb_build_object('customer_id',customer));
   code:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','earnings','referral_link')->>'code';

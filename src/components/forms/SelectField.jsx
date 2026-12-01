@@ -14,6 +14,7 @@ export default function SelectField({
   helper,
   required = false,
   searchable = false,
+  onSearchChange,
   searchPlaceholder = "Search…",
   emptyText = "No options found",
   buttonRef,
@@ -34,12 +35,12 @@ export default function SelectField({
   );
   const filteredOptions = useMemo(
     () =>
-      options.filter((option) =>
+      onSearchChange ? options : options.filter((option) =>
         `${option.searchText ?? option.label} ${option.description || ""}`
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
       ),
-    [options, query],
+    [options, query, onSearchChange],
   );
   const optionGroups = [];
   filteredOptions.forEach((option, index) => {
@@ -50,11 +51,13 @@ export default function SelectField({
     optionGroups.at(-1).options.push({ option, index });
   });
   useEffect(() => {
-    if (!isOpen) setQuery("");
-  }, [isOpen]);
+    if (!isOpen && query) {
+      setQuery("");
+      onSearchChange?.("");
+    }
+  }, [isOpen, query, onSearchChange]);
   function closeSelect() {
     setIsOpen(false);
-    setQuery("");
     triggerRef.current?.focus();
   }
   function selectOption(option) {
@@ -216,7 +219,10 @@ export default function SelectField({
               className="control"
               value={query}
               aria-label={`Search ${ariaLabel || label || "options"}`}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                onSearchChange?.(event.target.value);
+              }}
               placeholder={searchPlaceholder}
               onKeyDown={(event) => {
                 if (event.key === "ArrowDown") {
