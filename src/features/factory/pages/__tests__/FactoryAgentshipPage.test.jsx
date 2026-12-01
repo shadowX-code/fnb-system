@@ -73,7 +73,7 @@ describe("Factory Agentship operations", () => {
     fireEvent.click(screen.getByRole("button", { name: /Order source/ }));
     fireEvent.click(screen.getByRole("option", { name: "Phone" }));
     expect(screen.getAllByText("RM100.00").length).toBe(2);
-    fireEvent.click(screen.getByRole("button", { name: /^Method/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Delivery Method/ }));
     fireEvent.click(screen.getByRole("option", { name: "Self Pickup" }));
     expect(screen.getByText("Factory collection")).toBeTruthy();
     fireEvent.submit(document.getElementById("assisted-trade"));

@@ -134,12 +134,12 @@ export default function AssistedTradeDrawer({ programme, mode, close, completed 
         <Field label="Buyer email"><input name="email" type="email" className="control w-full" required maxLength={254} /></Field>
         <Field label="Buyer phone (optional)"><input name="phone" type="tel" className="control w-full" maxLength={32} /></Field>
       </div>}
-      <section className="space-y-3"><h3 className="type-heading-sm">Fulfilment</h3>
+      <section className="space-y-3"><h3 className="type-heading-sm">Shipping &amp; Collection</h3>
         {referral ? <Field label="Delivery address"><textarea name="destination" className="control w-full" required minLength={5} maxLength={500} /></Field> :
           <>{fulfilmentRead.loading && <p role="status">Loading fulfilment methods…</p>}
             {fulfilmentRead.error && <p role="alert" className="text-danger">{fulfilmentRead.error}</p>}
-            {fulfilmentRead.data && !delivery && !pickup && <p role="status">Configure fulfilment methods in Programme Settings before creating a transaction.</p>}
-            {(delivery || pickup) && <SelectField label="Method" required placeholder="Choose fulfilment method" value={method} onChange={setMethod}
+            {fulfilmentRead.data && !delivery && !pickup && <p role="status">Configure Delivery & Pickup Settings in Programme Settings before creating a transaction.</p>}
+            {(delivery || pickup) && <SelectField label="Delivery Method" required placeholder="Choose a method" value={method} onChange={setMethod}
               options={[...(delivery ? [{ value:"delivery",label:"Delivery" }] : []), ...(pickup ? [{ value:"pickup",label:"Self Pickup" }] : [])]} />}
             {method === "pickup" && pickup && <Summary values={[[pickup.name, pickup.address], ["Collection hours", pickup.hours], ["Contact", pickup.contact],
               ...(pickup.instructions ? [["Instructions", pickup.instructions]] : [])]} />}

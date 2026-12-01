@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.7.0
+  version: 1.8.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -448,6 +448,9 @@ components:
         action:
           enum: [checkout_quote, order_list, order_detail, retail_submit, order_submit, order_payment, order_cancel, order_return_request, consignment_list, consignment_detail, consignment_request, consignment_cancel, consignment_receive, consignment_sale_declare, consignment_disposition_request, consignment_settlement_list, consignment_settlement_detail, consignment_settlement_payment, trade_payment_instructions, trade_fulfilment_options, trade_payment_slip]
         data: { type: object, additionalProperties: true }
+    WholesalePaymentReadiness:
+      description: order_list and order_detail project this state as payment_readiness for wholesale orders. Pay Now is available only for ready_to_pay. A missing instruction snapshot must be resolved with the operator.
+      enum: [awaiting_approval, awaiting_shipping_quote, payment_instructions_missing, ready_to_pay, under_review, paid, unavailable]
     CheckoutQuote:
       description: checkout_quote accepts mode (wholesale or consignment) and items (sku_id and whole-pack quantity). When configured, pass fulfilment with method pickup, or method delivery with a structured address. Its response is scoped to the signed-in Agent. The token pins reviewed terms and line amounts. An active linked Factory Customer is required.
       type: object
@@ -486,9 +489,12 @@ components:
         postcode: { type: string, pattern: '^[0-9]{5}$' }
     PickupLocation:
       type: object
-      required: [location_id, name, address, hours, contact]
+      required: [name, address, hours, contact]
       properties:
-        location_id: { $ref: '#/components/schemas/Id' }
+        location_id:
+          description: Legacy pickup snapshot field. Current pickup points are independent of inventory locations.
+          type: string
+          format: uuid
         name: { type: string }
         address: { type: string }
         hours: { type: string }

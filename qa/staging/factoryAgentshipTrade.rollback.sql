@@ -425,13 +425,13 @@ begin
     submission jsonb;
     slip jsonb := jsonb_build_object('mime','application/pdf','content',encode(convert_to('%PDF-1.4 QA FIXTURE','UTF8'),'base64'));
     prov jsonb := jsonb_build_object('revision',0,'delivery_rule','fixed','fixed_fee',8.50,
-      'pickup_location_id',location,'pickup_address','Staging fixture address only','pickup_hours','Testing only','pickup_contact','Staging QA');
+      'pickup_enabled',true,'pickup_name','Staging fixture collection','pickup_address','Staging fixture address only','pickup_hours','Testing only','pickup_contact','Staging QA');
   begin
     assert public.factory_agentship_fulfilment_settings(programme)->>'revision'='0';
     assert public.factory_agentship_fulfilment_settings(programme,prov)->>'revision'='1';
     options:=factory_agent_programme.trade_command(programme,agent,'trade_fulfilment_options','{}');
     assert (options#>>'{delivery,fixed_fee}')::numeric=8.50;
-    assert options#>>'{pickup,location_id}'=location::text;
+    assert options#>>'{pickup,name}'='Staging fixture collection' and not (options->'pickup'?'location_id');
     assert jsonb_array_length(options->'addresses')=0;
     delivery:=jsonb_build_object('method','delivery','address',address,'save_address',true);
     quote:=factory_agent_programme.checkout_quote(programme,slug,agent,jsonb_build_object('mode','wholesale','items',lines,'fulfilment',delivery));
@@ -452,6 +452,7 @@ begin
     fee_order:=(response->>'id')::uuid;
     assert factory_agent_programme.trade_command(programme,agent,'order_submit',submission)->>'id'=fee_order::text;
     assert response#>>'{fulfilment,address,postcode}'='50000' and response->>'payable_total' is null;
+    assert response->>'payment_readiness'='awaiting_approval';
     assert (factory_agent_programme.trade_command(programme,agent,'trade_fulfilment_options','{}')->'addresses'->0)=address;
     assert factory_agent_programme.trade_command(programme,other_agent,'trade_fulfilment_options','{}')->'addresses'='[]'::jsonb;
     perform public.factory_agentship_trade_admin(programme,'order_approve',jsonb_build_object('id',fee_order,'request_id',gen_random_uuid()));
@@ -463,6 +464,9 @@ begin
       assert sqlerrm like '%delivery charges%';
     end;
     response:=public.factory_agentship_trade_admin(programme,'order_confirm_delivery_fee',jsonb_build_object('id',fee_order,'request_id',gen_random_uuid(),'delivery_fee',10));
+    assert response->>'payment_readiness'='ready_to_pay';
+    assert exists(select 1 from jsonb_array_elements(factory_agent_programme.trade_command(programme,agent,'order_list','{}')->'items') row_data
+      where row_data->>'id'=fee_order::text and row_data->>'payment_readiness'='ready_to_pay' and (row_data->>'payable_total')::numeric=150);
     assert (response->>'payable_total')::numeric=150 and (response->>'outstanding')::numeric=150 and (response->>'amount')::numeric=140;
     response:=factory_agent_programme.trade_command(programme,agent,'order_payment',submission);
     payment_id:=(response#>>'{payment,id}')::uuid;
@@ -494,6 +498,18 @@ begin
     assert public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','trade','order_detail',
       jsonb_build_object('id',pick_order))->'fulfilment'=pickup_snapshot;
     perform public.factory_agentship_trade_admin(programme,'order_approve',jsonb_build_object('id',pick_order,'request_id',gen_random_uuid()));
+    begin
+      update factory_agent_programme.trade_orders o set payment_instructions=null where o.id=pick_order;
+      response:=factory_agent_programme.trade_command(programme,agent,'order_detail',jsonb_build_object('id',pick_order));
+      assert response->>'payment_readiness'='payment_instructions_missing' and not (response->'allowed_actions'?'order_payment');
+      begin
+        perform factory_agent_programme.trade_command(programme,agent,'order_payment',
+          jsonb_build_object('id',pick_order,'request_id',gen_random_uuid(),'reference','QA-SLIP-WITHOUT-INSTRUCTIONS','slip',slip));
+        raise exception 'A slip without payment instructions was accepted.';
+      exception when sqlstate 'PT409' then assert sqlerrm like '%instructions were not recorded%'; end;
+      raise sqlstate 'P9000';
+    exception when sqlstate 'P9000' then null;
+    end;
     response:=factory_agent_programme.trade_command(programme,agent,'order_payment',
       jsonb_build_object('id',pick_order,'request_id',gen_random_uuid(),'reference','QA-TRANSFER-PICKUP','slip',slip));
     perform public.factory_agentship_trade_admin(programme,'order_verify_payment',jsonb_build_object('id',pick_order,
@@ -514,6 +530,9 @@ begin
     assert public.factory_agentship_fulfilment_settings(programme,(prov-'fixed_fee')||'{"delivery_rule":"free","revision":2}')->>'revision'='3';
     assert (factory_agent_programme.checkout_quote(programme,slug,agent,jsonb_build_object('mode','wholesale','items',lines,'fulfilment',delivery))#>>'{fulfilment,delivery_fee}')::numeric=0;
     assert (factory_agent_programme.trade_command(programme,agent,'order_detail',jsonb_build_object('id',fee_order))->>'delivery_fee')::numeric=10;
+    assert public.factory_agentship_fulfilment_settings(programme,(prov-'fixed_fee')||'{"delivery_rule":"free","revision":3,"pickup_enabled":false}')->>'revision'='4';
+    assert factory_agent_programme.trade_command(programme,agent,'trade_fulfilment_options','{}')->>'pickup' is null;
+    assert factory_agent_programme.trade_command(programme,agent,'order_detail',jsonb_build_object('id',pick_order))->'fulfilment'=pickup_snapshot;
   end;
 end;
 $$;
