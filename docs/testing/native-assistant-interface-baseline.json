@@ -1132,6 +1132,6 @@
     "supabase/migrations/20261130120700_staff_auth_mail_eligibility.sql": "f9ee1d11eb0f8179fd9cda0cc769953cd8151641b2f91562de2380f223bfb8ab",
     "supabase/migrations/20261201013642_agentship_staff_operations.sql": "27ca58f7787ad791b2d414ebcdfa85977f5b9d0a7589a5804369b147d4f07879",
     "supabase/migrations/20261201040515_agentship_policy_publication.sql": "72af41fae84b1620af823dce822224c1531fca6f223ecffc629aff885b218a12",
-    "supabase/migrations/20261201042833_agentship_onboarding.sql": "357310bc2bb88746b802337f946aca907a4af7db5dfe73ef301602a8e7cfa796"
+    "supabase/migrations/20261201042833_agentship_onboarding.sql": "4e7d7aceb90f9ba2d9a4da786db08dc01017a248f47cdedf8545a1206d43cc23"
   }
 }
