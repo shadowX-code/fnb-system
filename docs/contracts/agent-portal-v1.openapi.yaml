@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.8.0
+  version: 1.9.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -448,8 +448,11 @@ components:
         action:
           enum: [checkout_quote, order_list, order_detail, retail_submit, order_submit, order_payment, order_cancel, order_return_request, consignment_list, consignment_detail, consignment_request, consignment_cancel, consignment_receive, consignment_sale_declare, consignment_disposition_request, consignment_settlement_list, consignment_settlement_detail, consignment_settlement_payment, trade_payment_instructions, trade_fulfilment_options, trade_payment_slip]
         data: { type: object, additionalProperties: true }
+    WholesaleConfirmationReviewReason:
+      description: On Wholesale order submissions, list rows and details, this field identifies an exception requiring review. Null means there is no recorded exception. Existing pending orders may still require explicit confirmation.
+      enum: [shipping_quote_required, shipping_details_required, stock_review, payment_instructions_missing]
     WholesalePaymentReadiness:
-      description: order_list and order_detail project this state as payment_readiness for wholesale orders. Pay Now is available only for ready_to_pay. A missing instruction snapshot must be resolved with the operator.
+      description: order_list and order_detail project this state as payment_readiness for wholesale orders. A qualifying new Wholesale submission may immediately return ready_to_pay. Pay Now is available only for ready_to_pay. A missing instruction snapshot must be resolved with the operator.
       enum: [awaiting_approval, awaiting_shipping_quote, payment_instructions_missing, ready_to_pay, under_review, paid, unavailable]
     CheckoutQuote:
       description: checkout_quote accepts mode (wholesale or consignment) and items (sku_id and whole-pack quantity). When configured, pass fulfilment with method pickup, or method delivery with a structured address. Its response is scoped to the signed-in Agent. The token pins reviewed terms and line amounts. An active linked Factory Customer is required.

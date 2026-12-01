@@ -33,6 +33,19 @@ const moneyFormatter = new Intl.NumberFormat("en-MY", { style: "currency", curre
 const money = (value) => value == null ? "—" : moneyFormatter.format(Number(value));
 const modeLabels = { wholesale: "Wholesale", consignment: "Consignment", referral: "Customer Referral", agent_referral: "Agent Referral" };
 const label = (value) => modeLabels[value] || (value ? String(value).replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase()) : "—");
+const wholesaleReview = {
+  shipping_quote_required: ["Shipping quote under review", "Confirm the shipping fee. FeedX will recheck eligibility automatically."],
+  shipping_details_required: ["Shipping details missing", "Review the saved order details. If the shipping or pickup snapshot is missing, cancel this order and create a replacement."],
+  stock_review: ["Stock under review", "Check Warehouse availability. Confirm the order when all quantities are available."],
+  payment_instructions_missing: ["Payment instructions missing", "Set payment instructions in Programme Settings, then arrange a replacement order."],
+};
+function tradeStatus(row) {
+  if (row.mode !== "wholesale") return label(row.status);
+  if (row.payment_readiness === "ready_to_pay") return "Awaiting payment";
+  if (row.payment_readiness === "under_review") return "Payment under review";
+  if (row.status === "submitted") return wholesaleReview[row.confirmation_review_reason]?.[0] || "Order under review";
+  return label(row.status);
+}
 const date = (value) => value ? formatOperationalMoment(value) : "—";
 const number = (row) => row.number || row.order_no || row.statement_no || row.month || row.title || "Record";
 const agent = (row) => row.agent_name || row.customer_name || row.customer_snapshot?.name || row.buyer?.name || "—";
@@ -140,11 +153,16 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
     ? [...(definition.fields || []), { name: "reason", label: "Rejection reason (shown to the agent)", type: "textarea", required: true }]
     : definition.fields;
   const actionTitle = command.action === "order_deliver" && command.record?.fulfilment?.method === "pickup"
-    ? "Confirm collection" : definition.label;
+    ? "Confirm collection" : command.action === "order_approve" && command.record?.mode === "wholesale"
+      ? "Confirm order" : definition.label;
   return <Modal title={actionTitle} description={command.record && number(command.record)} onClose={busy ? undefined : close}
     footer={<><button type="button" className="btn-secondary" disabled={busy} onClick={close}>Cancel</button>
       <button type="submit" form="agentship-command" className="btn-primary" disabled={busy || fields?.some((field) => field.required && !String(form[field.name] ?? "").trim())}>{busy ? "Saving…" : definition.submitLabel || actionTitle}</button></>}>
     <form id="agentship-command" onSubmit={onSubmit} className="space-y-4">
+      {command.action === "order_approve" && command.record?.mode === "wholesale" &&
+        <p className="type-body-sm">FeedX will recheck the customer, shipping, payment instructions and available stock before releasing this order for payment.</p>}
+      {command.action === "order_confirm_delivery_fee" && command.record?.confirmation_review_reason === "shipping_quote_required" &&
+        <p className="type-body-sm">A confirmed shipping fee releases the order for payment when the remaining checks pass.</p>}
       {command.action.startsWith("review_") && <div className="type-body-sm space-y-1">
         <p className="font-semibold">{money(command.record.payment?.amount ?? command.record.amount)} · {command.record.payment?.reference}</p>
         <p className="whitespace-pre-wrap break-words">{command.record.payment?.evidence}</p>
@@ -210,7 +228,7 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
     <LoadingError error={detail.error} retry={() => setRetry((current) => current + 1)} />
     {row && <div className="space-y-5">
       <dl className="grid gap-3 sm:grid-cols-3">
-        {[["Agent", agent(row)], ["Buyer",row.customer_snapshot?.name], ["Created by",row.staff_name], ["Source",row.assistance && label(row.assistance.source)], ["Fulfilment details",row.assistance?.fulfilment], ["Notes",row.assistance?.notes], ["Referral evidence",row.assistance?.attribution_evidence], ["Status", <StatusBadge status={label(state)} />],
+        {[["Agent", agent(row)], ["Buyer",row.customer_snapshot?.name], ["Created by",row.staff_name], ["Source",row.assistance && label(row.assistance.source)], ["Fulfilment details",row.assistance?.fulfilment], ["Notes",row.assistance?.notes], ["Referral evidence",row.assistance?.attribution_evidence], ["Status", <StatusBadge status={tradeStatus(row)} />],
           [row.mode === "consignment" ? "Stock value" : row.fulfilment ? "Product subtotal" : "Amount", money(row.total ?? row.total_amount ?? row.amount)], ["Created", date(row.created_at)],
           ["Outstanding", money(row.outstanding)], ["Fulfilment status", row.mode && label(row.fulfilment_status || state)],
           ["Fulfilment method", row.fulfilment && (pickup ? "Self Pickup" : "Delivery")],
@@ -228,11 +246,16 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
           <dt className="type-caption text-text-secondary">{title}</dt><dd className="break-words type-body-sm font-medium">{value}</dd>
         </div>)}
       </dl>
+      {row.mode === "wholesale" && row.status === "submitted" &&
+        <p className="type-body-sm text-text-secondary">{wholesaleReview[row.confirmation_review_reason]?.[1] ||
+          (row.fulfilment?.delivery_rule === "manual" && row.delivery_fee == null
+            ? "Confirm the shipping fee before confirming the order." : "Review this pending order and confirm it to release it for payment.")}</p>}
       {actions.some((action) => action.endsWith("dispatch_link")) && <p className="type-body-sm text-text-secondary">
         Complete the <a className="underline" href="/factory/warehouse/dispatch">Factory dispatch</a> using {number(row)} as the reference.
       </p>}
       {manage && <div className="flex flex-wrap gap-2">{actions.filter((action) => config[action]).map((action) => <button key={action} type="button"
-        className="btn-secondary" onClick={() => show(action)}>{pickup && action === "order_deliver" ? "Confirm collection" : config[action].label}</button>)}</div>}
+        className="btn-secondary" onClick={() => show(action)}>{pickup && action === "order_deliver" ? "Confirm collection" :
+          row.mode === "wholesale" && action === "order_approve" ? "Confirm order" : config[action].label}</button>)}</div>}
       <DetailsTable title={family === "earnings" ? "Calculation breakdown" : detailAction === "consignment_settlement_detail" ? "Confirmed sales" : "Products"} items={row.items || row.lines} />
       {!!row.retail_receipts?.length && <section><h3 className="type-heading-sm">Wholesale retail sales evidence</h3>
         <ul className="divide-y">{row.retail_receipts.map((receipt) => <li key={receipt.id} className="space-y-2 py-3">
@@ -320,7 +343,10 @@ function recordActions(detailAction, row) {
   }
   if (detailAction === "order_detail") {
     return [
-      ...(status === "submitted" ? ["order_approve", "order_reject"] : []),
+      ...(status === "submitted" ? [
+        ...(!pendingFee && !["payment_instructions_missing", "shipping_details_required"].includes(row.confirmation_review_reason) ? ["order_approve"] : []),
+        "order_reject",
+      ] : []),
       ...(pendingFee && ["submitted", "approved"].includes(status) ? ["order_confirm_delivery_fee"] : []),
       ...(["submitted", "approved"].includes(status) ? ["order_cancel"] : []),
       ...(status === "approved" && payment === "submitted" ? ["review_order_payment"] : []),
@@ -474,7 +500,10 @@ export default function FactoryAgentshipPage({ view }) {
         onChange={(value) => { setProgramme(value); setDetail(null); setCursors([]); setSearch(""); setStatus(""); setNotice(""); }} />
         {currentList && (isEarnings ? <MonthPickerField label="Statement month" allowAll value={month} onChange={setMonth} />
           : <SelectField label="Status" value={status} onChange={setStatus}
-            options={[allFilterOption(""), ...statuses.map((value) => ({ value, label: label(value) }))]} />)}</>} />
+            options={[allFilterOption(""), ...statuses.map((value) => ({ value,
+              label: view === "orders" && selectedTab === "wholesale" && value === "submitted" ? "Order under review" :
+                view === "orders" && selectedTab === "wholesale" && value === "approved" ? "Confirmed" : label(value),
+            }))]} />)}</>} />
     <LoadingError error={programmes.error || records.error} retry={programmes.error ? () => setDirectoryAttempt((current) => current + 1) : reload} />
     {notice && <p className="type-body-sm font-semibold" role="status">{notice}</p>}
     {!programme && !programmes.loading && !programmes.error && <p className="type-body-sm text-text-secondary">Create a programme in Programme Settings to get started.</p>}
@@ -496,7 +525,7 @@ export default function FactoryAgentshipPage({ view }) {
         { key: "number", label: isEarnings ? "Month" : "Reference", render: isEarnings ? (row) => row.month : number },
         ...(view !== "settlements" || isEarnings ? [{ key: "agent", label: "Agent or customer", render: agent }] : []),
         ...(view !== "settlements" ? [{ key: "quantity", label: "Packs", align: "right" }] : []),
-        { key: "status", label: "Status", render: (row) => <StatusBadge status={label(row.status)} /> },
+        { key: "status", label: "Status", render: (row) => <StatusBadge status={tradeStatus(row)} /> },
         ...(view === "orders" || (view === "settlements" && !isEarnings) ? [{ key: "payment", label: "Payment", render: (row) => <StatusBadge status={label(row.payment_status)} /> }] : []),
         { key: "amount", label: view === "consignment" ? "Stock value" : "Amount", align: "right", render: (row) => money(row.total ?? row.total_amount ?? row.amount) },
         { key: "time", label: view === "settlements" && !isEarnings ? "Due" : "Created", render: (row) => view === "settlements" && !isEarnings

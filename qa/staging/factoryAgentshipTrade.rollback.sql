@@ -48,6 +48,8 @@ begin
   assert not has_table_privilege('authenticated','factory_agent_programme.customer_identity_evidence','insert');
   assert not has_function_privilege('authenticated','factory_agent_programme.trade_command(uuid,uuid,text,jsonb)','execute');
   assert not has_table_privilege('authenticated','factory_agent_programme.trade_orders','select');
+  assert not has_function_privilege('authenticated','public.factory_finished_good_batch_availability_data(uuid,uuid,date)','execute');
+  assert not has_function_privilege('anon','factory_agent_programme.confirm_wholesale_order(factory_agent_programme.trade_orders,timestamptz,uuid,boolean)','execute');
   perform set_config('request.jwt.claims',jsonb_build_object('sub',gen_random_uuid(),'role','authenticated')::text,true);
   execute 'set local role authenticated';
   begin
@@ -452,10 +454,15 @@ begin
     fee_order:=(response->>'id')::uuid;
     assert factory_agent_programme.trade_command(programme,agent,'order_submit',submission)->>'id'=fee_order::text;
     assert response#>>'{fulfilment,address,postcode}'='50000' and response->>'payable_total' is null;
-    assert response->>'payment_readiness'='awaiting_approval';
+    assert response->>'confirmation_review_reason'='shipping_quote_required' and response->>'payment_readiness'='awaiting_shipping_quote';
     assert (factory_agent_programme.trade_command(programme,agent,'trade_fulfilment_options','{}')->'addresses'->0)=address;
     assert factory_agent_programme.trade_command(programme,other_agent,'trade_fulfilment_options','{}')->'addresses'='[]'::jsonb;
-    perform public.factory_agentship_trade_admin(programme,'order_approve',jsonb_build_object('id',fee_order,'request_id',gen_random_uuid()));
+    begin
+      perform public.factory_agentship_trade_admin(programme,'order_approve',jsonb_build_object('id',fee_order,'request_id',gen_random_uuid()));
+      raise exception 'Manual review bypassed an unconfirmed fee.';
+    exception when object_not_in_prerequisite_state then
+      assert sqlerrm like '%Confirm the shipping fee%';
+    end;
     submission:=jsonb_build_object('id',fee_order,'request_id',gen_random_uuid(),'reference','QA-TRANSFER','slip',slip);
     begin
       perform factory_agent_programme.trade_command(programme,agent,'order_payment',submission);
@@ -495,9 +502,15 @@ begin
     pick_order:=(response->>'id')::uuid;
     assert response->'fulfilment'=pickup_snapshot;
     assert (response->>'payable_total')::numeric=140;
+    assert response->>'status'='approved' and response->>'payment_readiness'='ready_to_pay'
+      and response->'allowed_actions'?'order_payment';
+    assert (select count(*) from factory_agent_programme.earnings_notices n where n.order_id=pick_order)=1;
+    assert exists (select 1 from jsonb_array_elements(
+      factory_agent_programme.earnings_command(programme,agent,'earnings_dashboard','{}')->'notifications') n
+      where n->>'order_id'=pick_order::text and n->>'title'='Wholesale order awaiting payment');
+    assert not exists(select 1 from public.factory_product_stock_movements m where m.reference_id=pick_order);
     assert public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','trade','order_detail',
       jsonb_build_object('id',pick_order))->'fulfilment'=pickup_snapshot;
-    perform public.factory_agentship_trade_admin(programme,'order_approve',jsonb_build_object('id',pick_order,'request_id',gen_random_uuid()));
     begin
       update factory_agent_programme.trade_orders o set payment_instructions=null where o.id=pick_order;
       response:=factory_agent_programme.trade_command(programme,agent,'order_detail',jsonb_build_object('id',pick_order));
@@ -530,6 +543,24 @@ begin
     assert public.factory_agentship_fulfilment_settings(programme,(prov-'fixed_fee')||'{"delivery_rule":"free","revision":2}')->>'revision'='3';
     assert (factory_agent_programme.checkout_quote(programme,slug,agent,jsonb_build_object('mode','wholesale','items',lines,'fulfilment',delivery))#>>'{fulfilment,delivery_fee}')::numeric=0;
     assert (factory_agent_programme.trade_command(programme,agent,'order_detail',jsonb_build_object('id',fee_order))->>'delivery_fee')::numeric=10;
+    -- At this point eligible stock is 77, and other approved orders already commit 10.
+    submission:=jsonb_build_object('request_id',gen_random_uuid(),'fulfilment','{"method":"pickup"}'::jsonb,
+      'items',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',75)));
+    response:=factory_agent_programme.trade_command(programme,agent,'order_submit',submission);
+    assert response->>'status'='submitted' and response->>'confirmation_review_reason'='stock_review';
+    assert not (response->'allowed_actions'?'order_payment');
+    begin
+      perform public.factory_agentship_trade_admin(programme,'order_approve',
+        jsonb_build_object('id',response->>'id','request_id',gen_random_uuid()));
+      raise exception 'Manual review bypassed insufficient available stock.';
+    exception when object_not_in_prerequisite_state then assert sqlerrm like '%stock is currently insufficient%'; end;
+
+    submission:=jsonb_build_object('request_id',gen_random_uuid(),'items',lines,'fulfilment',delivery);
+    response:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','trade','order_submit',submission);
+    assert response->>'status'='approved' and response->>'payment_readiness'='ready_to_pay';
+    assert factory_agent_programme.trade_command(programme,agent,'order_submit',submission)->>'id'=response->>'id';
+    assert (select count(*) from factory_agent_programme.earnings_notices n where n.order_id=(response->>'id')::uuid)=1;
+
     assert public.factory_agentship_fulfilment_settings(programme,(prov-'fixed_fee')||'{"delivery_rule":"free","revision":3,"pickup_enabled":false}')->>'revision'='4';
     assert factory_agent_programme.trade_command(programme,agent,'trade_fulfilment_options','{}')->>'pickup' is null;
     assert factory_agent_programme.trade_command(programme,agent,'order_detail',jsonb_build_object('id',pick_order))->'fulfilment'=pickup_snapshot;
