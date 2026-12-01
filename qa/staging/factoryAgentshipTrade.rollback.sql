@@ -78,7 +78,8 @@ begin
 
   policy:=public.factory_agent_programme_admin_save('start',null,null,null,jsonb_build_object('slug',slug,'name','QA ONLY Agentship'));
   select id into strict programme from factory_agent_programme.programmes p where p.slug=('qa-agentship-trade-'||suffix);
-  settings:=jsonb_set(factory_agent_programme.defaults(),'{tiers,0,consignment_limit_packs}','20');
+  settings:=jsonb_set(factory_agent_programme.defaults(),'{tiers,0,consignment_limit_packs}','20')
+    ||'{"referral_rank_qualification":true,"referral_rebate":false,"referral_payment_deadline_hours":12}'::jsonb;
   settings:=jsonb_set(settings,'{products}',jsonb_build_array(
     jsonb_build_object('sku_id',sku,'qualifying_packs_per_unit',1,'reference_price',20,'overrides','{}'::jsonb),
     jsonb_build_object('sku_id',checkout_sku,'qualifying_packs_per_unit',1,'reference_price',13.90,
@@ -519,6 +520,91 @@ begin
   begin
     assert public.factory_agentship_fulfilment_settings(programme)->>'revision'='0';
     assert public.factory_agentship_fulfilment_settings(programme,prov)->>'revision'='1';
+    declare
+      guest_order uuid;
+      expiry_order uuid;
+      accepted jsonb;
+      intent jsonb;
+      delivery_order jsonb;
+      receipt jsonb;
+      lookup text:=repeat('d',64);
+      dispatch_id uuid;
+      payment uuid;
+      current_month date:=date_trunc('month',day)::date;
+    begin
+      assert public.factory_agent_referral_storefront(slug,code,'catalogue')->>'status'='ready';
+      intent:=jsonb_build_object('items',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',1)),
+        'fulfilment',jsonb_build_object('method','delivery','address',address));
+      accepted:=public.factory_agent_referral_storefront(slug,code,'quote',intent);
+      assert (accepted->>'product_subtotal')::numeric=20 and (accepted->>'payable_total')::numeric=28.50;
+      intent:=intent||jsonb_build_object('quote_token',accepted->>'token','lookup_token',lookup,'request_id',gen_random_uuid(),
+        'customer',jsonb_build_object('name','QA guest','email','guest@example.test','phone','+60 11 123 4567'));
+      receipt:=public.factory_agent_referral_storefront(slug,code,'submit',intent);
+      guest_order:=(receipt->>'order_id')::uuid;
+      assert receipt->>'status'='approved' and receipt->>'payment_readiness'='ready_to_pay'
+        and (receipt->>'payable_total')::numeric=28.50 and (receipt->>'can_submit_payment')::boolean;
+      assert (select o.payment_window_hours from factory_agent_programme.trade_orders o where o.id=guest_order)=12;
+      assert public.factory_agent_referral_storefront(slug,code,'submit',intent)->>'order_id'=guest_order::text;
+      assert not (public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','trade','order_detail',
+        jsonb_build_object('id',guest_order))->'allowed_actions' ? 'order_payment');
+      accepted:=jsonb_build_object('order_id',guest_order,'lookup_token',lookup,'reference','QA guest slip',
+        'request_id',gen_random_uuid(),'slip',slip);
+      receipt:=public.factory_agent_referral_storefront(slug,code,'payment',accepted);
+      assert receipt->>'payment_status'='submitted' and receipt#>'{payment,has_slip}'='true'::jsonb;
+      payment:=(receipt#>>'{payment,id}')::uuid;
+      assert public.factory_agent_referral_storefront(slug,code,'slip',accepted||jsonb_build_object('payment_id',payment))->>'mime'='application/pdf';
+      begin
+        perform public.factory_agent_referral_storefront(slug,code,'slip',accepted||jsonb_build_object('payment_id',payment,'lookup_token',repeat('f',64)));
+        raise exception 'Wrong tracking token read guest evidence.';
+      exception when no_data_found then null; end;
+      update factory_agent_programme.trade_orders set payment_due_at=clock_timestamp()-interval '1 second' where id=guest_order;
+      perform factory_agent_programme.expire_unpaid_wholesale_orders(clock_timestamp());
+      assert (select o.status from factory_agent_programme.trade_orders o where o.id=guest_order)='approved';
+      perform public.factory_agentship_trade_admin(programme,'order_verify_payment',jsonb_build_object(
+        'id',guest_order,'payment_id',payment,'request_id',gen_random_uuid(),'approve',false,'reason','QA comparison rejected'));
+      receipt:=public.factory_agent_referral_storefront(slug,code,'status',accepted);
+      assert receipt#>>'{payment,rejection_reason}'='QA comparison rejected' and (receipt->>'can_submit_payment')::boolean;
+      assert (receipt->>'payment_due_at')::timestamptz>clock_timestamp();
+      receipt:=public.factory_agent_referral_storefront(slug,code,'payment',accepted||jsonb_build_object('request_id',gen_random_uuid(),'reference','QA guest slip corrected'));
+      assert jsonb_array_length(receipt->'payment_history')=2;
+      assert public.factory_agentship_trade_admin(programme,'order_verify_payment',
+        jsonb_build_object('id',guest_order,'request_id',gen_random_uuid(),'approve',true))->>'payment_status'='verified';
+      dispatch_id:=public.factory_create_finished_good_dispatch(customer,receipt->>'order_no',day,'QA ONLY Guest Dispatch',admin_id,
+        jsonb_build_array(jsonb_build_object('finished_good_id',sku,'quantity',1,'allocations',
+          jsonb_build_array(jsonb_build_object('batch_balance_id',batch,'quantity',1)))));
+      perform public.factory_complete_finished_good_dispatch(dispatch_id);
+      assert public.factory_agent_referral_storefront(slug,code,'status',accepted)->>'status'='dispatched';
+      assert public.factory_agentship_trade_admin(programme,'order_deliver',jsonb_build_object(
+        'id',guest_order,'request_id',gen_random_uuid()))->>'status'='delivered';
+      assert (select p.packs from factory_agent_programme.rank_volume_by_channel(programme,agent,current_month) p where p.mode='referral')=1;
+      assert (factory_agent_programme.customer_referral_performance(programme,agent,current_month)->>'qualified_commission')::numeric=4;
+      assert not exists(select from factory_agent_programme.earnings_source_lines(programme,agent,current_month,'rebate') l where l.mode='referral');
+
+      perform public.factory_agentship_fulfilment_settings(programme,(prov-'fixed_fee')||'{"delivery_rule":"manual","revision":1}');
+      begin
+        perform public.factory_agent_referral_storefront(slug,code,'submit',intent||jsonb_build_object('request_id',gen_random_uuid()));
+        raise exception 'A stale shipping quote created another order.';
+      exception when sqlstate 'PT409' then null; end;
+      accepted:=public.factory_agent_referral_storefront(slug,code,'quote',intent);
+      assert accepted->'payable_total'='null'::jsonb;
+      delivery_order:=public.factory_agent_referral_storefront(slug,code,'submit',intent||jsonb_build_object(
+        'request_id',gen_random_uuid(),'quote_token',accepted->>'token'));
+      expiry_order:=(delivery_order->>'order_id')::uuid;
+      assert delivery_order->>'payment_readiness'='awaiting_shipping_quote'
+        and delivery_order->'payment_instructions'='null'::jsonb and delivery_order->'can_submit_payment'='false'::jsonb;
+      assert public.factory_agentship_trade_admin(programme,'order_confirm_delivery_fee',jsonb_build_object(
+        'id',expiry_order,'delivery_fee',5,'request_id',gen_random_uuid()))->>'status'='approved';
+      update factory_agent_programme.trade_orders set payment_due_at=clock_timestamp()-interval '1 second' where id=expiry_order;
+      perform factory_agent_programme.expire_unpaid_wholesale_orders(clock_timestamp());
+      assert (select o.status from factory_agent_programme.trade_orders o where o.id=expiry_order)='expired';
+      assert public.factory_agentship_trade_admin(programme,'order_detail',jsonb_build_object('id',guest_order))->>'status'='delivered';
+
+      intent:=intent||'{"fulfilment":{"method":"pickup"}}';
+      accepted:=public.factory_agent_referral_storefront(slug,code,'quote',intent);
+      assert (accepted->>'payable_total')::numeric=20 and accepted#>>'{fulfilment,pickup,name}'='Staging fixture collection';
+      raise sqlstate 'P9000';
+    exception when sqlstate 'P9000' then null;
+    end;
     options:=factory_agent_programme.trade_command(programme,agent,'trade_fulfilment_options','{}');
     assert (options#>>'{delivery,fixed_fee}')::numeric=8.50;
     assert options#>>'{pickup,name}'='Staging fixture collection' and not (options->'pickup'?'location_id');

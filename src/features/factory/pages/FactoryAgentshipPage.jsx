@@ -45,7 +45,7 @@ function tradeStatus(row) {
     if (row.status === "dispatched") return "Ready for collection";
     if (row.status === "delivered") return "Collected";
   }
-  if (row.mode !== "wholesale") return label(row.status);
+  if (row.mode !== "wholesale" && row.mode !== "referral") return label(row.status);
   if (row.payment_readiness === "expired") return "Payment expired";
   if (row.payment_readiness === "ready_to_pay") return "Pending Payment";
   if (row.payment_readiness === "under_review") return "Payment under review";
@@ -288,7 +288,7 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
           <dt className="type-caption text-text-secondary">{title}</dt><dd className="break-words type-body-sm font-medium">{value}</dd>
         </div>)}
       </dl>}
-      {row.mode === "wholesale" && row.status === "submitted" &&
+      {["wholesale","referral"].includes(row.mode) && row.status === "submitted" &&
         <p className="type-body-sm text-text-secondary">{wholesaleReview[row.confirmation_review_reason]?.[1] ||
           (row.fulfilment?.delivery_rule === "manual" && row.delivery_fee == null
             ? "Confirm the shipping fee before confirming the order." : "Review this pending order and confirm it to release it for payment.")}</p>}
@@ -363,7 +363,7 @@ function OrderDetailSections({ row, programme }) {
     <DetailsTable title="Order items" items={row.items} />
     <DashboardSection title="Shipping & Collection"><OrderFacts values={[
       ["Delivery method", deliveryLabel(row.fulfilment?.method)], ["Agent",row.agent_name], ["Customer",row.customer_snapshot?.name || row.customer_name],
-      ["Recipient",address?.recipient], ["Phone",address?.phone],
+      ["Recipient",address?.recipient], ["Phone",address?.phone || row.customer_snapshot?.phone], ["Email",row.customer_snapshot?.email],
       ["Address",address ? [address.line1,address.line2,[address.postcode,address.city].filter(Boolean).join(" "),address.state].filter(Boolean).join(", ") : row.customer_snapshot?.address],
       ["Pickup point",pickup && [pickup.name,pickup.address].filter(Boolean).join(" · ")], ["Collection hours",pickup?.hours],
       ["Collection contact",pickup?.contact], ["Collection instructions",pickup?.instructions],
@@ -489,15 +489,23 @@ const lists = {
 };
 
 function GrowthSettings({ data, manage, onAction }) {
+  const readiness = data.storefront_readiness;
+  const checks = [["retail_customer","Active Factory retail customer"],["policy","Effective published policy"],
+    ["products","Eligible retail products and prices"],["payment","Payment instructions"],["delivery_or_pickup","Delivery or Self Pickup"]];
   return <FactoryDataSurface className="space-y-3 p-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="type-heading-sm">Referral storefront</h2><p className="type-body-sm text-text-secondary">
-        {data.referral_customer_id ? "Factory retail customer linked" : "Choose a Factory retail customer to enable checkout."}
+        {readiness ? checks.every(([key]) => readiness[key]) ? "Ready to receive guest orders" : "Checkout setup incomplete"
+          : data.referral_customer_id ? "Factory retail customer linked" : "Choose a Factory retail customer to enable checkout."}
       </p></div>
       {manage && <button className="btn-secondary" type="button" onClick={() => onAction("referral_settings", {}, {
         customer_id: data.referral_customer_id,
       })}>Edit storefront settings</button>}
     </div>
+    {readiness && <ul className="grid gap-2 sm:grid-cols-2" aria-label="Storefront readiness">{checks.map(([key,label]) =>
+      <li key={key} className="flex items-center justify-between gap-2 type-body-sm">
+        <span>{label}</span><StatusBadge status={readiness[key] ? "approved" : "pending"}>{readiness[key] ? "Ready" : "Required"}</StatusBadge>
+      </li>)}</ul>}
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3"><h3 className="type-heading-sm">Marketing materials</h3>
       {manage && <button className="btn-secondary" type="button" onClick={() => onAction("material_save")}>Add material</button>}
     </div>

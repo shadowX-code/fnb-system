@@ -77,6 +77,15 @@ function PolicyFields({ form, setForm, data, disabled, tab, edited, dateError, d
               options={[["weekly", "Weekly"], ["fortnightly", "Fortnightly"], ["monthly", "Monthly"]]}
               onChange={(settlement_cycle) => update({ settlement_cycle })} />
           </DashboardSection>
+          <DashboardSection title="Customer Referral" contentClassName="space-y-3">
+            <ToggleField label="Count referral sales towards rank" disabled={disabled}
+              checked={settings.referral_rank_qualification ?? settings.referral_rebate}
+              helper="Counts qualifying packs after verified payment and delivery. Rebate eligibility is configured separately."
+              onChange={(referral_rank_qualification) => update({ referral_rank_qualification })} />
+            <NumberField label="Payment deadline (hours)" value={settings.referral_payment_deadline_hours ?? 24}
+              min={1} max={168} helper="Starts when the guest order is confirmed for payment."
+              onChange={(referral_payment_deadline_hours) => update({ referral_payment_deadline_hours })} />
+          </DashboardSection>
           <DashboardSection title="Rebate Policy" contentClassName="space-y-3">
             <dl className="divide-y divide-border type-body-sm">
               <div className="grid grid-cols-[7rem_1fr] gap-2 pb-2"><dt className="font-semibold">Wholesale</dt><dd>Eligible after delivery and verified payment.</dd></div>
@@ -88,7 +97,7 @@ function PolicyFields({ form, setForm, data, disabled, tab, edited, dateError, d
               onChange={(referral_rebate) => update({ referral_rebate })} />
             <p className="type-caption text-text-secondary">Rebates use eligible net product amounts after returns and cancellations. Shipping is excluded.</p>
             <Select label="Monthly rebate rank calculation" disabled={disabled} value={settings.rebate_tier_basis || "monthly_volume"}
-              options={[["monthly_volume", "Eligible volume in the month"], ["transaction_tier", "Rank recorded on each transaction"]]}
+              options={[["monthly_volume", "Qualifying rank volume in the month"], ["transaction_tier", "Rank recorded on each transaction"]]}
               onChange={(rebate_tier_basis) => update({ rebate_tier_basis })} />
             <p className="type-caption text-text-secondary">Monthly rank progress counts eligible sale units multiplied by each product’s qualifying packs per unit. A zero mapping adds no rank volume.</p>
           </DashboardSection>

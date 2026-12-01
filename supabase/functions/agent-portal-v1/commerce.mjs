@@ -6,7 +6,7 @@ const operations = {
     "consignment_settlement_payment", "payments_workspace", "trade_payment_instructions", "trade_fulfilment_options", "trade_payment_slip",
   ]),
   earnings: new Set(["earnings_dashboard", "earnings_statement", "referral_link", "notification_read", "agent_invitation", "simulate"]),
-  storefront: new Set(["storefront_catalogue", "storefront_submit", "storefront_status", "storefront_payment"]),
+  storefront: new Set(["storefront_catalogue", "storefront_quote", "storefront_submit", "storefront_status", "storefront_payment", "storefront_slip"]),
 };
 
 export function readCommerceCommand(section, input) {
@@ -15,5 +15,8 @@ export function readCommerceCommand(section, input) {
   if (section !== "storefront") return { action: input.action, data: input.data };
   const { code, ...data } = input.data;
   if (typeof code !== "string" || !/^[a-f0-9]{32}$/.test(code)) throw Error();
+  if (input.action === "storefront_submit" &&
+      (typeof data.quote_token !== "string" || !/^[a-f0-9]{64}$/.test(data.quote_token) ||
+        !data.fulfilment || typeof data.fulfilment !== "object" || !["delivery", "pickup"].includes(data.fulfilment.method))) throw Error();
   return { action: input.action.slice("storefront_".length), code, data };
 }

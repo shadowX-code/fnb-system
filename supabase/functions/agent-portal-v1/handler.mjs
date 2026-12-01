@@ -28,8 +28,9 @@ const passwordFields = {
   complete_password: ["email", "purpose", "code", "password"],
 };
 const passwordPurposes = new Set(["register", "setup", "reset"]);
-const checkoutActions = new Set(["checkout_quote", "order_submit", "consignment_request"]);
+const checkoutActions = new Set(["checkout_quote", "order_submit", "consignment_request", "storefront_submit", "storefront_quote"]);
 const checkoutErrors = {
+  storefront_setup_required: [409, "This shop is not accepting orders yet. Contact Idamans for help."],
   checkout_customer_required: [409, "Your account needs an active Factory Customer link. Contact the programme operator to complete your setup."],
   checkout_quote_changed: [409, "The price, product or programme terms changed. Review your refreshed cart before submitting."],
   checkout_consignment_overdue: [409, "Settle overdue consignment balances in Payments before requesting more stock."],
@@ -87,7 +88,7 @@ async function readJson(request, trade = false) {
   }
   const data = JSON.parse(source + decoder.decode());
   if (!data || typeof data !== "object" || Array.isArray(data)) throw Error();
-  if (size > 8192 && (!["order_payment", "consignment_settlement_payment"].includes(data.action) || !data.data?.slip)) throw Error();
+  if (size > 8192 && (!["order_payment", "consignment_settlement_payment", "storefront_payment"].includes(data.action) || !data.data?.slip)) throw Error();
   return data;
 }
 
@@ -238,11 +239,11 @@ export function createPortalHandler({
       let intent;
       try {
         if (url.search || request.headers.has("authorization")) throw Error();
-        intent = readCommerceCommand(action, await readJson(request));
+        intent = readCommerceCommand(action, await readJson(request, true));
       } catch {
         return error(400, "invalid_request", "Check the request fields.");
       }
-      return reply(() => storefront({ p_slug: programme, p_code: intent.code, p_action: intent.action, p_data: intent.data }));
+      return reply(() => storefront({ p_slug: programme, p_code: intent.code, p_action: intent.action, p_data: intent.data }), "storefront_" + intent.action);
     }
 
     const authorization = request.headers.get("authorization") || "";

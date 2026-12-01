@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.13.1
+  version: 1.14.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -351,7 +351,8 @@ paths:
       operationId: runReferralStorefrontAction
       security:
         - stagingStorefrontWorkload: []
-      summary: Resolve a referral catalogue or access a customer order through its private lookup token.
+      summary: Quote and submit guest Customer Referral orders and track their payment and fulfilment.
+      description: Catalogue and quote require only a valid referral link. Submit requires the accepted quote token and a guest lookup token. Order status, slip submission and slip download require the matching order ID and guest lookup token. No Agent session is used.
       requestBody:
         required: true
         content:
@@ -454,6 +455,39 @@ components:
     WholesalePaymentReadiness:
       description: order_list and order_detail project this state as payment_readiness for wholesale orders. A qualifying new Wholesale submission may immediately return ready_to_pay. Pay Now is available only for ready_to_pay. A missing instruction snapshot must be resolved with the operator.
       enum: [awaiting_approval, awaiting_shipping_quote, payment_instructions_missing, ready_to_pay, under_review, paid, unavailable, expired]
+    CustomerReferralPerformance:
+      type: object
+      required: [completed_packs, eligible_sales, qualified_commission, estimated_open_commission, shop_ready, trend, recent_orders]
+      properties:
+        completed_packs: { type: number }
+        eligible_sales: { type: number }
+        qualified_commission: { type: number }
+        estimated_open_commission: { type: number, description: Potential commission on open orders for the selected month. }
+        shop_ready: { type: boolean }
+        statement:
+          type: [object, 'null']
+          additionalProperties: true
+        trend:
+          type: array
+          items:
+            type: object
+            required: [month, packs, sales]
+            properties:
+              month: { type: string }
+              packs: { type: number }
+              sales: { type: number }
+        recent_orders:
+          type: array
+          items:
+            type: object
+            required: [id, number, status, created_at, quantity, amount]
+            properties:
+              id: { type: string, format: uuid }
+              number: { type: string }
+              status: { type: string }
+              created_at: { type: string, format: date-time }
+              quantity: { type: number }
+              amount: { type: number }
     AgentEarningsWorkspace:
       type: object
       description: Available from earnings_dashboard when data.workspace is true. Monthly financial estimates and statement stages are scoped to the Agent and Malaysia business month.
@@ -640,7 +674,7 @@ components:
           type: array
           items: { $ref: '#/components/schemas/DeliveryAddress' }
     EarningsIntent:
-      description: agent_invitation accepts empty data and returns the member's persistent invitation code after clearance. simulate accepts SimulatorInput and returns SimulatorResult without recording activity. earnings_dashboard returns separate customer and agent commissions, verified personal packs, direct application statuses and monthly history. Set data.workspace to true to include AgentEarningsWorkspace.
+      description: agent_invitation accepts empty data and returns the member's persistent invitation code after clearance. simulate accepts SimulatorInput and returns SimulatorResult without recording activity. earnings_dashboard returns separate customer and agent commissions, verified personal packs, direct application statuses and monthly history. Set data.workspace to true to include AgentEarningsWorkspace. Set data.referral_workspace to true for CustomerReferralPerformance.
       type: object
       additionalProperties: false
       required: [action, data]
@@ -698,13 +732,29 @@ components:
       additionalProperties: false
       required: [action, data]
       properties:
-        action: { enum: [storefront_catalogue, storefront_submit, storefront_status, storefront_payment] }
+        action: { enum: [storefront_catalogue, storefront_quote, storefront_submit, storefront_status, storefront_payment, storefront_slip] }
         data:
           type: object
           required: [code]
           properties:
             code: { type: string, pattern: '^[a-f0-9]{32}$' }
             lookup_token: { type: string, pattern: '^[a-f0-9]{64}$' }
+            quote_token: { type: string, pattern: '^[a-f0-9]{64}$' }
+            order_id: { type: string, format: uuid }
+            payment_id: { type: string, format: uuid }
+            request_id: { type: string, format: uuid }
+            fulfilment:
+              type: object
+              required: [method]
+              properties:
+                method: { enum: [delivery, pickup] }
+                address: { $ref: '#/components/schemas/DeliveryAddress' }
+            slip:
+              type: object
+              required: [mime, content]
+              properties:
+                mime: { enum: [image/jpeg, image/png, application/pdf] }
+                content: { type: string, description: Base64 payload limited to 1 MiB decoded. }
           additionalProperties: true
     AgentPassword:
       type: string

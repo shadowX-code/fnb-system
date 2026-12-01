@@ -145,8 +145,14 @@ describe("Agent Portal gateway", () => {
     expect((await handler(post("storefront", "storefront_catalogue", { code }, workload))).status).toBe(403);
     expect((await handler(post("storefront", "storefront_catalogue", { code }, workload))).status).toBe(200);
     expect(storefront).toHaveBeenCalledExactlyOnceWith({ p_slug: "idamans", p_code: code, p_action: "catalogue", p_data: {} });
+    expect((await handler(post("storefront", "storefront_submit", { code }, workload))).status).toBe(400);
+    const reviewed = { code, quote_token: "c".repeat(64), fulfilment: { method: "pickup" } };
+    storefront.mockResolvedValueOnce({ error: { code: "PT409", hint: "checkout_quote_changed" } });
+    const changed = await handler(post("storefront", "storefront_submit", reviewed, workload));
+    expect(changed.status).toBe(409);
+    expect((await changed.json()).code).toBe("checkout_quote_changed");
     storefront.mockResolvedValueOnce({ error: { code: "PT429", message: "Internal rate details" } });
-    const quota = await handler(post("storefront", "storefront_submit", { code }, workload));
+    const quota = await handler(post("storefront", "storefront_submit", reviewed, workload));
     expect(quota.status).toBe(429);
     expect(await quota.text()).not.toContain("Internal rate details");
   });
