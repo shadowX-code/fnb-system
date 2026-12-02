@@ -16,12 +16,13 @@ export default function DashboardSection({
   action,
   children,
   density = "standard",
+  presentation = "surface",
   layout = "full",
   className = "",
   contentClassName = "",
 }) {
   return (
-    <section aria-label={ariaLabel} className={`card ${densityClasses[density] ?? densityClasses.standard} ${className}`}>
+    <section aria-label={ariaLabel} className={`min-w-0 ${presentation === "inline" ? "" : `card ${densityClasses[density] ?? densityClasses.standard}`} ${className}`}>
       {(title || subtitle || action) ? (
         <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">

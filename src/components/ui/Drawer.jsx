@@ -12,6 +12,7 @@ export default function Drawer({
   open = true,
   title,
   description,
+  status,
   eyebrow,
   children,
   footer,
@@ -71,7 +72,10 @@ export default function Drawer({
                   </button>
                 ) : null}
                 {eyebrow ? <div className="type-micro font-black uppercase tracking-[0.14em] text-primary-ink">{eyebrow}</div> : null}
-                {title ? <h2 className="mt-0.5 truncate type-section-title font-bold text-text-primary">{title}</h2> : null}
+                {status ? <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {title ? <h2 className="min-w-0 break-words type-section-title font-bold text-text-primary">{title}</h2> : null}
+                  {status}
+                </div> : title ? <h2 className="mt-0.5 truncate type-section-title font-bold text-text-primary">{title}</h2> : null}
                 {description ? <p className="mt-1 type-body-sm text-text-secondary">{description}</p> : null}
               </div>
               <button className="icon-btn" type="button" onClick={onClose} aria-label="Close drawer" data-drawer-close disabled={!onClose}>

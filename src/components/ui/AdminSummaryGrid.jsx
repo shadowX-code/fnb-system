@@ -23,7 +23,8 @@ function gridColumns(variant, count) {
  */
 export default function AdminSummaryGrid({ items = [], variant = "standard", ariaLabel = "Summary", className = "", mobileColumns = 1 }) {
   const metrics = items.filter(Boolean);
-  const columns = mobileColumns === 2 ? gridColumns(variant, metrics.length).replace("grid-cols-1", "grid-cols-2") : gridColumns(variant, metrics.length);
+  const mobileGrid = { 2: "grid-cols-2", 3: "grid-cols-2 min-[380px]:grid-cols-3" };
+  const columns = gridColumns(variant, metrics.length).replace("grid-cols-1", mobileGrid[mobileColumns] || "grid-cols-1");
   return (
     <section className={`grid items-stretch gap-3 ${columns} ${className}`} aria-label={ariaLabel} data-admin-summary-grid={variant}>
       {metrics.map(({ key, emphasis, ...metric }, index) => (

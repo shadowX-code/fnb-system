@@ -19,6 +19,7 @@ declare
   response jsonb;
   carrier_data jsonb:='{"carrier":"QA Courier","tracking_reference":"QA-TRACK-1"}';
   pick jsonb;
+  filters jsonb;
   label text:='FULFILMENT-QA-' || gen_random_uuid()::text;
 begin
   select o.* into strict seed from factory_agent_programme.trade_orders o
@@ -43,6 +44,7 @@ begin
     operator:=null;
   end loop;
   assert operator is not null,'No authorized Warehouse test operator exists.';
+  assert not has_function_privilege('anon','public.factory_agentship_fulfilment(text,uuid,jsonb)','execute');
   insert into public.factory_finished_good_batch_balances(finished_good_id,storage_location_id,source_type,
     opening_qty,current_balance,batch_no,manufacturing_date,expiry_date)
   select sku,g.storage_location_id,'adjustment',12,12,label,day,day+1 from public.factory_finished_goods g where id=sku;
@@ -88,11 +90,22 @@ begin
       continue;
     end if;
     if detail->>'blocked' is not null then raise exception 'Unexpected % eligibility error: %',channel,detail->>'blocked'; end if;
-    assert exists(select from jsonb_array_elements(public.factory_agentship_fulfilment('queue',null,jsonb_build_object('search',ref))->'items') q
-      where q->>'id'=source::text),'Eligible source missing from queue';
+    filters:=jsonb_build_object('search',lower(ref),'mode',detail->>'mode','method',shipping_method,'progress','pending');
+    assert public.factory_agentship_fulfilment('queue',null,filters)#>>'{items,0,id}'=source::text,
+      'Combined case-insensitive search and filters excluded an eligible source';
+    assert public.factory_agentship_fulfilment('queue',null,filters||'{"offset":25}')#>'{items}'='[]',
+      'Queue ignored offset';
+    assert public.factory_agentship_fulfilment('queue',null,filters||jsonb_build_object('method',
+      case shipping_method when 'pickup' then 'delivery' else 'pickup' end))#>'{items}'='[]',
+      'Queue ignored delivery method';
+    assert public.factory_agentship_fulfilment('queue',null,filters||jsonb_build_object('mode',
+      case channel when 'direct' then 'wholesale' else 'direct' end))#>'{items}'='[]',
+      'Queue ignored sales channel';
     detail:=public.factory_agentship_fulfilment('prepare',source);
     draft:=(detail#>>'{dispatch,id}')::uuid;
     assert draft is not null and detail->>'progress'='preparing';
+    assert public.factory_agentship_fulfilment('queue',null,filters)#>'{items}'='[]','Pending filter still showed prepared order';
+    assert public.factory_agentship_fulfilment('queue',null,filters||'{"progress":"preparing"}')#>>'{items,0,id}'=source::text;
     assert public.factory_agentship_fulfilment('prepare',source)#>>'{dispatch,id}'=draft::text,'Duplicate draft';
     assert (public.factory_get_finished_good_dispatch_result(draft)#>>'{items,0,quantity}')::numeric=1;
     begin
@@ -124,6 +137,7 @@ begin
     select current_balance into prior_stock from public.factory_finished_goods where id=sku;
     detail:=public.factory_agentship_fulfilment('pack',source,jsonb_build_object('updated_at',detail#>>'{dispatch,updated_at}','items',pick));
     assert detail->>'progress'='packed';
+    assert public.factory_agentship_fulfilment('queue',null,filters||'{"progress":"packed"}')#>>'{items,0,id}'=source::text;
     begin
       perform public.factory_agentship_fulfilment('reopen',source,jsonb_build_object('updated_at','2000-01-01T00:00:00Z'));
       raise exception 'A stale preparation revision was accepted';
@@ -132,6 +146,7 @@ begin
     if shipping_method='pickup' then
       detail:=public.factory_agentship_fulfilment('ready',source,jsonb_build_object('updated_at',detail#>>'{dispatch,updated_at}'));
       assert detail->>'progress'='ready_for_collection';
+      assert public.factory_agentship_fulfilment('queue',null,filters||'{"progress":"ready_for_collection"}')#>>'{items,0,id}'=source::text;
       assert (factory_agent_programme.trade_order_json(source,true)->>'fulfilment_status')='ready_for_collection';
       assert (select current_balance from public.factory_finished_goods where id=sku)=prior_stock;
       assert not exists(select from public.factory_product_stock_movements where reference_id=draft);

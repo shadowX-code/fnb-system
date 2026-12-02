@@ -46,7 +46,7 @@ function historyRow(dispatchNo = "D-1") {
 }
 
 async function prepareNew({ allocate = false } = {}) {
-  fireEvent.click(await screen.findByRole("button", { name: "Create Dispatch" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Manual Dispatch" }));
   fireEvent.click(screen.getByRole("button", { name: "Customer *" }));
   fireEvent.click(await screen.findByText("Outlet"));
   fireEvent.click(screen.getByRole("button", { name: "Packaging SKU" }));
@@ -90,6 +90,57 @@ describe("Factory Finished Goods Dispatch mounted lifecycle", () => {
     expect(await screen.findByRole("button", { name: "Confirm Collection" })).toBeTruthy();
     expect(commands).toHaveBeenCalledWith("ready", order.id, { updated_at: "saved" });
     expect(commands.mock.calls.some(([action]) => action === "complete")).toBe(false);
+  });
+
+  it("sends queue filters to the server and restarts pagination when they change", async () => {
+    const commands = vi.spyOn(factoryService, "factoryAgentshipFulfilment").mockResolvedValue({ items: [], has_more: true });
+    mount({ dispatchView: "pending" });
+    const channel = await screen.findByRole("button", { name: "Sales Channel" });
+    expect(channel.textContent).toBe("All");
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    await waitFor(() => expect(commands).toHaveBeenLastCalledWith("queue", null, expect.objectContaining({ offset: 25 })));
+    fireEvent.click(channel);
+    fireEvent.click(await screen.findByRole("option", { name: "Affiliate Sales" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search" }), { target: { value: "ID-1" } });
+    await waitFor(() => expect(commands).toHaveBeenLastCalledWith("queue", null, {
+      search: "ID-1", mode: "referral", method: "", progress: "", offset: 0,
+    }));
+    expect(await screen.findByText("No matching orders")).toBeTruthy();
+  });
+
+  it("verifies picking from one linked product table and keeps canonical revision and batch IDs", async () => {
+    const prepared = { ...dispatch, updated_at: "revision-1",
+      items: dispatch.items.map(item => ({ ...item, allocations: [] })) };
+    const order = { id: "order-1", number: "AG-W-1", mode: "wholesale", buyer: "Fixture buyer",
+      method: "delivery", quantity: 2, progress: "preparing", dispatch_id: prepared.id, dispatch: prepared,
+      fulfilment: { method: "delivery", address: { recipient: "Recipient", line1: "QA street" } },
+      items: [{ sku_id: "sku-1", name: "Sambal", code: "SKU", quantity: 2, committed: 2 }] };
+    const commands = vi.spyOn(factoryService, "factoryAgentshipFulfilment").mockImplementation(async action => {
+      if (action === "queue") return { items: [order], has_more: false };
+      if (action === "detail") return order;
+      if (action === "pack") return { ...order, progress: "packed",
+        dispatch: { ...dispatch, updated_at: "revision-2", packing_verified_at: "2026-12-02T17:50:00Z" } };
+      throw new Error(action);
+    });
+    mount({ dispatchView: "pending" });
+    fireEvent.click(await screen.findByRole("button", { name: "Resume Fulfilment" }));
+    const drawer = await screen.findByRole("dialog", { name: "AG-W-1" });
+    expect(within(drawer).getAllByRole("table")).toHaveLength(1);
+    expect(within(drawer).getByRole("button", { name: "Verify Packing" }).disabled).toBe(true);
+    fireEvent.change(within(drawer).getByRole("textbox", { name: "Picking note for SKU" }), { target: { value: "Ready at station 1" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Allocate batches" }));
+    const apply = await screen.findByRole("button", { name: "Apply Allocation" });
+    await waitFor(() => expect(apply.disabled).toBe(false));
+    fireEvent.click(apply);
+    fireEvent.click(within(drawer).getByRole("button", { name: "Verify Packing" }));
+    expect(await within(drawer).findByRole("button", { name: "Confirm Dispatch" })).toBeTruthy();
+    expect(commands).toHaveBeenCalledWith("pack", order.id, {
+      updated_at: "revision-1", items: [{
+        finished_good_id: "sku-1", quantity: 2, remarks: "Ready at station 1", batch_no: "B-1",
+        allocations: [{ batch_balance_id: "batch-1", quantity: 2 }],
+      }],
+    });
+    expect(within(drawer).getByRole("button", { name: "Confirm Dispatch" }).disabled).toBe(true);
   });
 
   it("keeps buyer identity and financial fields off a recipient packing slip", () => {
@@ -186,7 +237,7 @@ describe("Factory Finished Goods Dispatch mounted lifecycle", () => {
     expect(save).not.toHaveBeenCalled();
     expect(cancel).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByText("Dispatch Items")).toBeNull());
-    expect(screen.getByRole("button", { name: "Create Dispatch" })).not.toBeNull();
+    expect(screen.getByRole("tab", { name: "Manual Dispatch" })).not.toBeNull();
   });
 
   it("keeps a dirty create form open until the operator explicitly discards it", async () => {
@@ -204,13 +255,13 @@ describe("Factory Finished Goods Dispatch mounted lifecycle", () => {
   it("protects unsaved changes when navigating back to Dispatch History", async () => {
     mount();
     await prepareNew();
-    fireEvent.click(screen.getByRole("button", { name: "Back to History" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Dispatch History" }));
     expect(screen.getByText("Discard unsaved Dispatch changes?")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(screen.getByText("Dispatch Items")).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Back to History" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Dispatch History" }));
     fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Create Dispatch" })).not.toBeNull());
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Manual Dispatch" })).not.toBeNull());
   });
 
   it("keeps a rejected new dispatch completion open and retryable without a successful refresh", async () => {
@@ -268,7 +319,9 @@ describe("Factory Finished Goods Dispatch mounted lifecycle", () => {
   it("hides or disables current dispatch actions when create, complete, and delete permissions are absent", async () => {
     mount({ auth: makeAuth(["factory_finished_goods_dispatch.view"]) });
     await screen.findAllByText("D-1");
-    expect(screen.getByRole("button", { name: "Create Dispatch" }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("tab", { name: "Manual Dispatch" }));
+    expect(screen.getByText("Create permission required")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save Draft" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Complete" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
