@@ -28,10 +28,10 @@ function read(policy) {
   };
 }
 
-function renderPage(canManage) {
+function renderPage(canManage, can = () => canManage) {
   vi.spyOn(factoryService, "agentFulfilmentSettings").mockResolvedValue({ revision: 0, pickup_enabled: false });
   vi.spyOn(factoryService, "agentPaymentSettings").mockResolvedValue({ instructions: "Quote order number" });
-  render(<FactoryPermissionsProvider permissionSet={[]} can={() => canManage}>
+  render(<FactoryPermissionsProvider permissionSet={[]} can={can}>
     <FactoryAgentProgrammePage />
   </FactoryPermissionsProvider>);
 }
@@ -50,7 +50,7 @@ it("saves operational rules and product exceptions across tabs, then publishes t
   vi.spyOn(factoryService, "readAgentPayoutPreview").mockResolvedValue({
     ranks: { starter: { status: "priced", rate: 0, amounts: { total: { channel_amount: 140 }, unit: { channel_amount: 14 } } } },
   });
-  fireEvent.click(await screen.findByRole("tab", { name: "General" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Sales Policy" }));
   const minimum = screen.getByRole("spinbutton", { name: "Minimum wholesale order (sale units)" });
   expect(minimum.value).toBe("10");
   expect(screen.getByRole("button", { name: "Save Draft" }).disabled).toBe(true);
@@ -97,7 +97,7 @@ it("renders settings without management controls for a viewer", async () => {
   renderPage(false);
   await screen.findByRole("heading", { level: 1, name: "Programme Settings" });
   await screen.findByRole("region", { name: "Policy versions" });
-  fireEvent.click(await screen.findByRole("tab", { name: "General" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Sales Policy" }));
   expect(screen.getByRole("spinbutton", { name: "Minimum wholesale order (sale units)" }).closest("fieldset").disabled).toBe(true);
   expect(screen.queryByRole("button", { name: "Publish Policy" })).toBeNull();
   expect(screen.queryByRole("button", { name: "New Programme" })).toBeNull();
@@ -184,7 +184,8 @@ it("passes applied product terms and referral eligibility to the existing unsave
   const preview = vi.spyOn(factoryService, "readAgentPayoutPreview").mockResolvedValue({ ranks: {} });
   const save = vi.spyOn(factoryService, "saveAgentProgrammePolicy");
   renderPage(true);
-  const inclusion = await screen.findByRole("switch", { name: /Customer Referral rebate/ });
+  fireEvent.click(await screen.findByRole("tab", { name: "Sales Policy" }));
+  const inclusion = screen.getByRole("switch", { name: /Customer Referral rebate/ });
   expect(inclusion.getAttribute("aria-checked")).toBe("false");
   fireEvent.click(inclusion);
   fireEvent.click(screen.getByRole("tab", { name: "Products" }));
@@ -255,4 +256,81 @@ it("preserves unsaved edits on revision conflict until the manager chooses the l
   expect(reader).toHaveBeenCalledTimes(1);
   fireEvent.click(recover);
   await waitFor(() => expect(name.value).toBe("Updated by another manager"));
+});
+
+
+it("preserves independent channel rules when saving from another policy tab and scopes operational actions separately", async () => {
+  const settings = {
+    ...draft.settings, referral_rebate: true, wholesale_payment_deadline_hours: 36,
+    rebate_tier_basis: "transaction_tier",
+    dropshipping: { eligibility: "all_active", minimum_units: 2, payment_deadline_hours: 12, rank_qualification: false, rebate: true },
+    agent_referral: { minimum_personal_packs: 10, wholesale_sell_through: true },
+    tiers: [{ ...draft.settings.tiers[0], agent_referral_percent: 0 }],
+  };
+  const policy = { ...draft, settings };
+  vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue(read(policy));
+  vi.spyOn(factoryService, "readFactoryAgents").mockResolvedValue({ programme_id: "programme-1", agreements: [] });
+  const save = vi.spyOn(factoryService, "saveAgentProgrammePolicy").mockResolvedValue(draft.id);
+  renderPage(true);
+
+  await screen.findByRole("tab", { name: "Operations" });
+  expect(screen.getAllByRole("tab").map(tab => tab.textContent)).toEqual(["General", "Sales Policy", "Products", "Ranks", "Operations", "Agreements"]);
+  expect(screen.getByRole("textbox", { name: "Programme name" }).value).toBe(draft.name);
+  expect(screen.queryByRole("spinbutton")).toBeNull();
+  expect(factoryService.agentFulfilmentSettings).not.toHaveBeenCalled();
+  expect(factoryService.agentPaymentSettings).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("tab", { name: "Sales Policy" }));
+  const sales = within(screen.getByRole("region", { name: "Sales Channels" }));
+  expect(sales.getByRole("spinbutton", { name: "Wholesale payment deadline (hours)" }).value).toBe("36");
+  expect(sales.getByRole("spinbutton", { name: "Dropshipping minimum order (retail units)" }).value).toBe("2");
+  const eligibility = within(screen.getByRole("region", { name: "Rank & Rebate Eligibility" }));
+  const referralRank = eligibility.getByRole("switch", { name: "Count referral sales towards rank" });
+  const referralRebate = eligibility.getByRole("switch", { name: "Customer Referral rebate" });
+  expect(referralRank.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(referralRank);
+  expect(referralRebate.getAttribute("aria-checked")).toBe("true");
+  expect(eligibility.getByRole("switch", { name: "Count Dropshipping sales towards rank" }).getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(eligibility.getByRole("switch", { name: "Dropshipping Monthly Rebate" }));
+  const agentReferral = screen.getByText("Inactive pending compliance clearance").closest("details");
+  expect(agentReferral.open).toBe(false);
+  expect(within(agentReferral).getByLabelText("Monthly personal sales qualification (qualifying packs)").value).toBe("10");
+
+  fireEvent.click(screen.getByRole("tab", { name: "Operations" }));
+  await screen.findByRole("heading", { name: "Delivery & Pickup Settings" });
+  expect(await screen.findByText("Quote order number")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Payment Integrations" }).getAttribute("href")).toBe("/system/settings/payment-integrations");
+  expect(screen.queryByRole("button", { name: /Save Draft|Publish Policy|Policy version/ })).toBeNull();
+  expect(factoryService.agentFulfilmentSettings).toHaveBeenCalledWith("programme-1");
+  expect(factoryService.agentPaymentSettings).toHaveBeenCalledWith("programme-1");
+
+  fireEvent.click(screen.getByRole("tab", { name: "Agreements" }));
+  expect(await screen.findByText("No agreement versions")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Save Draft|Publish Policy/ })).toBeNull();
+  expect(save).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("tab", { name: "General" }));
+  const saveDraft = screen.getByRole("button", { name: "Save Draft" });
+  expect(saveDraft.form.id).toBe("programme-policy");
+  expect(saveDraft.closest("footer").closest("form")).toBeNull();
+  fireEvent.click(saveDraft);
+  await waitFor(() => expect(save).toHaveBeenCalledWith("save", "programme-1", policy, {
+    name: policy.name, legal_entity_id: policy.legal_entity_id, effective_from: policy.effective_from,
+    settings: { ...settings, referral_rank_qualification: false, dropshipping: { ...settings.dropshipping, rebate: false } },
+  }));
+});
+
+it("leaves published policy read-only and retains independent Operations editing permissions", async () => {
+  const published = { ...draft, published_at: "2026-11-29T08:00:00Z" };
+  vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue(read(published));
+  renderPage(true, permission => ["factory_agent_programme.view", "factory_agent_programme.manage"].includes(permission));
+  fireEvent.click(await screen.findByRole("tab", { name: "Sales Policy" }));
+  expect(screen.getByRole("spinbutton", { name: "Minimum wholesale order (sale units)" }).closest("fieldset").disabled).toBe(true);
+  expect(screen.queryByRole("button", { name: /Add proposed terms|Save Draft|Publish Policy/ })).toBeNull();
+
+  fireEvent.click(screen.getByRole("tab", { name: "Operations" }));
+  expect(await screen.findByRole("button", { name: "Edit delivery and pickup settings" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Edit payment instructions" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Payment Integrations" })).toBeNull();
+  expect(screen.queryByRole("tab", { name: "Agreements" })).toBeNull();
 });

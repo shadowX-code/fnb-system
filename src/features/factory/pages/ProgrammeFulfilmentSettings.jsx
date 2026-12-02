@@ -37,7 +37,7 @@ export default function ProgrammeFulfilmentSettings({ programme, manage }) {
     finally { setBusy(false); }
   }
 
-  return <DashboardSection title="Delivery & Pickup Settings">
+  return <DashboardSection density="compact" title="Delivery & Pickup Settings">
     {read.loading && <p role="status">Loading delivery and pickup settings…</p>}
     {read.error && <div role="alert">{read.error} <button className="btn-secondary" onClick={() => reload(n => n + 1)}>Reload</button></div>}
     {read.data && <div className="flex flex-wrap items-start justify-between gap-3">

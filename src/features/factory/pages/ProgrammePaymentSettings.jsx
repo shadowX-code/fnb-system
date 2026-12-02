@@ -24,11 +24,11 @@ export default function ProgrammePaymentSettings({ programme, manage }) {
     } catch (cause) { setError(cause.message); }
     finally { setBusy(false); }
   }
-  return <DashboardSection title="Payment instructions">
+  return <DashboardSection density="compact" title="Payment Instructions">
     {settings.loading && <p role="status">Loading payment settings…</p>}
     {settings.error && <p role="alert">{settings.error} <button className="btn-secondary" onClick={() => refresh((n) => n + 1)}>Reload</button></p>}
     {settings.data && <div className="flex flex-wrap items-start justify-between gap-3">
-      <p className="whitespace-pre-line type-body-sm">{fields.map(([key]) => settings.data[key]).filter(Boolean).join("\n") || "No payment instructions configured."}</p>
+      <p className="min-w-0 whitespace-pre-line break-words type-body-sm">{fields.map(([key]) => settings.data[key]).filter(Boolean).join("\n") || "No payment instructions configured."}</p>
       {manage && <button className="btn-secondary" onClick={() => { edit(settings.data); setError(""); }}>Edit payment instructions</button>}
     </div>}
     {draft && <Drawer width="md" title="Payment instructions" description="Applies immediately to new orders and statements."
