@@ -1118,7 +1118,7 @@ export default function FactoryWorkspaceRuntime({ initialTab = "dashboard", ui, 
   const [editingReceiving, setEditingReceiving] = useState(null);
   const [agentshipDispatchReference] = useState(() => {
     const reference = new URLSearchParams(window.location.search).get("agentshipReference");
-    return /^AG-[CW]-[0-9]+$/.test(reference || "") ? reference : null;
+    return /^AG-[CDW]-[0-9]+$/.test(reference || "") ? reference : null;
   });
   const [dispatchTab, setDispatchTab] = useState(agentshipDispatchReference ? "create" : "history");
   const [dispatchCloseRequestNonce, setDispatchCloseRequestNonce] = useState(0);

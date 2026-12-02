@@ -38,7 +38,7 @@ export function RankMatrix({ settings, disabled, update }) {
       { key: "name", label: "Rank", render: (rank) => <input className="control w-full sm:min-w-24" aria-label="Rank name" value={rank.name}
         required maxLength={80} disabled={disabled} onChange={(event) => setRank(rank.key, { name: event.target.value })} /> },
       numericColumn("minimum_packs", "Monthly target (packs)", 2147483647, 1),
-      ...Object.entries(salesModes).map(([mode, name]) => ({ key: mode, label: name, render: (rank) => {
+      ...Object.entries(salesModes).filter(([mode]) => settings.defaults[mode]).map(([mode, name]) => ({ key: mode, label: name, render: (rank) => {
         const rule = effectiveRule(settings, rank, mode);
         const fixed = rule.kind === "fixed";
         const kind = rank.pricing_rules?.[mode]?.kind ?? (rank.pricing_percent?.[mode] != null ? "percentage" : "");

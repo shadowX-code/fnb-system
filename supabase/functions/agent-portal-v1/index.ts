@@ -57,31 +57,38 @@ const identity = createPortalIdentity({
 const payments = staging && service ? paymentService((p_action: string, p_data: object) =>
   service.rpc("feedx_payment_worker", { p_action, p_data }), {
   callbackBase: url + "/functions/v1/payment-integrations/callback/billplz",
-  makeReturnUrl: (code: string | null, publicShop: boolean, corporate: boolean) => {
-    const origin = corporate ? "https://idamans-staging.vercel.app/track" : publicShop
+  makeReturnUrl: (code: string | null, publicShop: boolean, corporate: boolean, agentOrder?: { id: string }) => {
+    const origin = agentOrder ? "https://idamans-agent.vercel.app/portal/orders" : corporate ? "https://idamans-staging.vercel.app/track" : publicShop
       ? "https://idamans-shop-staging.vercel.app/track" : "https://idamans-agent.vercel.app/shop";
     const redirect = new URL(origin);
+    if (agentOrder) redirect.searchParams.set("id", agentOrder.id);
     if (code) redirect.searchParams.set("ref", code);
     redirect.searchParams.set("payment", "return");
     return redirect.href;
   },
   describeOrder: (number: string) => "Idamans order " + number,
 }) : null;
+async function verifyStagingWorkload(token: string) {
+  if (!staging) throw Error();
+  await verifyVercelOidcToken(token, {
+    projectId: "prj_6OqDzpEHcAjqrx5NUzbcHuWEL02q",
+    ownerId: "team_4Xt5PL4r56PxeproAxgfJgqa",
+    environment: "production", // Primary target of the dedicated Staging project.
+    issuer: "https://oidc.vercel.com/shadowxs-projects-5e91a0d4",
+    audience: "https://vercel.com/shadowxs-projects-5e91a0d4",
+  });
+}
+
 Deno.serve(createPortalHandler({
   programmes,
   ...identity,
   command: (parameters: Record<string, unknown>) => service!.rpc("factory_agent_portal_v1", parameters),
   commerce: (parameters: Record<string, unknown>) => service!.rpc("factory_agentship_portal", parameters),
-  verifyStorefront: async (token: string) => {
-    if (!staging) throw Error();
-    await verifyVercelOidcToken(token, {
-      projectId: "prj_6OqDzpEHcAjqrx5NUzbcHuWEL02q",
-      ownerId: "team_4Xt5PL4r56PxeproAxgfJgqa",
-      environment: "production", // Primary target of the dedicated Staging project.
-      issuer: "https://oidc.vercel.com/shadowxs-projects-5e91a0d4",
-      audience: "https://vercel.com/shadowxs-projects-5e91a0d4",
-    });
-  },
+  verifyStorefront: verifyStagingWorkload,
+  verifyRecipientDelivery: verifyStagingWorkload,
+  recipientDelivery: async (parameters: {p_order: string; p_token: string}) => await service!.rpc("factory_agentship_recipient_delivery", parameters),
   startStorefrontPayment: payments?.start,
+  startDropshippingPayment: payments ? (programme: string, agentOrder: {id: string; agent_id: string}) =>
+    payments.start(programme, null, null, false, null, false, agentOrder) : undefined,
   storefront: (parameters: Record<string, unknown>) => service!.rpc("factory_agent_referral_storefront", parameters),
 }));

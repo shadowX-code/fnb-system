@@ -178,3 +178,53 @@ describe("Agent Portal gateway", () => {
     expect(startStorefrontPayment).toHaveBeenLastCalledWith("idamans", code, lookup, false, undefined, false);
   });
 });
+
+describe("Dropshipping boundaries", () => {
+  const id = "9f195c4e-e9fe-4761-900b-9a085718d050";
+
+  it("only starts provider payment for the order and Agent authorized by FeedX", async () => {
+    const clientOrder = { id };
+    const scopedOrder = { id, agent_id: "4e397f6c-aeb8-48ed-b863-0e2822f38655" };
+    const commerce = vi.fn().mockResolvedValue({ data: scopedOrder });
+    const startDropshippingPayment = vi.fn().mockResolvedValue({ state: "pending" });
+    const handler = createPortalHandler({ programmes: new Set(["idamans"]),
+      authenticate: async () => verified, commerce, startDropshippingPayment });
+    const post = (data) => new Request(`${base}/idamans/trade`, { method: "POST",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ action: "dropshipping_start_payment", data }),
+    });
+    expect((await handler(post(scopedOrder))).status).toBe(400);
+    commerce.mockResolvedValueOnce({ error: { code: "P0002", message: "Unavailable" } });
+    expect((await handler(post(clientOrder))).status).toBe(404);
+    expect(startDropshippingPayment).not.toHaveBeenCalled();
+    expect((await handler(post(clientOrder))).status).toBe(200);
+    expect(commerce).toHaveBeenLastCalledWith(expect.objectContaining({
+      p_subject: verified.subject, p_slug: "idamans", p_action: "dropshipping_online_payment", p_data: clientOrder,
+    }));
+    expect(startDropshippingPayment).toHaveBeenCalledOnce();
+    expect(startDropshippingPayment).toHaveBeenCalledWith("idamans", scopedOrder);
+  });
+
+  it("requires the workload and separate delivery bearer without using an Agent session", async () => {
+    const recipientDelivery = vi.fn().mockResolvedValue({ data: { reference: "AG-D-1", status: "preparing", items: [] } });
+    const verifyRecipientDelivery = vi.fn().mockResolvedValue(undefined);
+    const authenticate = vi.fn();
+    const handler = createPortalHandler({ programmes: new Set(["idamans"]), authenticate, verifyRecipientDelivery, recipientDelivery });
+    const post = (lookup_token, headers) => new Request(`${base}/idamans/recipient-delivery`, { method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify({ order_id: id, lookup_token }),
+    });
+    const token = "f".repeat(64);
+    const workload = { "x-feedx-storefront-oidc": "a.a.a" };
+    expect((await handler(post(token))).status).toBe(403);
+    expect((await handler(post(token, { ...workload, ...auth }))).status).toBe(400);
+    expect((await handler(post("invalid", workload))).status).toBe(400);
+    expect(recipientDelivery).not.toHaveBeenCalled();
+    const response = await handler(post(token, workload));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ reference: "AG-D-1", status: "preparing", items: [] });
+    expect(verifyRecipientDelivery).toHaveBeenCalledWith("a.a.a");
+    expect(recipientDelivery).toHaveBeenCalledWith({ p_order: id, p_token: token });
+    expect(authenticate).not.toHaveBeenCalled();
+  });
+});

@@ -8,7 +8,7 @@ function getAdapter(terms, send, report) {
   return adapters[terms.provider](terms, send, report);
 }
 
-/** @param {{callbackBase?: string, makeReturnUrl?: (code: string | null, publicShop: boolean, corporate: boolean) => string, describeOrder?: (orderNumber: string) => string, send?: typeof fetch, reportCallbackRejection?: (attemptId: string, reason: string) => void}} [options] */
+/** @param {{callbackBase?: string, makeReturnUrl?: (code: string | null, publicShop: boolean, corporate: boolean, agentOrder?: { id: string }) => string, describeOrder?: (orderNumber: string) => string, send?: typeof fetch, reportCallbackRejection?: (attemptId: string, reason: string) => void}} [options] */
 export function paymentService(rpc, options = {}) {
   const { callbackBase, makeReturnUrl, describeOrder, send = fetch, reportCallbackRejection } = options;
   async function worker(action, data) {
@@ -42,9 +42,9 @@ export function paymentService(rpc, options = {}) {
     return worker("observe", { ...observation, confirmation_source: confirmationSource });
   }
   return {
-    async start(programme, code, lookup, publicShop = false, gatewayCode = null, corporate = false) {
+    async start(programme, code, lookup, publicShop = false, gatewayCode = null, corporate = false, agentOrder = undefined) {
       if (!callbackBase || !makeReturnUrl || !describeOrder) throw Error("Hosted checkout is not configured");
-      const terms = await worker("start", { programme, code, lookup, gateway_code: publicShop ? gatewayCode : null });
+      const terms = await worker("start", { programme, code, lookup, gateway_code: publicShop ? gatewayCode : null, ...(agentOrder && { agent_order: agentOrder }) });
       if (!terms.attempt_id) return hostedLink(terms, terms.direct === true);
       if (!terms.api_key || !terms.signing_key) {
         await worker("observe", { attempt_id: terms.attempt_id, state: "retryable" });
@@ -54,7 +54,7 @@ export function paymentService(rpc, options = {}) {
       try {
         const result = await worker("observe", await adapter.create({
           callbackUrl: callbackBase + "/" + terms.attempt_id,
-          redirectUrl: makeReturnUrl(code, publicShop, corporate),
+          redirectUrl: makeReturnUrl(code, publicShop, corporate, agentOrder),
           description: describeOrder(terms.order_number),
         }));
         return hostedLink(result, !!terms.gateway_code);

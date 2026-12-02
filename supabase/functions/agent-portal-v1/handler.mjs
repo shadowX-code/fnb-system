@@ -21,6 +21,7 @@ const routes = {
   "POST earnings": "earnings",
   "POST storefront": "storefront",
   "POST public-shop": "public_shop",
+  "POST recipient-delivery": "recipient_delivery",
 };
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const passwordFields = {
@@ -39,7 +40,7 @@ const checkoutErrors = {
   checkout_consignment_approval: [409, "Consignment requires approval and a pack limit. Contact the programme operator."],
   checkout_product_unavailable: [404, "A selected product is unavailable. Remove it or choose another product."],
   checkout_policy_unavailable: [404, "No published programme policy currently applies. Contact the programme operator."],
-  checkout_minimum: [400, "Your order is below the current wholesale minimum. Check the minimum shown in your cart."],
+  checkout_minimum: [400, "Your order is below the current minimum. Check the minimum shown in your cart."],
   checkout_rank_unavailable: [409, "Your programme rank needs to be updated. Contact the programme operator."],
   checkout_request_used: [409, "This submission ID is already in use. Check your order or consignment history before trying again."],
 };
@@ -95,7 +96,7 @@ async function readJson(request, trade = false) {
 
 export function createPortalHandler({
   programmes, authenticate, startAuth, verifyAuth, signInPassword, startPassword, completePassword,
-  command, commerce, verifyStorefront, storefront, startStorefrontPayment,
+  command, commerce, verifyStorefront, storefront, startStorefrontPayment, startDropshippingPayment, verifyRecipientDelivery, recipientDelivery,
 }) {
   return async (request) => {
     const request_id = crypto.randomUUID();
@@ -118,7 +119,7 @@ export function createPortalHandler({
         if (checkoutActions.has(commerceAction)) {
           const { code: sqlstate, hint, message } = result.error;
           const code = sqlstate === "PT409" && Object.hasOwn(checkoutErrors, hint) ? hint
-            : message?.startsWith("The minimum wholesale order is ") ? "checkout_minimum"
+            : /^The minimum (wholesale|Dropshipping) order is /.test(message ?? "") ? "checkout_minimum"
             : checkoutDatabaseMessages.get(message);
           // Correlate the Portal reference with the RPC outcome without logging cart or identity data.
           console.warn(JSON.stringify({ event: "agentship_checkout_rejected", request_id, action: commerceAction, sqlstate, code }));
@@ -226,6 +227,25 @@ export function createPortalHandler({
       return error(401, "unauthorized", message);
     }
 
+    if (action === "recipient_delivery") {
+      if (!programmes.has(programme) || programme !== "idamans" || !recipientDelivery) return unavailable();
+      const token = request.headers.get("x-feedx-storefront-oidc") || "";
+      if (token.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) return error(403, "forbidden", "Use the Idamans delivery page.");
+      try { await verifyRecipientDelivery(token); }
+      catch { return error(403, "forbidden", "Use the Idamans delivery page."); }
+      let data;
+      try {
+        if (url.search || request.headers.has("authorization")) throw Error();
+        data = await readJson(request);
+        if (Object.keys(data).length !== 2 || !uuid.test(data.order_id ?? "") ||
+            !/^[0-9a-f]{64}$/.test(data.lookup_token ?? "")) throw Error();
+      } catch {
+        return error(400, "invalid_request", "Check the delivery link.");
+      }
+      const result = await recipientDelivery({ p_order: data.order_id, p_token: data.lookup_token }).catch(() => ({ error: true }));
+      return result.error ? unavailable() : result.data ? json(200, result.data) : error(404, "not_found", "This delivery link is unavailable.");
+    }
+
     if (action === "storefront" || action === "public_shop") {
       if (!programmes.has(programme)) return unavailable();
       const token = request.headers.get("x-feedx-storefront-oidc") || "";
@@ -279,6 +299,17 @@ export function createPortalHandler({
         intent = action === "workspace" ? { action: "overview", data: {} } : readCommerceCommand(action, await readJson(request, action === "trade"));
       } catch {
         return error(400, "invalid_request", "Check the request fields.");
+      }
+      if (intent.action === "dropshipping_start_payment") {
+        if (!startDropshippingPayment) return unavailable();
+        if (Object.keys(intent.data).length !== 1 || !uuid.test(intent.data.id ?? "")) {
+          return error(400, "invalid_request", "Check the order reference.");
+        }
+        return reply(async () => {
+          const checked = await commerce({ ...actor, p_scope: "trade", p_action: "dropshipping_online_payment", p_data: intent.data });
+          if (checked.error) return checked;
+          return { data: await startDropshippingPayment(programme, checked.data) };
+        }, intent.action);
       }
       return reply(() => commerce({ ...actor, p_scope: action, p_action: intent.action, p_data: intent.data }), intent.action);
     }

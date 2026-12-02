@@ -8,7 +8,7 @@ import DashboardSection from "../../../components/layout/DashboardSection.jsx";
 import { FactoryTable } from "../components/FactoryDataDisplay.jsx";
 import { money } from "../utils/factoryFormatters.js";
 
-export const salesModes = { wholesale: "Wholesale", consignment: "Consignment", referral: "Customer Referral" };
+export const salesModes = { wholesale: "Wholesale", consignment: "Consignment", referral: "Customer Referral", dropshipping: "Dropshipping" };
 export const productLabel = (sku) => [sku?.name, sku?.code].filter(Boolean).join(" · ");
 const numberValue = (value) => value === "" ? null : Number(value);
 const emptyProduct = { sku_id: "", qualifying_packs_per_unit: null, reference_price: null, overrides: {} };
@@ -19,7 +19,7 @@ function packaging(sku) {
     sku?.sachets_per_pack && `${sku.sachets_per_pack} × ${sku.grams_per_sachet} g`].filter(Boolean).join(" · ") || "Packaging unavailable";
 }
 
-function ProductDrawer({ initial, available, skus, disabled, onApply, onRemove, onClose }) {
+function ProductDrawer({ initial, available, skus, disabled, dropshippingConfigured, onApply, onRemove, onClose }) {
   const [item, setItem] = useState(initial || emptyProduct);
   const formId = useId();
   const sku = skus.find((row) => row.id === item.sku_id);
@@ -64,7 +64,7 @@ function ProductDrawer({ initial, available, skus, disabled, onApply, onRemove, 
         <details className="border-t border-border pt-3">
           <summary className="cursor-pointer type-body-sm font-semibold">Advanced Pricing Exceptions ({Object.keys(item.overrides).length})</summary>
           <p className="mt-2 type-caption text-text-secondary">A custom rule takes precedence over every rank for that channel.</p>
-          <div className="mt-3 space-y-3">{Object.entries(salesModes).map(([mode, name]) => {
+          <div className="mt-3 space-y-3">{Object.entries(salesModes).filter(([mode]) => mode !== "dropshipping" || dropshippingConfigured || item.overrides.dropshipping).map(([mode, name]) => {
             const rule = item.overrides[mode];
             return <div key={mode} className="grid items-end gap-2 sm:grid-cols-2">
               <SelectField label={name} value={rule?.kind || ""} disabled={disabled || !item.sku_id}
@@ -87,7 +87,7 @@ export default function ProgrammeProducts({ settings, skus, disabled, update }) 
   const products = settings.products;
   const byId = new Map(skus.map((sku) => [sku.id, sku]));
   const available = skus.filter((sku) => sku.active && !products.some((item) => item.sku_id === sku.id));
-  const channels = Object.entries(salesModes).filter(([mode]) => mode !== "consignment" || settings.consignment_eligibility !== "disabled");
+  const channels = Object.entries(salesModes).filter(([mode]) => (mode !== "consignment" || settings.consignment_eligibility !== "disabled") && (mode !== "dropshipping" || settings.dropshipping?.eligibility === "all_active"));
   const selected = products.find((item) => item.sku_id === drawer);
   return <DashboardSection title="Enrolled products" className="min-w-0" action={!disabled &&
     <button className="btn-secondary" type="button" disabled={!available.length} onClick={() => setDrawer("add")}>Add Product</button>}>
@@ -107,7 +107,7 @@ export default function ProgrammeProducts({ settings, skus, disabled, update }) 
       { key: "actions", label: "Actions", render: (item) => <button type="button" className="btn-secondary"
         aria-label={`${disabled ? "View" : "Edit"} ${byId.get(item.sku_id)?.name || "product"}`} onClick={() => setDrawer(item.sku_id)}>{disabled ? "View" : "Edit"}</button> },
     ]} />
-    {(selected || (drawer === "add" && !disabled)) && <ProductDrawer key={drawer} initial={selected} skus={skus} available={available} disabled={disabled}
+    {(selected || (drawer === "add" && !disabled)) && <ProductDrawer dropshippingConfigured={Boolean(settings.dropshipping)} key={drawer} initial={selected} skus={skus} available={available} disabled={disabled}
       onClose={() => setDrawer(null)} onRemove={() => {
         update({ products: products.filter((row) => row.sku_id !== drawer) }); setDrawer(null);
       }} onApply={(item) => {

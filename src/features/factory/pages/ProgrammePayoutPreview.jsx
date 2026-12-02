@@ -11,6 +11,7 @@ import { productLabel, salesModes } from "./ProgrammeProducts.jsx";
 
 const channels = Object.entries(salesModes).map(([value, label]) => ({ value, label }));
 const eligibility = {
+  dropshipping: "Assumes resale at the reference retail price after delivery and verified payment. Shipping is excluded from rebate.",
   wholesale: "Assumes resale at the reference retail price after delivery and verified payment.",
   consignment: "Assumes approved consignment, confirmed sales at the reference price and completed settlement.",
   referral: "Assumes a delivered, paid customer order at the reference retail price.",
@@ -18,6 +19,7 @@ const eligibility = {
 const unavailable = {
   commission_exceeds_retail: "Commission exceeds retail",
   disabled: "Channel disabled",
+  invalid_dropshipping_price: "Set an agent price above zero and at or below retail",
   rank_consignment_disabled: "No consignment limit",
   reference_price_required: "Reference price needed",
   incomplete_rule: "Complete pricing rule",
@@ -114,7 +116,7 @@ export default function RankPreview({ policyId, settings, skus, dirty }) {
         </Field>
       </div>
       <AdminSegmentedControl label="Rebate scenario" value={rebateScenario} onChange={setRebateScenario} options={rebateScenarios} />
-      <AdminUnderlineTabs tabs={channels} value={channel} onChange={setChannel} ariaLabel="Preview sales channel" />
+      <AdminUnderlineTabs tabs={channels.filter(({ value }) => value !== "dropshipping" || settings.dropshipping?.eligibility === "all_active")} value={channel} onChange={setChannel} ariaLabel="Preview sales channel" />
       <div role="tabpanel" aria-label={salesModes[channel]} className="space-y-3">
         {!valid ? <p role="status">Enter a whole quantity from 1 to 100,000.</p>
           : ready && response.error ? <p role="alert">{response.error}</p>
@@ -122,7 +124,7 @@ export default function RankPreview({ policyId, settings, skus, dirty }) {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 type-body-sm">
                 <strong>{rebateScenario === "rank" ? "Hypothetical rank entitlement" : `${preview.qualifying_packs ?? "—"} qualifying packs`}</strong>
-                <p className="text-text-secondary">{!preview.rebate_eligible ? "Customer Referral is excluded from rebate."
+                <p className="text-text-secondary">{!preview.rebate_eligible ? "This sales channel is excluded from rebate."
                   : rebateScenario === "rank" ? "Each column assumes its rank’s rebate qualification is satisfied. The quantity scales the amounts."
                   : preview.basis === "transaction_tier" ? "Rebate uses the hypothetical transaction rank in each column."
                   : `With only this activity this month, the rebate uses ${preview.monthly_rank || "an incomplete rank"} across all columns.`}</p>
@@ -136,6 +138,7 @@ export default function RankPreview({ policyId, settings, skus, dirty }) {
             <p className="type-caption text-text-secondary">{eligibility[channel]} {channel === "referral"
               ? "Company payout includes commission and any eligible rebate." : "The agent keeps the resale margin. The company pays the eligible rebate."} Agent Referral is excluded.
               {view === "unit" && " Per-unit amounts use the scenario rebate rate. Line totals round separately."}
+              {channel === "dropshipping" && units < settings.dropshipping?.minimum_units && ` The minimum Dropshipping order is ${settings.dropshipping.minimum_units} retail units.`}
               {channel === "wholesale" && units < settings.minimum_wholesale_packs && ` The minimum wholesale order is ${settings.minimum_wholesale_packs} units.`}
             </p>
           </>}

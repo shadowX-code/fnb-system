@@ -26,13 +26,13 @@ import { earningsActions, settlementActions, tradeActions } from "./factoryAgent
 
 const pages = {
   overview: ["Overview", "Sales, open work and stock exposure across this programme."],
-  orders: ["Orders", "Review payment, fulfilment and delivery for wholesale, direct and referral orders."],
+  orders: ["Orders", "Review payment, fulfilment and delivery for Wholesale, Dropshipping, Direct Sales and Customer Referral."],
   consignment: ["Consignment", "Track requests, batch custody, confirmed sales and stock adjustments."],
 };
 const path = "/factory/agent-programme/";
 const moneyFormatter = new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" });
 const money = (value) => value == null ? "—" : moneyFormatter.format(Number(value));
-const modeLabels = { wholesale: "Wholesale", consignment: "Consignment", referral: "Customer Referral", direct: "Direct Sales", agent_referral: "Agent Referral" };
+const modeLabels = { wholesale: "Wholesale", dropshipping: "Dropshipping", consignment: "Consignment", referral: "Customer Referral", direct: "Direct Sales", agent_referral: "Agent Referral" };
 const label = (value) => modeLabels[value] || (value ? String(value).replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase()) : "—");
 const wholesaleReview = {
   shipping_quote_required: ["Shipping quote under review", "Confirm the shipping fee. FeedX will recheck eligibility automatically."],
@@ -45,7 +45,7 @@ function tradeStatus(row) {
     if (row.status === "dispatched") return "Ready for collection";
     if (row.status === "delivered") return "Collected";
   }
-  if (!["wholesale", "referral", "direct"].includes(row.mode)) return label(row.status);
+  if (!["wholesale", "referral", "direct", "dropshipping"].includes(row.mode)) return label(row.status);
   if (row.payment_readiness === "expired") return "Payment expired";
   if (row.payment_readiness === "ready_to_pay") return "Pending Payment";
   if (row.payment_readiness === "under_review") return "Payment under review";
@@ -288,7 +288,7 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
           <dt className="type-caption text-text-secondary">{title}</dt><dd className="break-words type-body-sm font-medium">{value}</dd>
         </div>)}
       </dl>}
-      {["wholesale","referral"].includes(row.mode) && row.status === "submitted" &&
+      {["wholesale","referral","dropshipping"].includes(row.mode) && row.status === "submitted" &&
         <p className="type-body-sm text-text-secondary">{wholesaleReview[row.confirmation_review_reason]?.[1] ||
           (row.fulfilment?.delivery_rule === "manual" && row.delivery_fee == null
             ? "Confirm the shipping fee before confirming the order." : "Review this pending order and confirm it to release it for payment.")}</p>}
@@ -297,7 +297,7 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
       </p>}
       {manage && <div className="flex flex-wrap gap-2">{actions.filter((action) => config[action] && (!isOrder || action !== primary)).map((action) => <button key={action} type="button"
         className="btn-secondary" onClick={() => show(action)}>{pickup && action === "order_deliver" ? "Confirm collection" :
-          row.mode === "wholesale" && action === "order_approve" ? "Confirm Order" : config[action].label}</button>)}</div>}
+          ["wholesale","dropshipping"].includes(row.mode) && action === "order_approve" ? "Confirm Order" : config[action].label}</button>)}</div>}
       {!isOrder && <DetailsTable title={family === "earnings" ? "Calculation breakdown" : detailAction === "consignment_settlement_detail" ? "Confirmed sales" : "Products"} items={row.items || row.lines} />}
       {!!row.retail_receipts?.length && <section><h3 className="type-heading-sm">Wholesale retail sales evidence</h3>
         <ul className="divide-y">{row.retail_receipts.map((receipt) => <li key={receipt.id} className="space-y-2 py-3">
@@ -337,6 +337,19 @@ function OrderFacts({ values }) {
       <dd className="break-words type-body-sm font-semibold">{value}</dd></div>)}</dl>;
 }
 
+function downloadPackingSlip(row) {
+  const { recipient, phone, line1, line2, postcode, city, state } = row.fulfilment.address;
+  const lines = ["Idamans", "Packing slip", `Delivery ${row.number}`, "", recipient, phone, line1, line2,
+    [postcode, city].filter(Boolean).join(" "), state, "", "Items",
+    ...row.items.map(({ quantity, product_name, sku_snapshot, price_snapshot }) =>
+      `${quantity} × ${product_name || sku_snapshot?.name || price_snapshot?.product?.name || "Idamans product"}`),
+  ].filter(value => value != null);
+  const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/plain;charset=UTF-8" }));
+  const download = Object.assign(document.createElement("a"), { href: url, download: row.number + "-packing-slip.txt" });
+  download.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function OrderDetailSections({ row, programme }) {
   const address = row.fulfilment?.address;
   const pickup = row.fulfilment?.pickup;
@@ -361,8 +374,10 @@ function OrderDetailSections({ row, programme }) {
       ]} />
     </DashboardSection>
     <DetailsTable title="Order items" items={row.items} />
-    <DashboardSection title="Shipping & Collection"><OrderFacts values={[
-      ["Delivery method", deliveryLabel(row.fulfilment?.method)], ["Agent",row.agent_name], ["Customer",row.customer_snapshot?.name || row.customer_name],
+    <DashboardSection title="Shipping & Collection"
+      action={row.mode === "dropshipping" && address && row.items?.length > 0 && ["approved","dispatched","delivered"].includes(row.status) &&
+        row.payment_status === "verified" && <button className="btn-secondary" type="button" onClick={() => downloadPackingSlip(row)}>Download packing slip</button>}><OrderFacts values={[
+      ["Delivery method", deliveryLabel(row.fulfilment?.method)], ["Agent",row.agent_name], [row.mode === "dropshipping" ? "Purchasing Factory Customer" : "Customer",row.customer_snapshot?.name || row.customer_name],
       ["Recipient",address?.recipient], ["Phone",address?.phone || row.customer_snapshot?.phone], ["Email",row.customer_snapshot?.email],
       ["Address",address ? [address.line1,address.line2,[address.postcode,address.city].filter(Boolean).join(" "),address.state].filter(Boolean).join(", ") : row.customer_snapshot?.address],
       ["Pickup point",pickup && [pickup.name,pickup.address].filter(Boolean).join(" · ")], ["Collection hours",pickup?.hours],
@@ -456,7 +471,7 @@ function recordActions(detailAction, row) {
       ...(!row.online_payment && !pendingFee && status === "approved" && ["unsubmitted", "rejected"].includes(payment) ? ["staff_order_payment"] : []),
       ...(!pendingFee && status === "approved" && payment === "verified" ? ["order_dispatch_link"] : []),
       ...(status === "dispatched" ? ["order_deliver"] : []),
-      ...(["direct", "referral"].includes(row.mode) && ["dispatched", "delivered"].includes(status)
+      ...(["direct", "referral", "dropshipping"].includes(row.mode) && ["dispatched", "delivered"].includes(status)
         && (row.fulfilment?.method || row.delivery_method) === "delivery" ? ["order_tracking_update"] : []),
       ...(status === "delivered" ? ["order_return_request"] : []),
     ];
@@ -484,7 +499,7 @@ function openWarehouse(row) {
   window.location.assign("/factory/warehouse/dispatch?" + query);
 }
 
-const orderTabs = [{ value: "wholesale", label: "Wholesale" }, { value: "direct", label: "Direct Sales" }, { value: "referral", label: "Customer Referral" }];
+const orderTabs = [{ value: "wholesale", label: "Wholesale" }, { value: "dropshipping", label: "Dropshipping" }, { value: "direct", label: "Direct Sales" }, { value: "referral", label: "Customer Referral" }];
 const lists = {
   orders: { list: "order_list", detail: "order_detail", noun: "orders" },
   consignment: { list: "consignment_list", detail: "consignment_detail", noun: "consignment requests" },
@@ -645,8 +660,8 @@ function TradeWorkspace({ view }) {
         onChange={(value) => { setProgramme(value); setDetail(null); resetOrderFilters(); }} />
         {currentList && <SelectField label={view === "orders" ? "Order Status" : "Status"} value={status} onChange={(value) => { setStatus(value); setCursors([]); }}
             options={[allFilterOption(""), ...statuses.map((value) => ({ value,
-              label: view === "orders" && selectedTab === "wholesale" && value === "submitted" ? "Order under review" :
-                view === "orders" && selectedTab === "wholesale" && value === "approved" ? "Confirmed" : label(value),
+              label: view === "orders" && ["wholesale", "dropshipping"].includes(selectedTab) && value === "submitted" ? "Order under review" :
+                view === "orders" && ["wholesale", "dropshipping"].includes(selectedTab) && value === "approved" ? "Confirmed" : label(value),
             }))]} />}
         {view === "orders" && <>
           <SelectField key="delivery-method" label="Delivery Method" value={deliveryFilter} onChange={(value) => { setDeliveryFilter(value); setCursors([]); }}

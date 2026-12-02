@@ -40,6 +40,8 @@ function PolicyFields({ form, setForm, data, disabled, tab, edited, dateError, d
   const operators = form.operator_snapshot ? [named({ ...form.operator_snapshot, active: true })] : data.operators.map(named);
   const snapshots = new Map((form.product_snapshots || []).map((sku) => [sku.id, sku]));
   const skus = data.skus.map((sku) => ({ ...sku, ...snapshots.get(sku.id) }));
+  const dropshipping = settings.dropshipping;
+  const updateDropshipping = (patch) => update({ dropshipping: { ...dropshipping, ...patch } });
   function update(patch) {
     setForm((current) => ({ ...(current || form), settings: { ...(current || form).settings, ...patch } }));
   }
@@ -76,6 +78,30 @@ function PolicyFields({ form, setForm, data, disabled, tab, edited, dateError, d
             <Select label="Settlement cycle" disabled={disabled} value={settings.settlement_cycle}
               options={[["weekly", "Weekly"], ["fortnightly", "Fortnightly"], ["monthly", "Monthly"]]}
               onChange={(settlement_cycle) => update({ settlement_cycle })} />
+          </DashboardSection>
+          <DashboardSection title="Dropshipping" contentClassName="space-y-3">
+            {!dropshipping ? <>
+              <p className="type-body-sm">Dropshipping is disabled in this policy.</p>
+              {!disabled && <button className="btn-secondary" type="button" onClick={() => update({
+                defaults: { ...settings.defaults, dropshipping: { kind: "percentage", value: 15 } },
+                dropshipping: { eligibility: "all_active", minimum_units: 1, payment_deadline_hours: 24, rank_qualification: true, rebate: true },
+              })}>Add proposed terms</button>}
+            </> : <>
+              <Select label="Eligibility" disabled={disabled} value={dropshipping.eligibility}
+                options={[["all_active", "All active agents"], ["disabled", "Disabled"]]}
+                onChange={(eligibility) => updateDropshipping({ eligibility })} />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <NumberField label="Minimum order (retail units)" min={1} max={100000} value={dropshipping.minimum_units}
+                  onChange={(minimum_units) => updateDropshipping({ minimum_units })} />
+                <NumberField label="Payment deadline (hours)" min={1} max={168} value={dropshipping.payment_deadline_hours}
+                  onChange={(payment_deadline_hours) => updateDropshipping({ payment_deadline_hours })} />
+              </div>
+              <ToggleField label="Count towards rank" disabled={disabled} checked={dropshipping.rank_qualification}
+                onChange={(rank_qualification) => updateDropshipping({ rank_qualification })} />
+              <ToggleField label="Eligible for Monthly Rebate" disabled={disabled} checked={dropshipping.rebate}
+                helper="Uses verified agent product payments after delivery, net of returns and excluding shipping."
+                onChange={(rebate) => updateDropshipping({ rebate })} />
+            </>}
           </DashboardSection>
           <DashboardSection title="Customer Referral" contentClassName="space-y-3">
             <ToggleField label="Count referral sales towards rank" disabled={disabled}

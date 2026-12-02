@@ -84,6 +84,8 @@ begin
     jsonb_build_object('sku_id',sku,'qualifying_packs_per_unit',1,'reference_price',20,'overrides','{}'::jsonb),
     jsonb_build_object('sku_id',checkout_sku,'qualifying_packs_per_unit',1,'reference_price',13.90,
       'overrides','{"wholesale":{"kind":"percentage","value":20}}'::jsonb)));
+  settings:=jsonb_set(settings,'{defaults,dropshipping}','{"kind":"percentage","value":15}')
+    || '{"dropshipping":{"eligibility":"all_active","minimum_units":1,"payment_deadline_hours":24,"rank_qualification":true,"rebate":true}}';
   perform public.factory_agent_programme_admin_save('save',programme,policy,1,
     jsonb_build_object('name','QA ONLY Agentship','legal_entity_id',entity,'effective_from',day,'settings',settings));
   response:=public.factory_agentship_trade_admin(programme,'staff_options','{}');
@@ -593,6 +595,54 @@ begin
       assert public.factory_agent_referral_storefront(slug,code,'status',start_input->'lookup')->>'payment_status'='verified';
       assert public.factory_agent_referral_storefront(slug,code,'status',start_input->'lookup')->>'online_payment_status'='paid';
 
+      declare
+        buyer_order jsonb;
+        buyer_id uuid;
+        worker_input jsonb;
+        worker_terms jsonb;
+        buyer_attempt uuid;
+        order_quote jsonb;
+        observed jsonb;
+        fixture_subject text:='trade-fixture-a-'||suffix;
+      begin
+        assert public.factory_agentship_portal(slug,issuer,fixture_subject,'trade-a@example.test','trade','dropshipping_payment_options')
+          @> '["online","bank_transfer"]';
+        buyer_order:=jsonb_build_object('mode','dropshipping','payment_method','online',
+          'items',cart->'items','fulfilment',cart->'fulfilment');
+        order_quote:=public.factory_agentship_portal(slug,issuer,fixture_subject,'trade-a@example.test','trade','checkout_quote',buyer_order);
+        buyer_order:=public.factory_agentship_portal(slug,issuer,fixture_subject,'trade-a@example.test','trade','order_submit',
+          buyer_order||jsonb_build_object('quote_token',order_quote->>'token','request_id',gen_random_uuid()));
+        buyer_id:=(buyer_order->>'id')::uuid;
+        assert buyer_order->>'online_payment'='true' and buyer_order->>'payment_readiness'='ready_to_pay';
+        assert not buyer_order->'allowed_actions' ? 'order_payment';
+        begin
+          perform public.factory_agentship_portal(slug,issuer,'trade-fixture-b-'||suffix,'trade-b@example.test','trade','dropshipping_online_payment',
+            jsonb_build_object('id',buyer_id));
+          raise exception 'Other agent could start an online payment';
+        exception when no_data_found then null; end;
+        worker_input:=jsonb_build_object('programme',slug,'agent_order',
+          public.factory_agentship_portal(slug,issuer,fixture_subject,'trade-a@example.test','trade','dropshipping_online_payment',jsonb_build_object('id',buyer_id)));
+        worker_terms:=public.feedx_payment_worker('start',worker_input);
+        buyer_attempt:=(worker_terms->>'attempt_id')::uuid;
+        assert worker_terms->>'buyer_email'='trade-a@example.test';
+        assert (worker_terms->>'amount_minor')::numeric=2550;
+        assert not public.feedx_payment_worker('start',worker_input) ? 'attempt_id';
+        observed:=jsonb_build_object('attempt_id',buyer_attempt,'reference',buyer_attempt,'provider_id','fixture-dropship',
+          'currency','MYR','merchant_reference','sandbox-'||suffix,'amount_minor',2550,'state','pending',
+          'hosted_url','https://www.billplz-sandbox.com/bills/fixture-dropship');
+        assert public.feedx_payment_worker('observe',observed)->>'state'='pending';
+        assert public.feedx_payment_worker('start',worker_input)->>'hosted_url'=observed->>'hosted_url';
+        observed:=observed||jsonb_build_object('state','paid','paid_amount_minor',2550,'paid_at',clock_timestamp());
+        assert public.feedx_payment_worker('observe',observed)->>'state'='paid';
+        assert public.feedx_payment_worker('observe',observed)->>'state'='paid';
+        assert (select count(*) from factory_agent_programme.trade_payments p where p.order_id=buyer_id and p.status='verified')=1;
+        -- End the test-only order in the standard verified refund authority before the shared fixture continues.
+        perform set_config('request.jwt.claims',admin_claims,true);
+        perform public.factory_agentship_trade_admin(programme,'order_cancel',jsonb_build_object(
+          'id',buyer_id,'request_id',gen_random_uuid(),'refund_reference','QA only','reason','Fixture cleanup'));
+        perform set_config('request.jwt.claims','{"role":"service_role"}',true);
+      end;
+
       checkout:=public.factory_agent_referral_storefront(slug,code,'submit',cart||jsonb_build_object('request_id',gen_random_uuid()));
       expiring_order:=(checkout->>'order_id')::uuid;
       checkout:=public.feedx_payment_worker('start',start_input||jsonb_build_object('lookup',jsonb_build_object('order_id',expiring_order,'lookup_token',lookup_key)));
@@ -922,6 +972,93 @@ begin
     assert public.factory_agentship_fulfilment_settings(programme,(prov-'fixed_fee')||'{"delivery_rule":"free","revision":3,"pickup_enabled":false}')->>'revision'='4';
     assert factory_agent_programme.trade_command(programme,agent,'trade_fulfilment_options','{}')->>'pickup' is null;
     assert factory_agent_programme.trade_command(programme,agent,'order_detail',jsonb_build_object('id',pick_order))->'fulfilment'=pickup_snapshot;
+  end;
+  -- Dropshipping uses an isolated synthetic programme with the proposed settings.
+  declare
+    placed jsonb;
+    quote jsonb;
+    paid jsonb;
+    intent jsonb;
+    purchase uuid;
+    staged_dispatch uuid;
+    return_request uuid;
+    stock_before numeric;
+    note jsonb;
+    expiry_order uuid;
+    cancelled_order uuid;
+    token text:=encode(extensions.gen_random_bytes(32),'hex');
+    day_month date:=date_trunc('month',day)::date;
+    address jsonb:='{"recipient":"QA Final Recipient","phone":"+60 11 123 4567","line1":"1 Fixture Lane","city":"Kuala Lumpur","state":"Kuala Lumpur","postcode":"50000"}';
+  begin
+    assert not has_function_privilege('anon','public.factory_agentship_recipient_delivery(uuid,text)','execute');
+    assert not has_function_privilege('authenticated','public.factory_agentship_recipient_delivery(uuid,text)','execute');
+    stock_before:=(public.factory_finished_good_stock_capacity(sku,null,day,null)->>'available_to_commit')::numeric;
+    intent:=jsonb_build_object('mode','dropshipping','payment_method','bank_transfer',
+      'items',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',2)),
+      'fulfilment',jsonb_build_object('method','delivery','address',address));
+    quote:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','trade','checkout_quote',intent);
+    assert (quote->>'amount')::numeric=34 and (quote->>'minimum_dropshipping_packs')::int=1, quote::text;
+    intent:=intent||jsonb_build_object('quote_token',quote->>'token','request_id',gen_random_uuid());
+    placed:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','trade','order_submit',intent);
+    purchase:=(placed->>'id')::uuid;
+    assert placed->>'mode'='dropshipping' and placed->>'number' like 'AG-D-%' and placed->>'status'='approved', placed::text;
+    assert placed->>'payment_readiness'='ready_to_pay' and (placed->>'payable_total')::numeric=34, placed::text;
+    assert (select customer_id from factory_agent_programme.trade_orders where id=purchase)=customer;
+    assert (select customer_snapshot from factory_agent_programme.trade_orders where id=purchase) is null;
+    assert (select payment_window_hours from factory_agent_programme.trade_orders where id=purchase)=24;
+    assert (public.factory_finished_good_stock_capacity(sku,null,day,null)->>'available_to_commit')::numeric=stock_before-2;
+    assert public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','trade','order_submit',intent)=placed;
+    assert factory_agent_programme.trade_command(programme,agent,'order_list','{"mode":"dropshipping"}')#>>'{items,0,id}'=purchase::text;
+    assert factory_agent_programme.trade_command(programme,agent,'payments_workspace','{"type":"dropshipping","tab":"to_pay"}')
+      #>>'{items,0,type}'='dropshipping';
+    note:=jsonb_build_object('id',purchase,'lookup_token',token,'request_id',gen_random_uuid());
+    begin
+      perform factory_agent_programme.trade_command(programme,other_agent,'order_delivery_link',note);
+      raise exception 'Cross-agent delivery link creation passed';
+    exception when no_data_found then null; end;
+    assert factory_agent_programme.trade_command(programme,agent,'order_delivery_link',note)->>'order_id'=purchase::text;
+    assert (select payload::text not like '%'||token||'%' from factory_agent_programme.trade_requests where request_id=(note->>'request_id')::uuid);
+    assert public.factory_agentship_recipient_delivery(purchase,token) is null;
+    staged_dispatch:=public.factory_create_finished_good_dispatch(customer,placed->>'number',day,'QA Dropshipping',admin_id,
+      jsonb_build_array(jsonb_build_object('finished_good_id',sku,'quantity',2,
+        'allocations',jsonb_build_array(jsonb_build_object('batch_balance_id',batch,'quantity',2)))));
+    begin
+      perform public.factory_complete_finished_good_dispatch(staged_dispatch);
+      raise exception 'Unpaid Dropshipping dispatch allowed';
+    exception when object_not_in_prerequisite_state then null; end;
+    paid:=public.factory_agentship_trade_admin(programme,'staff_order_payment',jsonb_build_object(
+      'id',purchase,'request_id',gen_random_uuid(),'amount',34,'paid_on',day,'method','bank_transfer',
+      'reference','QA-DROP-test','evidence','Simulated evidence'));
+    assert paid->>'payment_status'='submitted';
+    paid:=public.factory_agentship_trade_admin(programme,'order_verify_payment',jsonb_build_object(
+      'id',purchase,'request_id',gen_random_uuid(),'approve',true));
+    assert paid->>'payment_status'='verified';
+    perform public.factory_complete_finished_good_dispatch(staged_dispatch);
+    perform public.factory_agentship_trade_admin(programme,'order_deliver',jsonb_build_object('id',purchase,'request_id',gen_random_uuid()));
+    assert (select net_product_amount from factory_agent_programme.trade_earnings f
+      join factory_agent_programme.trade_order_items i on i.id=f.source_id where i.order_id=purchase)=34;
+    assert (select packs from factory_agent_programme.rank_volume_by_channel(programme,agent,day_month) where mode='dropshipping')=2;
+    assert (select count(*) from factory_agent_programme.earnings_source_lines(programme,agent,day_month,'rebate') where mode='dropshipping')=1;
+    assert (select count(*) from factory_agent_programme.earnings_source_lines(programme,agent,day_month,'commission') where mode='dropshipping')=0;
+    return_request:=(factory_agent_programme.trade_command(programme,agent,'order_return_request',jsonb_build_object(
+      'id',purchase,'request_id',gen_random_uuid(),'reason','QA customer return',
+      'items',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',1))))->>'event_id')::uuid;
+    perform public.factory_agentship_trade_admin(programme,'order_return_review',jsonb_build_object(
+      'id',purchase,'event_id',return_request,'request_id',gen_random_uuid(),'approve',true));
+    assert (select packs from factory_agent_programme.rank_volume_by_channel(programme,agent,day_month) where mode='dropshipping')=1;
+    assert (select net_product_amount from factory_agent_programme.earnings_source_lines(programme,agent,day_month,'rebate') where mode='dropshipping')=17;
+    expiry_order:=(factory_agent_programme.trade_command(programme,agent,'order_submit',
+      intent||jsonb_build_object('request_id',gen_random_uuid()))->>'id')::uuid;
+    cancelled_order:=(factory_agent_programme.trade_command(programme,agent,'order_submit',
+      intent||jsonb_build_object('request_id',gen_random_uuid()))->>'id')::uuid;
+    stock_before:=(public.factory_finished_good_stock_capacity(sku,null,day,null)->>'available_to_commit')::numeric;
+    assert factory_agent_programme.trade_command(programme,agent,'order_cancel',jsonb_build_object(
+      'id',cancelled_order,'request_id',gen_random_uuid()))->>'status'='cancelled';
+    update factory_agent_programme.trade_orders set payment_due_at=clock_timestamp()-interval '1 second' where id=expiry_order;
+    perform factory_agent_programme.expire_unpaid_wholesale_orders(clock_timestamp());
+    assert (select status from factory_agent_programme.trade_orders where id=expiry_order)='expired';
+    assert (public.factory_finished_good_stock_capacity(sku,null,day,null)->>'available_to_commit')::numeric=stock_before+4;
+    raise notice 'Dropshipping checkout, same-request retry, stock, payment, Warehouse, rank, rebate, privacy and return passed';
   end;
 end;
 $$;
