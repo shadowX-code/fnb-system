@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.18.0
+  version: 1.19.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -412,6 +412,13 @@ paths:
         A missing code selects Direct Sales. A supplied code must be a valid Customer Referral
         link and its attribution is bound to that order. Both use the same published retail catalogue.
         Use a fresh quote_token for checkout. Keep the request_id and lookup_token stable across retries.
+        When published consumer terms apply, catalogue and quote include legal_terms with the UUID id,
+        version, effective_from and documents object (ms and en, each containing terms, privacy, shipping,
+        and returns). After explicit assent, send data.terms_acceptance with version_id and locale (ms or en).
+        Missing or stale acceptance returns checkout_quote_changed. Refresh the quote and obtain renewed assent.
+        With no applicable legal_terms, omit terms_acceptance. Private receipts with recorded acceptance
+        expose accepted_terms containing version, locale, accepted_at and the exact accepted terms text.
+        Existing receipt, payment and retry behavior remains compatible.
         Status and payment start require the order ID and matching lookup token plus the original code, if supplied.
         Online payments only. Catalogue and status return the optional payment_methods list of verified quick
         gateways, each with a code, group and label. Send gateway_code with storefront_start_payment to use one.
@@ -882,6 +889,14 @@ components:
             code: { type: string, pattern: '^[a-f0-9]{32}$' }
             lookup_token: { type: string, pattern: '^[a-f0-9]{64}$' }
             quote_token: { type: string, pattern: '^[a-f0-9]{64}$' }
+            terms_acceptance:
+              type: object
+              additionalProperties: false
+              required: [version_id, locale]
+              properties:
+                version_id: { type: string, format: uuid }
+                locale: { enum: [ms, en] }
+              description: Required on guest submit only when the quote returns applicable legal_terms.
             order_id: { type: string, format: uuid }
             payment_id: { type: string, format: uuid }
             request_id: { type: string, format: uuid }

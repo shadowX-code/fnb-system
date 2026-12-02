@@ -132,6 +132,9 @@ The Idamans Public Shop sends both direct and referred guest checkouts through t
 
 FeedX Admin Orders includes a Direct Sales tab alongside Wholesale and Customer Referral. Staff use the same order review, Warehouse dispatch and returns workflow. Authorized staff can add a carrier name and tracking reference to dispatched deliveries. The private receipt exposes the order's payment and fulfilment state, including tracking details when recorded. Anonymous status and payment calls must match the order ID, original attribution and lookup-token digest. The customer should save their private tracking link at checkout.
 
+An approved Malaysian retail legal release is immutable and effective in Malaysia by programme and the applicable policy's Legal Entity. Only an applicable release appears in the guest catalogue and quote. Without an approved release, checkout omits acceptance and uses its existing workflow. With an applicable release, the guest must affirmatively accept the exact version and displayed language. The existing checkout transaction writes the version reference, language and server timestamp on its immutable checkout record. The idempotent lookup still resolves a previously completed request before rechecking current terms. Only a private receipt reveals the accepted version and text. This evidence does not claim assent for staff-assisted offline orders. Factory owns the release; owner-review files never enter the active catalogue or agreement registry.
+
+
 Idamans guest order, verified-payment and dispatch notifications reuse the transactional outbox, trusted brand selection and delivery controls. Only the worker reads the recipient from the retail snapshot. Outbox and delivery history contain no recipient email or private link. Shop emails reference the order number and direct customers to their saved private link.
 
 ### Online retail payments
