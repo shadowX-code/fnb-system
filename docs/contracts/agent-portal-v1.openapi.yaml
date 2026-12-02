@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.20.0
+  version: 1.21.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -545,7 +545,11 @@ components:
         eligible_sales: { type: number }
         qualified_commission: { type: number }
         estimated_open_commission: { type: number, description: Potential commission on open orders for the selected month. }
-        shop_ready: { type: boolean }
+        shop_ready: { type: boolean, description: Whether the integrated Public Shop can accept online orders through this agent's affiliate link. }
+        shop_blocker:
+          description: Current blocker for Affiliate checkout, or null when ready. Older servers may omit the field.
+          type: [string, 'null']
+          enum: [membership, policy, retail_customer, products, delivery_or_pickup, online_payment, null]
         statement:
           type: [object, 'null']
           additionalProperties: true

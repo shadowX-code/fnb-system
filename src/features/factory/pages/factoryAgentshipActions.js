@@ -75,21 +75,6 @@ export const earningsActions = {
   },
   earnings_approve: { label: "Approve statement" },
   earnings_settle: { label: "Record settlement", fields: [reference] },
-  referral_settings: {
-    label: "Edit storefront settings", submitLabel: "Save",
-    fields: [
-      { name: "customer_id", label: "Factory retail customer", type: "customer", required: true },
-    ],
-  },
-  material_save: {
-    label: "Save marketing material", submitLabel: "Save",
-    fields: [
-      { name: "title", label: "Title", required: true },
-      { name: "body", label: "Content", type: "textarea", required: true },
-      { name: "url", label: "HTTPS link (optional)", type: "url" },
-    ],
-  },
-  material_archive: { label: "Archive material" },
 };
 
 export const settlementActions = {

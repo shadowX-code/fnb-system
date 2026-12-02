@@ -2017,6 +2017,12 @@ const factoryServiceDefinition = {
     return data;
   },
 
+  async readAgentshipStorefront(programme) {
+    const { data, error } = await supabase.rpc("factory_agentship_storefront_admin", { p_programme: programme });
+    throwFactorySupabaseError("factory.agentshipStorefront", error);
+    return data;
+  },
+
   async factoryAgentshipEarnings(programme, action, payload = {}) {
     const { data, error } = await supabase.rpc("factory_agentship_earnings_admin", {
       p_programme: programme, p_action: action, p_data: payload,

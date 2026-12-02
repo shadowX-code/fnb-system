@@ -337,6 +337,35 @@ it("preserves independent channel rules when saving from another policy tab and 
   }));
 });
 
+it("opens the shared storefront setup from the Orders deep link and saves through the existing authority", async () => {
+  window.history.replaceState(null, "", "/factory/agent-programme/settings?programme=programme-1&section=operations");
+  try {
+    vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue(read(draft));
+    vi.spyOn(factoryService, "readAgentshipStorefront").mockResolvedValue({
+      customer_id: null,
+      checks: { policy: true, retail_customer: false, products: true, delivery_or_pickup: true },
+      channels: {
+        direct: { available: false, blocker: "retail_customer" },
+        referral: { available: false, blocker: "retail_customer" },
+      },
+    });
+    vi.spyOn(factoryService, "readFactoryAgents").mockResolvedValue({ customers: [{ id: "retail", name: "Retail customer", code: "R01" }] });
+    const save = vi.spyOn(factoryService, "factoryAgentshipEarnings").mockResolvedValue({ customer_id: "retail" });
+    renderPage(true);
+
+    const section = await screen.findByRole("region", { name: "Public Shop Checkout" });
+    expect(within(section).getByText("Direct Sales")).toBeTruthy();
+    expect(within(section).getByText("Affiliate Sales")).toBeTruthy();
+    fireEvent.click(await within(section).findByRole("button", { name: "Edit" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Factory retail customer/ }));
+    fireEvent.click(await screen.findByRole("option", { name: "Retail customer · R01" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith("programme-1", "referral_settings", { customer_id: "retail" }));
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
 it("leaves published policy read-only and retains independent Operations editing permissions", async () => {
   const published = { ...draft, published_at: "2026-11-29T08:00:00Z" };
   vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue(read(published));

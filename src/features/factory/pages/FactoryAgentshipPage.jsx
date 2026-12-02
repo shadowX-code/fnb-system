@@ -151,17 +151,6 @@ function DispatchPicker({ row, programme, value, change, disabled }) {
   </>;
 }
 
-function CustomerPicker({ programme, value, change, disabled }) {
-  const [search, setSearch] = useState("");
-  const load = useResource(() => factoryService.readFactoryAgents({ programme, customerSearch: search }), JSON.stringify([programme, search]));
-  const options = (load.data?.customers || []).map((item) => ({ value: item.id, label: `${item.name}${item.code ? ` · ${item.code}` : ""}` }));
-  return <><input className="control w-full" aria-label="Search Factory Customers" value={search} disabled={disabled}
-    onChange={(event) => setSearch(event.target.value)} maxLength={120} />
-    <SearchableSelect ariaLabel="Factory retail customer" value={value || ""} onChange={change} options={options} disabled={disabled} />
-    {load.error && <p className={errorClass} role="alert">{load.error}</p>}
-  </>;
-}
-
 function CommandDialog({ command, programme, candidates, busy, error, close, submit }) {
   const definition = (command.family === "earnings" ? earningsActions : command.family === "settlements" ? settlementActions : tradeActions)[command.action];
   const [form, setForm] = useState({ ...definition.defaults, ...command.initial });
@@ -213,7 +202,6 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
         if (field.type === "choice") return <SelectField key={field.name} label={field.label} required value={value || ""} disabled={busy}
           onChange={change} options={field.options.map(([v, title]) => ({ value: v, label: title }))} />;
         if (field.type === "dispatch") control = <DispatchPicker row={command.record} programme={programme} value={value} change={change} disabled={busy} />;
-        else if (field.type === "customer") control = <CustomerPicker programme={programme} value={value} change={change} disabled={busy} />;
         else if (field.type === "select") control = <SearchableSelect ariaLabel={field.label} value={value || ""} onChange={change}
           options={candidates.map((item) => ({ value: item.agent_id, label: item.agent_name }))} disabled={busy} />;
         else if (field.type === "events") control = <div className="space-y-2">{(command.events || []).map((item) => <label key={item.id} className="flex gap-2 type-body-sm">
@@ -508,39 +496,6 @@ const lists = {
   consignment: { list: "consignment_list", detail: "consignment_detail", noun: "consignment requests" },
 };
 
-function GrowthSettings({ data, manage, onAction, showMaterials }) {
-  const readiness = data.storefront_readiness;
-  const checks = [["retail_customer","Active Factory retail customer"],["policy","Effective published policy"],
-    ["products","Eligible retail products and prices"],["online_payment","Online payment"],["delivery_or_pickup","Delivery or Self Pickup"]];
-  return <FactoryDataSurface className="space-y-3 p-4">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="type-heading-sm">Public Shop checkout</h2><p className="type-body-sm text-text-secondary">
-        {readiness ? checks.every(([key]) => readiness[key]) ? "Ready to receive guest orders" : "Checkout setup incomplete"
-          : data.referral_customer_id ? "Factory retail customer linked" : "Choose a Factory retail customer to enable checkout."}
-      </p></div>
-      {manage && <button className="btn-secondary" type="button" onClick={() => onAction("referral_settings", {}, {
-        customer_id: data.referral_customer_id,
-      })}>Edit storefront settings</button>}
-    </div>
-    {readiness && <ul className="grid gap-2 sm:grid-cols-2" aria-label="Storefront readiness">{checks.map(([key,label]) =>
-      <li key={key} className="flex items-center justify-between gap-2 type-body-sm">
-        <span>{label}</span><StatusBadge status={readiness[key] ? "approved" : "pending"}>{readiness[key] ? "Ready" : "Required"}</StatusBadge>
-      </li>)}</ul>}
-    {showMaterials && <><div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3"><h3 className="type-heading-sm">Marketing materials</h3>
-      {manage && <button className="btn-secondary" type="button" onClick={() => onAction("material_save")}>Add material</button>}
-    </div>
-    <FactoryTable mobileLayout="stack" rows={data.materials || []} emptyTitle="No marketing materials" columns={[
-      { key: "title", label: "Title" },
-      { key: "url", label: "Link", render: (item) => item.url && /^https:\/\//i.test(item.url)
-        ? <a href={item.url} target="_blank" rel="noreferrer" className="underline">Open resource</a> : "—" },
-      { key: "status", label: "Status", render: (item) => <StatusBadge status={item.archived_at ? "Archived" : "Available"} /> },
-      ...(manage ? [{ key: "actions", label: "Actions", align: "right", render: (item) => !item.archived_at && <FactoryRowActions
-        primaryAction={{ label: "Edit", onClick: () => onAction("material_save", { id: item.id }, item) }}
-        secondaryActions={[{ label: "Archive", onClick: () => onAction("material_archive", { id: item.id }) }]} /> }] : []),
-    ]} /></>}
-  </FactoryDataSurface>;
-}
-
 function TradeWorkspace({ view }) {
   const { can } = useFactoryPermissions();
   const manage = can("factory_agents.manage");
@@ -579,10 +534,11 @@ function TradeWorkspace({ view }) {
   };
   const records = useResource(() => factoryService.factoryAgentshipTrade(programme, currentList?.list || "trade_overview", listPayload),
     programme ? JSON.stringify([programme, view, listPayload, refresh]) : null);
-  const ancillaryAction = view === "orders" && ["direct","referral"].includes(selectedTab) ? "earnings_list" : null;
-  const ancillary = useResource(() => ancillaryAction === "earnings_list"
-    ? factoryService.factoryAgentshipEarnings(programme, ancillaryAction)
-    : factoryService.factoryAgentshipTrade(programme, ancillaryAction), programme && ancillaryAction ? JSON.stringify([programme, ancillaryAction, refresh]) : null);
+
+  const retailOrders = view === "orders" && ["direct", "referral"].includes(selectedTab);
+  const storefront = useResource(() => factoryService.readAgentshipStorefront(programme),
+    programme && retailOrders ? JSON.stringify([programme, refresh]) : null);
+  const channelReadiness = storefront.data?.channels?.[selectedTab];
 
   function open(entry) {
     setMutationError("");
@@ -647,9 +603,6 @@ function TradeWorkspace({ view }) {
     return <FactoryRowActions onView={viewDetails} primaryAction={primary && asAction(primary)}
       secondaryActions={actions.filter(action => action !== primary).map(asAction)} />;
   }
-  const updateGrowth = (action, payload, initial) => open({ family: "earnings", action, payload,
-    initial: initial && (action === "material_save" ? { title: initial.title, body: initial.body, url: initial.url } : initial) });
-
   return <div className="space-y-5">
     <PageHeader section="Agentship" title={pages[view][0]} description={pages[view][1]}
       actions={manage && programme && (view === "consignment" || (view === "orders" && selectedTab !== "direct"))
@@ -657,6 +610,12 @@ function TradeWorkspace({ view }) {
         : null} />
     {view === "orders" ? <AdminUnderlineTabs tabs={orderTabs}
       value={selectedTab} ariaLabel={pages[view][0]} onChange={(tab) => { setSelection({ view, tab }); resetOrderFilters(); }} /> : null}
+    {channelReadiness?.available === false && <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 type-body-sm">
+      <StatusBadge status="pending">Checkout unavailable</StatusBadge>
+      <span className="text-text-secondary">{label(selectedTab)} storefront orders are currently unavailable.</span>
+      {can("factory_agent_programme.view") && <a className="font-semibold text-primary-ink underline"
+        href={path + "settings?" + new URLSearchParams({ programme, section: "operations" })}>Review Operations</a>}
+    </div>}
     <AdminFilterToolbar compact presentation={currentList ? "surface" : "inline"}
       search={currentList && <AdminSearchField label={view === "orders" ? "Search orders" : "Search current list"} placeholder="Reference or name" value={search} maxLength={120} onChange={(value) => { setSearch(value); setCursors([]); }} />}
       filters={<><SelectField label="Programme" value={programme || ""} options={(programmes.data?.programmes || []).map((item) => ({ value: item.id, label: item.name }))}
@@ -706,8 +665,6 @@ function TradeWorkspace({ view }) {
         onPrevious={() => setCursors((items) => items.slice(0, -1))}
         onNext={() => setCursors((items) => [...items, records.data.next_cursor])} />
     </FactoryDataSurface>}
-    <LoadingError error={ancillary.error} retry={reload} />
-    {view === "orders" && ancillary.data && <GrowthSettings data={ancillary.data} manage={manage} onAction={updateGrowth} showMaterials={selectedTab === "referral"} />}
     {creating && <AssistedTradeDrawer programme={programme} mode={view === "consignment" ? view : selectedTab} close={() => setCreating(false)}
       completed={(result) => { setCreating(false); reload(); setDetail({ family: "trade", action: currentList.detail, id: result.id }); }} />}
     {detail && !command && <Detail family={detail.family} detailAction={detail.action} id={detail.id} programme={programme} refresh={refresh}

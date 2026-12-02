@@ -261,7 +261,7 @@
     "docs/domains/crew-performance-and-reward.md": "14ca78a162d9bb3efbeac99365de513d98ea463f3b7ca777018a8f8f33bd7839",
     "docs/domains/crew-team-review.md": "9b89b2518dc50391b4cae037f8ab23dca00f8b837483ba95d01a6ec4b719ae3e",
     "docs/domains/crew-workforce.md": "8672d46276bb2ca2a3b03be2c85c148bba9f00efeb93e678a0ec348314cc9610",
-    "docs/domains/factory-agent-programme.md": "c2a3c84036ab4c5a5a9de09b613d5e0e9c319dd666ecd7186109624fcf48e8a8",
+    "docs/domains/factory-agent-programme.md": "412da0352703d3d6c24e3ad5343183a1156c5a356738810df3819afe0098610e",
     "docs/domains/factory-master-data.md": "58cacfc41f573c23b0f0678224b3d519aa2b334e0c461ae77b26e32b2927d85d",
     "docs/domains/factory-product-feedback.md": "60f3a22efdb4087b8fc788e6609fdd73079a9536d40642a72f558882d330fcff",
     "docs/domains/factory-production.md": "4bdc1c7d9ca855dd2599b77a02669f745f4c64a0ce4b5992b3a840d3e5087ccc",
@@ -280,7 +280,7 @@
     "qa/staging/nativeAssistantOperationalCertification.mjs": "d581e05073458aecb7efc775ac6298a3fa7daafeb328c597ec1780087c609b5c",
     "qa/staging/nativeAssistantRegisterCertification.mjs": "b7d7aba3356c42fc2ba9a7d98553cd873ed16ae1c94de2dedbf4152b8c9cf9f2",
     "scripts/assistantModuleSources.mjs": "7092be791fc3d4a138068064d5ab37c5712aa1e9841b17ad7f71732d179ab505",
-    "src/app/routeOwnership.js": "2a0d2e55d43026afeb1198c0f0748bd216f96ccadc4c47ec5d7cf5b49dff8c7e",
+    "src/app/routeOwnership.js": "f7508385f394551e4c0c0e58cad3618045c9900f478b3789baa688eeb59241b8",
     "src/app/routes.jsx": "2670db40dfc0ede28e1dc8341cafc336bbe07c5c693ebdcb1e72005d9d4fade5",
     "src/features/ai-assistant/AiAssistantPage.jsx": "e1c2ff4713c0bba5927a181ab18610de078c45f137e3dae591ad80a4fd01ade9",
     "src/features/ai-assistant/sdkVoiceBaseline.js": "3fe5c582381f6a090d7623956252049f77352ecc213f456e5a60445efd16fc91",
@@ -455,7 +455,7 @@
     "src/services/externalAgentService.js": "fc502667858d40c46ed7bda56b3aec84e9b582ccd234207e0038c9e22285981d",
     "src/services/factoryLabelService.js": "33046b7b5034e0e7b19ab53140cd828b7f3997d782ec73e1569452e5ac5df7e1",
     "src/services/factoryRecipeDiagnostics.js": "6e5e0416a9e4fa57314426c2109f03b9f02abb8307384f52571813761bb3c5df",
-    "src/services/factoryService.js": "e5d09c4e827a856b4960655d44d4aa2b870705e1eb09e8d060edf0d3f0656122",
+    "src/services/factoryService.js": "3042fbe3f02682e78d72b120526c28deb82e4ac190b306f88a9c524908e5f6f0",
     "src/services/importService.js": "c5f32b7a070d9ead89de3e08eb5cd2bc8e12d91171b821bee31e7b412faba52b",
     "src/services/inventoryCompleteRead.js": "040185acb230d5eecd1e99e0d090c92ea36964c7813aea5383fdf1cd97c78bda",
     "src/services/inventoryLifecycleService.js": "a50fbd181d6d2738e41a4c7e01c278cc19695f3bd4650e28d97ef18c509b51d3",
@@ -1150,6 +1150,7 @@
     "supabase/migrations/20261201133647_agentship_customer_referral_checkout.sql": "22995b630aee8e38e3fcc59a024af3019259124cff7e61885c258ad85b2b6cc8",
     "supabase/migrations/20261202095000_shared_payment_integrations.sql": "965a4de03d31b9b7cc17fca01ae721eb6f558c070bbb36c7795a3dd0b25ae2a8",
     "supabase/migrations/20261202171000_idamans_operational_email_admin_health.sql": "40c531bf675c0ca83ba42e49607478d2eef860eb559537d1c29988ec9027c3f5",
-    "supabase/migrations/20261202173000_audit_email_investigation_projection.sql": "90d2321e38215aba18a44b5a2ce9c4e1f64a13946c1c0d979fb8ec3ec7cc7d24"
+    "supabase/migrations/20261202173000_audit_email_investigation_projection.sql": "90d2321e38215aba18a44b5a2ce9c4e1f64a13946c1c0d979fb8ec3ec7cc7d24",
+    "supabase/migrations/20261202174000_agentship_storefront_operations.sql": "1f7648e38768833bbe46e3474294a31b139aa353e573d48acc34a17893d73f69"
   }
 }

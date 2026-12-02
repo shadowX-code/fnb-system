@@ -3,6 +3,7 @@ import ProgrammeAgreements from "./ProgrammeAgreements.jsx";
 import { displayAgentshipError } from "../utils/agentshipLabels.js";
 import ProgrammeFulfilmentSettings from "./ProgrammeFulfilmentSettings.jsx";
 import ProgrammePaymentSettings from "./ProgrammePaymentSettings.jsx";
+import ProgrammeStorefrontSettings from "./ProgrammeStorefrontSettings.jsx";
 import ProgrammeOnlinePayment from "./ProgrammeOnlinePayment.jsx";
 import ProgrammeSalesPolicy from "./ProgrammeSalesPolicy.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -113,10 +114,10 @@ function PolicySettings() {
   const canViewAgreements = can("factory_agents.view");
   const canViewPaymentIntegrations = can("roles.view") || can("roles_permissions.view");
   const [data, setData] = useState(null);
-  const [programmeId, setProgrammeId] = useState("");
+  const [programmeId, setProgrammeId] = useState(() => new URLSearchParams(window.location.search).get("programme") || "");
   const [policyId, setPolicyId] = useState("");
   const [edited, setEdited] = useState(null);
-  const [tab, setTab] = useState("general");
+  const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get("section") === "operations" ? "operations" : "general");
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -271,6 +272,7 @@ function PolicySettings() {
         <ProgrammePaymentSettings key={`payment-${programme.id}`} programme={programme.id} manage={manage} />
         <ProgrammeOnlinePayment entity={operationsEntity} canView={canViewPaymentIntegrations}
           entityName={data.operators.find(operator => operator.id === operationsEntity)?.name} />
+        <ProgrammeStorefrontSettings key={programme.id} programme={programme.id} manage={canViewAgreements && can("factory_agents.manage")} />
       </div>}
       <AgentshipAuditHistory programme={programme.id} record={onPolicyTab ? policy?.id : null} kind="programme" refresh={policy?.revision} label="Programme audit history" />
       {tab === "agreements" && canViewAgreements && <div role="tabpanel" aria-label="Agreements">

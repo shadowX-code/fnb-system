@@ -32,6 +32,22 @@ describe("Factory Agentship operations", () => {
     expect(screen.getByText("Active agents")).toBeTruthy();
   });
 
+  it("only links to Operations for the blocked retail channel", async () => {
+    const settings = vi.spyOn(factoryService, "readAgentshipStorefront").mockResolvedValue({
+      channels: { direct: { available: true }, referral: { available: false, blocker: "online_payment" } },
+    });
+    mount({ id: "order", number: "ID-001", status: "approved" });
+    fireEvent.click(await screen.findByRole("tab", { name: "Direct Sales" }));
+    await waitFor(() => expect(settings).toHaveBeenCalledWith("programme"));
+    expect(screen.queryByRole("link", { name: "Review Operations" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Affiliate Sales" }));
+    const link = await screen.findByRole("link", { name: "Review Operations" });
+    expect(link.getAttribute("href")).toBe("/factory/agent-programme/settings?programme=programme&section=operations");
+    expect(screen.queryByRole("heading", { name: /Public Shop Checkout|Marketing Materials/i })).toBeNull();
+    expect(settings).toHaveBeenCalledTimes(1);
+  });
+
   it("opens Review Payment directly from the row and uses the canonical trade command", async () => {
     const trade = mount({ id: "order", number: "WS-001", status: "approved", payment_status: "submitted", amount: 140 });
     fireEvent.click(await screen.findByRole("button", { name: "Review Payment" }));
