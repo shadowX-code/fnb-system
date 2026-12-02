@@ -16,7 +16,13 @@ export function paymentService(rpc, options = {}) {
     if (error) throw Object.assign(Error("Payment authority rejected the request"), { code: error.code });
     return result;
   }
-  async function reconcile(terms, candidateBill, { failed = false, close = false } = {}) {
+  function hostedLink(result, direct) {
+    if (!result.hosted_url || !direct) return { state: result.state, hosted_url: result.hosted_url };
+    const url = new URL(result.hosted_url);
+    url.searchParams.set("auto_submit", "true");
+    return { state: result.state, hosted_url: url.href };
+  }
+  async function reconcile(terms, candidateBill, { failed = false, close = false, confirmationSource = "reconciliation" } = {}) {
     const id = candidateBill ?? terms.provider_id;
     const adapter = getAdapter(terms, send);
     const observation = await adapter.read(id, failed ? "failed" : undefined);
@@ -30,27 +36,28 @@ export function paymentService(rpc, options = {}) {
         if (!adapter.mayHaveClosed(error)) throw error;
         const latest = await adapter.read(id);
         if (!["closed", "paid"].includes(latest.state)) throw error;
-        return worker("observe", latest);
+        return worker("observe", { ...latest, confirmation_source: confirmationSource });
       }
     }
-    return worker("observe", observation);
+    return worker("observe", { ...observation, confirmation_source: confirmationSource });
   }
   return {
-    async start(programme, code, lookup, publicShop = false) {
+    async start(programme, code, lookup, publicShop = false, gatewayCode = null) {
       if (!callbackBase || !makeReturnUrl || !describeOrder) throw Error("Hosted checkout is not configured");
-      const terms = await worker("start", { programme, code, lookup });
-      if (!terms.attempt_id) return { state: terms.state, hosted_url: terms.hosted_url };
+      const terms = await worker("start", { programme, code, lookup, gateway_code: publicShop ? gatewayCode : null });
+      if (!terms.attempt_id) return hostedLink(terms, terms.direct === true);
       if (!terms.api_key || !terms.signing_key) {
         await worker("observe", { attempt_id: terms.attempt_id, state: "retryable" });
         return { state: "unavailable" };
       }
       const adapter = getAdapter(terms, send);
       try {
-        return await worker("observe", await adapter.create({
+        const result = await worker("observe", await adapter.create({
           callbackUrl: callbackBase + "/" + terms.attempt_id,
           redirectUrl: makeReturnUrl(code, publicShop),
           description: describeOrder(terms.order_number),
         }));
+        return hostedLink(result, !!terms.gateway_code);
       } catch (error) {
         const state = adapter.creationFailureState(error);
         await worker("observe", { attempt_id: terms.attempt_id, state });
@@ -62,13 +69,18 @@ export function paymentService(rpc, options = {}) {
       const event = await getAdapter(terms, send, reason => reportCallbackRejection?.(attempt_id, reason)).authenticateCallback(request);
       if (!event) return false;
       if (terms.state === "paid" || terms.state === "review") return true;
-      await reconcile(terms, event.providerId, { failed: event.failed });
+      await reconcile(terms, event.providerId, { failed: event.failed, confirmationSource: "signed_callback" });
       return true;
     },
     async test(integration_id) {
       const terms = await worker("test", { integration_id });
       await getAdapter(terms, send).testConnection();
       return worker("test_finish", { integration_id, revision: terms.revision });
+    },
+    async discoverMethods(integration_id) {
+      const terms = await worker("test", { integration_id });
+      const catalog = await getAdapter(terms, send).discoverMethods();
+      return worker("methods_finish", { integration_id, revision: terms.revision, catalog });
     },
     async reconcile(attempt_id, integration_id, provider_id, close = false) {
       return reconcile(await worker("inspect", { attempt_id, integration_id }), provider_id, { close });

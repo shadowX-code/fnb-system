@@ -32,3 +32,10 @@ This phase reconciles the bill to the FeedX order. Merchant bank deposits, net f
 ## Idamans Public Shop
 
 The independent Shop Staging release uses the Shop-specific BFF at `/api/shop` and the [Agent Portal v1 public-shop contract](../contracts/agent-portal-v1.openapi.yaml). It uses Billplz Sandbox online payment for direct and referred orders. The existing Agent and Corporate origins keep their release scopes. The future shop.idamans.com origin requires a separate owner-approved Live release. For Staging checkout, verify the programme's effective retail catalogue, active Factory retail customer, Shipping & Collection and the verified, enabled Sandbox collection. Inspect the per-order payment provider audit to distinguish a signed callback from later reconciliation. A return to the shop is never proof of payment.
+
+
+### Billplz Payment Methods
+
+Payment Integrations lets authorized staff refresh the collection's payment methods and active gateway codes, then save which quick options Public Shop displays for that Legal Entity and environment. FeedX takes the intersection of collection activation, supported gateway codes, current provider availability and local preferences. Discovery expires after 24 hours. A failed gateway-list lookup can still verify FPX banks through the provider's FPX endpoint. Other unavailable or unverified shortcuts stay hidden. Billplz's hosted method selector remains available and follows the collection's own settings.
+
+For a new direct-routed bill, FeedX sends `Bank Code` in Billplz `reference_1_label`, the gateway code in `reference_1` and the canonical FeedX attempt ID in `reference_2`. The customer receives the verified Bill URL with `auto_submit=true`. Existing bills retain their original `reference_1` validation. A retry for a different method reuses the existing bill and opens its hosted selector. The payment record is created once, after FeedX verifies the bill ID, collection, amount, currency and attempt reference. Audit metadata records whether a signed callback or reconciliation first verified the payment.

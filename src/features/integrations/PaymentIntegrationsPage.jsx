@@ -10,6 +10,7 @@ import { formatOperationalMoment } from "../../lib/dateTime.js";
 import { supabase } from "../../lib/supabase";
 
 const money = new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" });
+const groups = { fpx: "FPX · Online banking", card: "Credit / Debit Card", e_wallet: "E-Wallet", duitnow_qr: "DuitNow QR", simulator: "Sandbox Simulator" };
 const states = {
   creating: ["Creating bill", "neutral"], pending: ["Pending", "warning"], failed: ["Payment failed", "danger"],
   retryable: ["Could not create bill", "danger"], uncertain: ["Bill lookup required", "warning"],
@@ -24,6 +25,46 @@ async function readSettings(action, data = {}) {
 async function callProvider(action, body) {
   const { error } = await supabase.functions.invoke("payment-integrations/admin/" + action, { body });
   if (error) throw new Error("Billplz could not verify the connection or transaction. Check the sandbox collection and bill reference.");
+}
+
+function PaymentMethods({ configured, canManage, busy, perform }) {
+  const catalog = configured.method_catalog;
+  const choices = catalog?.checkout ?? [];
+  const [selected, setSelected] = useState(() => configured.checkout_gateway_codes ?? choices.map(item => item.code));
+  const stale = configured.methods_discovered_at && Date.now() - Date.parse(configured.methods_discovered_at) >= 86400000;
+  return <DashboardSection density="compact" title="Payment Methods" action={canManage && configured.integration_id &&
+    <button className="btn-secondary" type="button" disabled={busy} onClick={() => void perform("methods")}>Refresh from Billplz</button>}>
+    <div className="space-y-3">
+      <p className="text-sm text-text-secondary">Choose which active Billplz gateways to show in Public Shop for this Legal Entity. The hosted Billplz page uses the collection’s own settings.</p>
+      {configured.methods_discovered_at && <p className="text-sm text-text-secondary">
+        {stale ? "Discovery expired · " : "Checked "}{formatOperationalMoment(configured.methods_discovered_at)}
+        {catalog?.gateways_verified === false && " · Direct gateway availability unverified"}
+      </p>}
+      {catalog?.methods?.length > 0 && <ul className="flex flex-wrap gap-2" aria-label="Billplz collection methods">
+        {catalog.methods.map(method => <li key={method.code}><Badge tone={method.active ? "success" : "neutral"}>
+          {method.name} · {method.active ? "Collection enabled" : "Collection disabled"}
+        </Badge></li>)}
+      </ul>}
+      {!catalog && <p className="text-sm text-text-secondary">Refresh to see the methods provisioned for this Sandbox collection.</p>}
+      {catalog && Object.entries(groups).map(([key, label]) => {
+        const options = choices.filter(option => option.group === key);
+        return <fieldset key={key} className="grid gap-2 border-t border-border py-2" disabled={busy || stale || !canManage}>
+          <legend className="text-sm font-semibold">{label}</legend>
+          {options.length ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{options.map(option =>
+            <label key={option.code} className="flex min-h-8 items-center gap-2 text-sm">
+              <input className="admin-checkbox" type="checkbox" checked={selected.includes(option.code)} onChange={event => {
+                const enabled = event.target.checked;
+                setSelected(current => enabled ? [...current, option.code] : current.filter(code => code !== option.code));
+              }} />{option.label}
+            </label>)}</div> : <p className="text-sm text-text-secondary">
+              {catalog.gateways_verified ? "No active gateway for this collection." : "Gateway availability unverified."}
+            </p>}
+        </fieldset>;
+      })}
+      {canManage && choices.length > 0 && <button type="button" className="btn-primary" disabled={busy || stale}
+        onClick={() => void perform("save_methods", { codes: selected.filter(code => choices.some(item => item.code === code)) })}>Save payment methods</button>}
+    </div>
+  </DashboardSection>;
 }
 
 export default function PaymentIntegrationsPage() {
@@ -59,13 +100,13 @@ export default function PaymentIntegrationsPage() {
     setError("");
     setNotice("");
     try {
-      if (["test", "reconcile"].includes(action)) await callProvider(action, { ...scope, ...input });
+      if (["test", "reconcile", "methods"].includes(action)) await callProvider(action, { ...scope, ...input });
       else await readSettings(action, { ...scope, ...input });
       form?.reset();
       const updated = await readSettings("list", { legal_entity_id: entity });
       setScoped(updated);
       setSelected(row => row ? updated.transactions.find(item => item.id === row.id) ?? null : null);
-      setNotice(action === "test" ? "Billplz sandbox collection verified." : action === "reconcile" ? "Reconciliation completed." : "Settings saved.");
+      setNotice(action === "test" ? "Billplz sandbox collection verified." : action === "reconcile" ? "Reconciliation completed." : action === "methods" ? "Billplz payment methods refreshed." : "Settings saved.");
     } catch (cause) {
       setError(cause.message);
     } finally {
@@ -115,6 +156,8 @@ export default function PaymentIntegrationsPage() {
           </>}
         </div>
       </DashboardSection>
+      {configured.integration_id && <PaymentMethods key={entity + ":" + configured.revision + ":" + configured.methods_discovered_at}
+        configured={configured} canManage={canManage} busy={busy} perform={perform} />}
       <DashboardSection density="compact" title="Recent transactions">
         {scoped.transactions.length ? <DataTable rows={scoped.transactions} getRowKey={row => row.id} density="compact" minWidth={650} columns={[
           { key: "order_number", header: "Order" },

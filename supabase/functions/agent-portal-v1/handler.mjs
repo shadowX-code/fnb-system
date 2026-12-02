@@ -247,7 +247,8 @@ export function createPortalHandler({
       if (intent.action === "start_payment") {
         if (!startStorefrontPayment) return unavailable();
         try {
-          return json(200, await startStorefrontPayment(programme, intent.code, intent.data, action === "public_shop"));
+          const { gateway_code, ...lookup } = intent.data;
+          return json(200, await startStorefrontPayment(programme, intent.code, lookup, action === "public_shop", gateway_code));
         } catch (cause) {
           return cause?.code === "P0002" ? error(404, "not_found", "This order is unavailable.") : unavailable();
         }

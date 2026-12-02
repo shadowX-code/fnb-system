@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { billplzAdapter, billplzCallback } from "../_shared/billplzAdapter.mjs";
+import { billplzPaymentMethods } from "../_shared/billplzMethods.mjs";
 import { paymentService } from "../_shared/paymentService.mjs";
 
 const attempt = "d977f4e3-e0e2-43a3-8454-379b269bfb81";
@@ -41,6 +42,43 @@ describe("Billplz sandbox payment authority", () => {
     expect(options.body.toString()).not.toContain("private-secret");
     expect(rpc).toHaveBeenCalledWith("observe", expect.objectContaining({ state: "pending", currency: "MYR" }));
     expect(() => billplzAdapter({ ...terms, environment: "production" })).toThrow();
+  });
+
+  it("pairs collection-enabled methods with supported active retail gateway codes", () => {
+    const method = (code, active) => ({ code, name: code, active });
+    const gateway = (code, category, active = true) => ({ code, category, active });
+    const collection = { payment_methods: [method("fpx", true), method("ocbc", false), method("boost", true),
+      method("duitnow_qr", true), method("billplz", true), method("mgate", true)] };
+    const gateways = { payment_gateways: [
+      gateway("MB2U0227", "fpx"), gateway("OCBC0229", "fpx", false), gateway("B2B1-OCBC0229", "fpx"),
+      gateway("BP-OCBC1", "ocbc"), gateway("BP-FKR01", "billplz"), gateway("BP-RHBQR", "rhbqr"),
+      gateway("BP-BST01", "boost"), gateway("BP-MGATE1", "mgate"), gateway("UNKNOWN", "fpx"),
+    ] };
+    const result = billplzPaymentMethods(collection, gateways);
+    expect(result.gateways_verified).toBe(true);
+    expect(result.checkout.map(item => item.code).sort()).toEqual(["BP-BST01","BP-FKR01","BP-MGATE1","BP-RHBQR","MB2U0227"]);
+    expect(billplzPaymentMethods(collection, null).checkout).toEqual([]);
+  });
+
+  it("uses Bank Code and reference 2 for direct routing and reuses the same bill after a method change", async () => {
+    const directBill = { ...bill, reference_1: "BP-FKR01", reference_2: attempt };
+    const send = vi.fn(async () => Response.json(directBill));
+    const direct = service(send, { ...terms, gateway_code: "BP-FKR01" });
+    const lookup = { order_id: "order", lookup_token: "private" };
+    expect(await direct.payments.start("idamans",null,lookup,true,"BP-FKR01")).toEqual({ state:"pending", hosted_url:bill.url+"?auto_submit=true" });
+    expect(direct.rpc).toHaveBeenCalledWith("start",expect.objectContaining({gateway_code:"BP-FKR01"}));
+    const form = send.mock.calls[0][1].body;
+    expect(form.get("reference_1_label")).toBe("Bank Code");
+    expect(form.get("reference_1")).toBe("BP-FKR01");
+    expect(form.get("reference_2")).toBe(attempt);
+    const signed = { id:bill.id, collection_id:bill.collection_id, amount:"1790", reference_1:"BP-FKR01",reference_2:attempt,paid:"false" };
+    expect(await direct.payments.callback(await callback({...signed,reference_2:"different"}),attempt)).toBe(false);
+    expect(await direct.payments.callback(await callback(signed),attempt)).toBe(true);
+    expect(direct.rpc).toHaveBeenCalledWith("observe",expect.objectContaining({reference:attempt,confirmation_source:"signed_callback"}));
+    send.mockClear();
+    const reused = service(send, { state:"failed",hosted_url:bill.url,direct:false });
+    expect(await reused.payments.start("idamans",null,lookup,true,"BP-BST01")).toEqual({state:"failed",hosted_url:bill.url});
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("returns a pending link without creating another bill, and quarantines ambiguous creation", async () => {

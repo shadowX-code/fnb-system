@@ -19,7 +19,8 @@ export function readCommerceCommand(section, input) {
   if ((!publicShop || code != null) && (typeof code !== "string" || !/^[a-f0-9]{32}$/.test(code))) throw Error();
   if (publicShop && ["storefront_payment", "storefront_slip"].includes(input.action)) throw Error();
   if (input.action === "storefront_start_payment" &&
-      (Object.keys(data).length !== 2 || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(data.order_id ?? "") ||
+      (Object.keys(data).some(key => !["order_id", "lookup_token", ...(publicShop ? ["gateway_code"] : [])].includes(key)) ||
+        (Object.hasOwn(data, "gateway_code") && (typeof data.gateway_code !== "string" || !/^[A-Za-z0-9_-]{2,48}$/.test(data.gateway_code))) || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(data.order_id ?? "") ||
         !/^[0-9a-f]{64}$/.test(data.lookup_token ?? ""))) throw Error();
   if (input.action === "storefront_submit" &&
       (typeof data.quote_token !== "string" || !/^[a-f0-9]{64}$/.test(data.quote_token) ||

@@ -40,7 +40,7 @@ Deno.serve(async (request) => {
       if (failures) console.warn("Payment reconciliation temporarily unavailable", { failures });
       return json({ checked: results.length, failures });
     }
-    if (!["/admin/test", "/admin/reconcile"].includes(path)) return json({ error: "Unavailable" }, 404);
+    if (!["/admin/test", "/admin/reconcile", "/admin/methods"].includes(path)) return json({ error: "Unavailable" }, 404);
     const authorization = request.headers.get("authorization") ?? "";
     if (!/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(authorization) || authorization.length > 8192) return json({ error: "Sign in" }, 401);
     const admin = createClient(url, anonKey, { ...clientOptions, global: { headers: { Authorization: authorization } } });
@@ -61,6 +61,7 @@ Deno.serve(async (request) => {
     const { data, error } = await admin.rpc("feedx_payment_admin", { p_action: "authorize", p_data: { legal_entity_id: input.legal_entity_id } });
     const id = data?.entities?.[0]?.integration_id;
     if (error || !id) return json({ error: "Payment Integrations permission is required" }, 403);
+    if (path === "/admin/methods") return json(await payments.discoverMethods(id));
     if (path === "/admin/test") await payments.test(id);
     else {
       if (!paymentId.test(input.attempt_id ?? "")) return json({ error: "Select a transaction" }, 400);
