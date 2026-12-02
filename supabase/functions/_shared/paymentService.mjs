@@ -8,7 +8,7 @@ function getAdapter(terms, send, report) {
   return adapters[terms.provider](terms, send, report);
 }
 
-/** @param {{callbackBase?: string, makeReturnUrl?: (code: string | null, publicShop: boolean) => string, describeOrder?: (orderNumber: string) => string, send?: typeof fetch, reportCallbackRejection?: (attemptId: string, reason: string) => void}} [options] */
+/** @param {{callbackBase?: string, makeReturnUrl?: (code: string | null, publicShop: boolean, corporate: boolean) => string, describeOrder?: (orderNumber: string) => string, send?: typeof fetch, reportCallbackRejection?: (attemptId: string, reason: string) => void}} [options] */
 export function paymentService(rpc, options = {}) {
   const { callbackBase, makeReturnUrl, describeOrder, send = fetch, reportCallbackRejection } = options;
   async function worker(action, data) {
@@ -42,7 +42,7 @@ export function paymentService(rpc, options = {}) {
     return worker("observe", { ...observation, confirmation_source: confirmationSource });
   }
   return {
-    async start(programme, code, lookup, publicShop = false, gatewayCode = null) {
+    async start(programme, code, lookup, publicShop = false, gatewayCode = null, corporate = false) {
       if (!callbackBase || !makeReturnUrl || !describeOrder) throw Error("Hosted checkout is not configured");
       const terms = await worker("start", { programme, code, lookup, gateway_code: publicShop ? gatewayCode : null });
       if (!terms.attempt_id) return hostedLink(terms, terms.direct === true);
@@ -54,7 +54,7 @@ export function paymentService(rpc, options = {}) {
       try {
         const result = await worker("observe", await adapter.create({
           callbackUrl: callbackBase + "/" + terms.attempt_id,
-          redirectUrl: makeReturnUrl(code, publicShop),
+          redirectUrl: makeReturnUrl(code, publicShop, corporate),
           description: describeOrder(terms.order_number),
         }));
         return hostedLink(result, !!terms.gateway_code);

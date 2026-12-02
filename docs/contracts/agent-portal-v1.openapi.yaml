@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.17.0
+  version: 1.18.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -377,6 +377,12 @@ paths:
         gateways, each with a code, group and label. Send gateway_code with storefront_start_payment to use one.
         An unavailable option or a change on an already-issued bill opens Billplz’s method selector.
         The hosted redirect indicates a return to the shop. FeedX verifies payment separately.
+        New Corporate Staging bills return to its /track route. Legacy bills keep their original provider return URL.
+      parameters:
+        - in: header
+          name: X-FeedX-Storefront-Surface
+          description: Set only by the Shop BFF from its verified hostname. Corporate selects the fixed Corporate Staging bill return URL. An omitted value uses the existing Shop Staging return URL. No client URL is accepted.
+          schema: { enum: [corporate, legacy] }
       requestBody:
         required: true
         content:

@@ -16,10 +16,11 @@ function setup() {
   const commerce = vi.fn().mockResolvedValue({ data: { items: [] } });
   const verifyStorefront = vi.fn().mockResolvedValue(undefined);
   const storefront = vi.fn().mockResolvedValue({ data: { items: [] } });
+  const startStorefrontPayment = vi.fn().mockResolvedValue({ state: "pending" });
   const handler = createPortalHandler({ programmes: new Set(["idamans"]), authenticate, startAuth, verifyAuth,
-    signInPassword, startPassword, completePassword, command, commerce, verifyStorefront, storefront });
+    signInPassword, startPassword, completePassword, command, commerce, verifyStorefront, storefront, startStorefrontPayment });
   return { handler, authenticate, command, startAuth, verifyAuth, signInPassword, startPassword, completePassword,
-    commerce, verifyStorefront, storefront };
+    commerce, verifyStorefront, storefront, startStorefrontPayment };
 }
 
 describe("Agent Portal gateway", () => {
@@ -155,5 +156,25 @@ describe("Agent Portal gateway", () => {
     const quota = await handler(post("storefront", "storefront_submit", reviewed, workload));
     expect(quota.status).toBe(429);
     expect(await quota.text()).not.toContain("Internal rate details");
+  });
+  it("selects the Corporate bill return only for authenticated Public Shop workloads", async () => {
+    const { handler, startStorefrontPayment, verifyStorefront } = setup();
+    const code = "a".repeat(32);
+    const lookup = { order_id: "123e4567-e89b-42d3-a456-426614174000", lookup_token: "b".repeat(64) };
+    const post = (section, surface, data = lookup) => new Request(`${base}/idamans/${section}`, {
+      method: "POST",
+      body: JSON.stringify({ action: "storefront_start_payment", data: { code, ...data } }),
+      headers: { "content-type": "application/json", "x-feedx-storefront-oidc": "e30.e30.e30", "x-feedx-storefront-surface": surface },
+    });
+    verifyStorefront.mockRejectedValueOnce(Error("untrusted workload"));
+    expect((await handler(post("public-shop", "corporate"))).status).toBe(403);
+    expect(startStorefrontPayment).not.toHaveBeenCalled();
+    expect((await handler(post("public-shop", "corporate", { ...lookup, return_url: "https://example.test" }))).status).toBe(400);
+    expect((await handler(post("public-shop", "corporate"))).status).toBe(200);
+    expect(startStorefrontPayment).toHaveBeenLastCalledWith("idamans", code, lookup, true, undefined, true);
+    expect((await handler(post("public-shop", "legacy"))).status).toBe(200);
+    expect(startStorefrontPayment).toHaveBeenLastCalledWith("idamans", code, lookup, true, undefined, false);
+    expect((await handler(post("storefront", "corporate"))).status).toBe(200);
+    expect(startStorefrontPayment).toHaveBeenLastCalledWith("idamans", code, lookup, false, undefined, false);
   });
 });

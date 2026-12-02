@@ -57,8 +57,10 @@ const identity = createPortalIdentity({
 const payments = staging && service ? paymentService((p_action: string, p_data: object) =>
   service.rpc("feedx_payment_worker", { p_action, p_data }), {
   callbackBase: url + "/functions/v1/payment-integrations/callback/billplz",
-  makeReturnUrl: (code: string | null, publicShop: boolean) => {
-    const redirect = new URL(publicShop ? "https://idamans-shop-staging.vercel.app/track" : "https://idamans-agent.vercel.app/shop");
+  makeReturnUrl: (code: string | null, publicShop: boolean, corporate: boolean) => {
+    const origin = corporate ? "https://idamans-staging.vercel.app/track" : publicShop
+      ? "https://idamans-shop-staging.vercel.app/track" : "https://idamans-agent.vercel.app/shop";
+    const redirect = new URL(origin);
     if (code) redirect.searchParams.set("ref", code);
     redirect.searchParams.set("payment", "return");
     return redirect.href;
