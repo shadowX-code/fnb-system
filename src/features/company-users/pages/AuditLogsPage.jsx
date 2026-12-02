@@ -15,6 +15,8 @@ import {
   UserCog,
   X,
 } from "lucide-react";
+import AdminUnderlineTabs from "../../../components/navigation/AdminUnderlineTabs.jsx";
+import OperationalEmailMonitor from "./OperationalEmailMonitor.jsx";
 import PageHeader from "../../../components/layout/PageHeader.jsx";
 import Card from "../../../components/ui/Card.jsx";
 import Badge from "../../../components/ui/Badge.jsx";
@@ -600,7 +602,12 @@ function AuditEventRow({ row, outletNameById, onOpen }) {
   );
 }
 
+const showEmailMonitor = import.meta.env.VITE_SUPABASE_URL === "https://ujkzdaaadnvcfayuldmh.supabase.co";
+const auditTabs = [{ value: "audit", label: "Activity" }, { value: "email", label: "Transactional Email" }];
+
 export default function AuditLogsPage({ auth, ui, store }) {
+  const [section, setSection] = useState("audit");
+  const emailOpen = showEmailMonitor && section === "email";
   const [query, setQuery] = useState("");
   const [quickFilter, setQuickFilter] = useState("all");
   const [auditRowsLive, setAuditRowsLive] = useState([]);
@@ -613,6 +620,7 @@ export default function AuditLogsPage({ auth, ui, store }) {
   ), [store?.outlets]);
 
   useEffect(() => {
+    if (emailOpen) return undefined;
     let ignore = false;
     async function loadAuditLogs() {
       setLoading(true);
@@ -631,7 +639,7 @@ export default function AuditLogsPage({ auth, ui, store }) {
     return () => {
       ignore = true;
     };
-  }, []);
+  }, [emailOpen]);
 
   const rows = useMemo(() => {
     const search = query.trim().toLowerCase();
@@ -673,7 +681,7 @@ export default function AuditLogsPage({ auth, ui, store }) {
         section="System"
         title="Audit Logs"
         description="Track only security-sensitive, permission-sensitive, data-changing, and business-critical actions."
-        actions={(
+        actions={!emailOpen && (
           <button
             className="btn-secondary"
             type="button"
@@ -685,6 +693,8 @@ export default function AuditLogsPage({ auth, ui, store }) {
         )}
       />
 
+      {showEmailMonitor && <AdminUnderlineTabs value={section} onChange={setSection} tabs={auditTabs} ariaLabel="Audit log sections" />}
+      {emailOpen ? <OperationalEmailMonitor /> : <div className="space-y-4" role={showEmailMonitor ? "tabpanel" : undefined}>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <AuditKpiCard type="security" value={kpis.security} />
         <AuditKpiCard type="access" value={kpis.access} />
@@ -756,6 +766,7 @@ export default function AuditLogsPage({ auth, ui, store }) {
       </Card>
 
       <AuditDetailDrawer row={selectedAudit} onClose={() => setSelectedAudit(null)} />
+      </div>}
     </div>
   );
 }

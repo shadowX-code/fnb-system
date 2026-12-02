@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { Webhook } from "npm:standardwebhooks@1.0.0";
 import { authBrand, authMessages, resendProvider, stagingDeliveryEvent, workflowMessage } from "./mail.mjs";
 
@@ -28,6 +29,28 @@ function singleMailbox(value: unknown): value is string {
   return typeof value === "string" && /^[^\s\x00-\x1f\x7f<>@,;:]+@[^\s\x00-\x1f\x7f<>@,;:]+$/u.test(value);
 }
 
+function workerAuthorized(authorization: string | null, secret: string, route: string) {
+  if (!authorization || !secret) return false;
+  let supplied: string;
+  let expected: string;
+  if (authorization.startsWith("Bearer ")) {
+    supplied = authorization.slice(7);
+    expected = secret;
+  } else {
+    const match = /^FeedX-Scheduler ([0-9]{10})\.([0-9a-f]{64})$/.exec(authorization);
+    if (!match) return false;
+    const [, timestamp, signature] = match;
+    const age = Math.floor(Date.now() / 1000) - Number(timestamp);
+    if (age < -5 || age > 60) return false;
+    supplied = signature;
+    expected = createHmac("sha256", secret).update("feedx-idamans-mail/" + route + "/" + timestamp).digest("hex");
+  }
+  const encoder = new TextEncoder();
+  const suppliedBytes = encoder.encode(supplied);
+  const expectedBytes = encoder.encode(expected);
+  return suppliedBytes.length === expectedBytes.length && timingSafeEqual(suppliedBytes, expectedBytes);
+}
+
 export function createMailHandler(env: (key: string) => string, rpc: Rpc, fetcher = fetch) {
   const base = env("SUPABASE_URL");
   const origins = {
@@ -38,17 +61,21 @@ export function createMailHandler(env: (key: string) => string, rpc: Rpc, fetche
     idamans: ["https://idamans-agent.vercel.app"],
   };
   const allowed = new Set(env("MAIL_QA_RECIPIENT_HASHES").split(",").map((x) => x.trim()).filter(Boolean));
-  const operationalAllowed = new Set(env("MAIL_OPERATIONAL_QA_RECIPIENT_HASHES").split(",").map((x) => x.trim()).filter(Boolean));
+  const operationalAllowed = new Set(env("MAIL_OPERATIONAL_QA_RECIPIENT_HASHES").split(",")
+    .map((hash) => hash.trim()).filter((hash) => /^[0-9a-f]{64}$/.test(hash)));
   const send = resendProvider((brand: string) => env("MAIL_RESEND_" + brand.toUpperCase() + "_KEY"), fetcher);
   return async function handle(req: Request) {
     if (req.method !== "POST" || base !== "https://ujkzdaaadnvcfayuldmh.supabase.co") return reply(404);
     const route = new URL(req.url).pathname.split("/").at(-1);
     try {
-      if (route === "dispatch") {
-        if (
-          env("MAIL_OPERATIONAL_ENABLED") !== "true" || !env("MAIL_WORKER_SECRET") ||
-          req.headers.get("authorization") !== "Bearer " + env("MAIL_WORKER_SECRET")
-        ) return reply(403);
+      if (route === "worker-health" || route === "dispatch") {
+        if (!workerAuthorized(req.headers.get("authorization"), env("MAIL_WORKER_SECRET"), route)) return reply(403);
+        const enabled = env("MAIL_OPERATIONAL_ENABLED") === "true" && operationalAllowed.size > 0;
+        // This authenticated probe never claims jobs or contacts the mail provider.
+        if (route === "worker-health") {
+          return Response.json({ operational_enabled: enabled }, { headers: { "Cache-Control": "no-store" } });
+        }
+        if (!enabled) return reply(403);
         const jobs = await rpc("transactional_email_claim");
         await Promise.all(jobs.map(async (job: any) => {
           let outcome = "suppressed", provider = null;

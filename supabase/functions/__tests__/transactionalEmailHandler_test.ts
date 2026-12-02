@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { Webhook } from "npm:standardwebhooks@1.0.0";
 import { createMailHandler } from "../transactional-email/handler.ts";
 import { withStaffSetupMailRequest } from "../employee-auth-onboarding/staffSetupMail.ts";
@@ -343,4 +343,39 @@ Deno.test("staff onboarding recovery closes its own request after success and re
     }),
   );
   assert.equal(sent, false);
+});
+
+Deno.test("the Staging worker probe authenticates without claiming or sending while recurring delivery is disabled", async () => {
+  const f = fixture({ MAIL_OPERATIONAL_ENABLED: "false", MAIL_OPERATIONAL_QA_RECIPIENT_HASHES: "" });
+  const probe = (credential?: string) => f.handle(new Request(staging + "/worker-health", {
+    method: "POST",
+    headers: credential ? { authorization: "Bearer " + credential } : undefined,
+  }));
+  assert.equal((await probe()).status, 403);
+  assert.equal((await probe("test-workes")).status, 403);
+  const response = await probe("test-worker");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { operational_enabled: false });
+  assert.equal((await f.dispatch()).status, 403);
+  assert.equal((await fixture({ MAIL_OPERATIONAL_QA_RECIPIENT_HASHES: "" }).dispatch()).status, 403);
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.sent, []);
+});
+
+Deno.test("scheduler signatures are short lived, bound to their route, and accepted without enabling delivery", async () => {
+  const f = fixture({ MAIL_OPERATIONAL_ENABLED: "false" });
+  const now = Math.floor(Date.now() / 1000);
+  const signed = (route: string, timestamp = now) => "FeedX-Scheduler " + timestamp + "." +
+    createHmac("sha256", "test-worker").update("feedx-idamans-mail/" + route + "/" + timestamp).digest("hex");
+  const probe = (authorization: string, route = "worker-health") => f.handle(new Request(staging + "/" + route, {
+    method: "POST",
+    headers: { authorization },
+  }));
+  assert.equal((await probe(signed("worker-health"))).status, 200);
+  assert.equal((await probe(signed("dispatch"))).status, 403);
+  assert.equal((await probe(signed("worker-health", now - 61))).status, 403);
+  assert.equal((await probe(signed("worker-health", now + 6))).status, 403);
+  assert.equal((await probe(signed("dispatch"), "dispatch")).status, 403);
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.sent, []);
 });

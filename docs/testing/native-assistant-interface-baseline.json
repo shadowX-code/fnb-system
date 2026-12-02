@@ -438,7 +438,7 @@
     "src/features/space-station/SpaceStationPage.jsx": "e1c2ff4713c0bba5927a181ab18610de078c45f137e3dae591ad80a4fd01ade9",
     "src/lib/supabase.ts": "a78b6c231c9517463a30bb61c27601ac54f0f078dc067ce4124eb2d3d45acb8c",
     "src/services/assetTrackingService.js": "dbfd75ba2d7b92759614884168d71b467301e79c80a8732b53b28a8c6f27395f",
-    "src/services/auditLogService.js": "493aba03d3ae44b8900b4d9683ac9129f658f5233be419a746f1912e60f6524a",
+    "src/services/auditLogService.js": "850098b14f301a7c7caff5f354abdb53b71c6b604c425f85e9c560da639efaa3",
     "src/services/brandService.js": "1afcb16fa77737f8f8a57aca25935a48487e5f27e4ecaf9f5ff7295b26574f77",
     "src/services/crewService.js": "e9bac50e9e1583aff4578e2383b4aa068c36379f1c4a698b1903808eb39d7ab8",
     "src/services/departmentService.js": "f7a46efc24f28797f6d6ea016df69faca2fdb64353c50440adf89e08d79f3177",
@@ -1145,6 +1145,7 @@
     "supabase/migrations/20261201115955_agentship_order_workspace_trade_entry.sql": "35be1229034d64fde3d6e1d3534512c3f95f76f5a8f82b6d73129a89cbb9b039",
     "supabase/migrations/20261201125943_agentship_settlement_operations.sql": "ee9b77e74819689ff42c58d7fec7211ef354e07d7971a6bb4b3211df0acc8eda",
     "supabase/migrations/20261201133647_agentship_customer_referral_checkout.sql": "22995b630aee8e38e3fcc59a024af3019259124cff7e61885c258ad85b2b6cc8",
-    "supabase/migrations/20261202095000_shared_payment_integrations.sql": "965a4de03d31b9b7cc17fca01ae721eb6f558c070bbb36c7795a3dd0b25ae2a8"
+    "supabase/migrations/20261202095000_shared_payment_integrations.sql": "965a4de03d31b9b7cc17fca01ae721eb6f558c070bbb36c7795a3dd0b25ae2a8",
+    "supabase/migrations/20261202171000_idamans_operational_email_admin_health.sql": "40c531bf675c0ca83ba42e49607478d2eef860eb559537d1c29988ec9027c3f5"
   }
 }

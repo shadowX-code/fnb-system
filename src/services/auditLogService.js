@@ -22,6 +22,12 @@ function mapAudit(row) {
 }
 
 export const auditLogService = {
+  async readOperationalEmailHealth(status) {
+    const { data, error } = await supabase.rpc("transactional_email_admin_health", { p_status: status });
+    throwSupabaseError("audit_logs.operational_email", error);
+    return data;
+  },
+
   async listAuditLogs() {
     const { data, error } = await supabase
       .from("audit_logs")
