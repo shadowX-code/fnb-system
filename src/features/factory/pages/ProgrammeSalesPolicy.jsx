@@ -1,3 +1,4 @@
+import { affiliateSalesRebate, salesModes } from "../utils/agentshipLabels.js";
 import MultiSelectField from "../../../components/forms/MultiSelectField.jsx";
 import AdminSettingsSection, { AdminSettingRow } from "../../../components/layout/AdminSettingsSection.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
@@ -59,8 +60,8 @@ export default function ProgrammeSalesPolicy({ settings, paymentPolicy, referral
         onChange={settlement_cycle => update({ settlement_cycle })} />,
     },
     {
-      mode: "referral", channel: "Customer Referral", eligibility: "Attributed customer orders", minimum: "1",
-      deadline: <NumberField label="Customer Referral payment deadline (hours)" max={168} describedBy="programme-payment-window"
+      mode: "referral", channel: salesModes.referral, eligibility: "Attributed customer orders", minimum: "1",
+      deadline: <NumberField label="Affiliate Sales payment deadline (hours)" max={168} describedBy="programme-payment-window"
         value={settings.referral_payment_deadline_hours ?? 24}
         onChange={referral_payment_deadline_hours => update({ referral_payment_deadline_hours })} />,
       settlement: "Monthly rewards",
@@ -87,11 +88,11 @@ export default function ProgrammeSalesPolicy({ settings, paymentPolicy, referral
     { channel: "Wholesale", rank: "Included", rebate: "Included", basis: "Delivered and paid" },
     { channel: "Consignment", rank: consignmentDisabled ? disabledText : "Included",
       rebate: consignmentDisabled ? disabledText : "Included", basis: "Confirmed sale and settled" },
-    { channel: "Customer Referral",
-      rank: <EligibilityToggle label="Count referral sales towards rank" disabled={disabled}
+    { channel: salesModes.referral,
+      rank: <EligibilityToggle label="Count Affiliate Sales towards rank" disabled={disabled}
         checked={settings.referral_rank_qualification ?? settings.referral_rebate}
         onChange={referral_rank_qualification => update({ referral_rank_qualification })} />,
-      rebate: <EligibilityToggle label="Customer Referral rebate" disabled={disabled} checked={settings.referral_rebate}
+      rebate: <EligibilityToggle label={affiliateSalesRebate} disabled={disabled} checked={settings.referral_rebate}
         onChange={referral_rebate => update({ referral_rebate })} />,
       basis: "Delivered and paid" },
     { channel: "Dropshipping",
@@ -132,7 +133,7 @@ export default function ProgrammeSalesPolicy({ settings, paymentPolicy, referral
       <div className="space-y-1 type-caption text-text-secondary">
         <p id="programme-payment-window">The deadline starts when payment opens. A rejected slip restarts the window.</p>
         <p>Bank Transfer requires manual evidence verification. Online Payment is verified by the provider. Checkout also requires a configured payment method.</p>
-        <p>Consignment uses Bank Transfer on issued settlements. Public Shop uses Online Payment. Customer Referral Bank Transfer applies to supported assisted or legacy checkout.</p>
+        <p>Consignment uses Bank Transfer on issued settlements. Public Shop uses Online Payment. Affiliate Sales Bank Transfer applies to supported assisted or legacy checkout.</p>
       </div>
     </AdminSettingsSection>
     <AdminSettingsSection title="Rank & Rebate Eligibility">

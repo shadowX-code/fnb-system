@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { displayAgentshipError, salesModes } from "../utils/agentshipLabels.js";
 import Drawer from "../../../components/ui/Drawer.jsx";
 import Field from "../../../components/forms/AdminFormField.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
@@ -119,9 +120,9 @@ export default function AssistedTradeDrawer({ programme, mode, close, completed 
     try {
       const result = await factoryService.factoryAgentshipTrade(programme, "staff_create_trade", { ...data, request_id: receipt.current.id });
       completed(result);
-    } catch (cause) { setError(cause.message); setPending(false); }
+    } catch (cause) { setError(displayAgentshipError(cause.message)); setPending(false); }
   }
-  return <Drawer title={title} width="xl" eyebrow={consignment ? "Consignment" : referral ? "Customer Referral" : dropshipping ? "Dropshipping" : "Wholesale"} onClose={pending ? undefined : close}
+  return <Drawer title={title} width="xl" eyebrow={salesModes[mode]} onClose={pending ? undefined : close}
     footer={<><button type="button" className="btn-secondary" disabled={pending} onClick={close}>Cancel</button>
       <button type="submit" form="assisted-trade" className="btn-primary" disabled={!canSubmit}>{title}</button></>}>
     <form id="assisted-trade" onSubmit={submit}><fieldset className="space-y-4" disabled={pending}>
@@ -145,8 +146,8 @@ export default function AssistedTradeDrawer({ programme, mode, close, completed 
         quantities={quantities} update={setQuantities} message={message} pending={pending}
         error={Boolean(context.error || (!agent && list.error))} retry={() => setAttempt((n) => n+1)} />
       {validation && <p role="status" className="type-body-sm text-danger">{validation}</p>}
-      {referral && <DashboardSection title="Referral & buyer details" contentClassName="grid gap-3 sm:grid-cols-2">
-        <Field label="Buyer-provided referral code"><input name="code" className="control w-full" required maxLength={32} /></Field>
+      {referral && <DashboardSection title="Affiliate & buyer details" contentClassName="grid gap-3 sm:grid-cols-2">
+        <Field label="Buyer-provided affiliate code"><input name="code" className="control w-full" required maxLength={32} /></Field>
         <Field label="Attribution evidence"><input name="evidence" className="control w-full" required maxLength={1000} /></Field>
         <Field label="Buyer name"><input name="name" className="control w-full" required maxLength={120} /></Field>
         <Field label="Buyer email"><input name="email" type="email" className="control w-full" required maxLength={254} /></Field>

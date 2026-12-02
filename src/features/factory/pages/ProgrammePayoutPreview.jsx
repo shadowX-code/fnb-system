@@ -7,7 +7,8 @@ import AdminUnderlineTabs from "../../../components/navigation/AdminUnderlineTab
 import DataTable from "../../../components/tables/DataTable.jsx";
 import { factoryService } from "../../../services/factoryService.js";
 import { money } from "../utils/factoryFormatters.js";
-import { productLabel, salesModes } from "./ProgrammeProducts.jsx";
+import { productLabel } from "./ProgrammeProducts.jsx";
+import { affiliateCommission, salesModes } from "../utils/agentshipLabels.js";
 
 const channels = Object.entries(salesModes).map(([value, label]) => ({ value, label }));
 const eligibility = {
@@ -53,7 +54,7 @@ function RevenueSplit({ result }) {
 
 function Comparison({ preview, ranks, channel, view, units }) {
   const metrics = [
-    ["retail", view === "total" ? "Reference retail value" : "Reference retail price"], ["channel_amount", channel === "referral" ? "Agent commission" : "Agent price"],
+    ["retail", view === "total" ? "Reference retail value" : "Reference retail price"], ["channel_amount", channel === "referral" ? affiliateCommission : "Agent price"],
     ...(channel === "referral" ? [] : [["margin", "Resale margin"]]),
     ["rate", "Rebate rate"], ["rebate", "Rebate amount"], ["earnings", "Total agent earnings"],
     ["payout", "Company payout"], ["proceeds", "Company net proceeds"], ["split", "Retail revenue split"],
@@ -136,7 +137,7 @@ export default function RankPreview({ policyId, settings, skus, dirty }) {
             <RevenueLegend />
             <Comparison ranks={settings.tiers} preview={preview} channel={channel} view={view} units={units} />
             <p className="type-caption text-text-secondary">{eligibility[channel]} {channel === "referral"
-              ? "Company payout includes commission and any eligible rebate." : "The agent keeps the resale margin. The company pays the eligible rebate."} Agent Referral is excluded.
+              ? "Company payout includes Affiliate Commission and any eligible rebate." : "The agent keeps the resale margin. The company pays the eligible rebate."} Agent Referral is excluded.
               {view === "unit" && " Per-unit amounts use the scenario rebate rate. Line totals round separately."}
               {channel === "dropshipping" && units < settings.dropshipping?.minimum_units && ` The minimum Dropshipping order is ${settings.dropshipping.minimum_units} retail units.`}
               {channel === "wholesale" && units < settings.minimum_wholesale_packs && ` The minimum wholesale order is ${settings.minimum_wholesale_packs} units.`}

@@ -1,4 +1,5 @@
 import ProgrammeAgreements from "./ProgrammeAgreements.jsx";
+import { displayAgentshipError } from "../utils/agentshipLabels.js";
 import ProgrammeFulfilmentSettings from "./ProgrammeFulfilmentSettings.jsx";
 import ProgrammePaymentSettings from "./ProgrammePaymentSettings.jsx";
 import ProgrammeOnlinePayment from "./ProgrammeOnlinePayment.jsx";
@@ -139,7 +140,7 @@ function PolicySettings() {
   }, []);
 
   useEffect(() => {
-    refresh().catch((cause) => setError(cause.message));
+    refresh().catch((cause) => setError(displayAgentshipError(cause.message)));
   }, [refresh]);
 
   const programme = data?.programmes.find((item) => item.id === programmeId) || data?.programmes[0];
@@ -190,9 +191,9 @@ function PolicySettings() {
         setDateError(cause.cause?.message || cause.message);
       } else if (cause.details === "policy_conflict") {
         setRecovery({ id: policy?.id, conflict: true });
-        setError(cause.cause?.message || cause.message);
+        setError(displayAgentshipError(cause.cause?.message || cause.message));
       } else {
-        setError(cause.message);
+        setError(displayAgentshipError(cause.message));
       }
     } finally {
       setBusy(false);
@@ -203,7 +204,7 @@ function PolicySettings() {
     setBusy(true);
     setError("");
     try { await refresh(recovery?.id); }
-    catch (cause) { setError(cause.message); }
+    catch (cause) { setError(displayAgentshipError(cause.message)); }
     finally { setBusy(false); }
   }
 

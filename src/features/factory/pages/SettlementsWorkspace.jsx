@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { affiliateCommission, salesModes } from "../utils/agentshipLabels.js";
 import MonthPickerField from "../../../components/forms/MonthPickerField.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
 import AdminSearchField from "../../../components/forms/AdminSearchField.jsx";
@@ -19,13 +20,12 @@ import useResource from "../hooks/useAgentshipResource.js";
 import { money } from "../utils/factoryFormatters.js";
 
 const tabs = [{ value: "consignment", label: "Consignment" }, { value: "rewards", label: "Reward Payouts" }];
-const rewardLabels = { commission: "Customer Referral", rebate: "Monthly Rebate" };
+const rewardLabels = { commission: affiliateCommission, rebate: "Monthly Rebate" };
 const stage = {
   draft: ["Draft", "pending"], approved: ["Approved", "approved"], outstanding: ["Outstanding", "pending"],
   under_review: ["Payment under review", "submitted"], settled: ["Paid", "verified"], superseded: ["Replaced", "rejected"],
 };
 const paymentSteps = { submitted: "Under review", rejected: "Rejected", verified: "Verified" };
-const names = { wholesale: "Wholesale", consignment: "Consignment", referral: "Customer Referral" };
 const kinds = Object.entries(rewardLabels).map(([value,label]) => ({ value,label }));
 const statuses = { consignment: ["draft","approved","outstanding","under_review","settled"], rewards: ["draft","approved","settled"] };
 const summaryMetrics = {
@@ -94,7 +94,7 @@ function RecordDrawer({ detail, programme, rewards, close, rowAction, DownloadPa
         <FactoryTable mobileLayout="stack" rows={rewards ? row.lines || [] : row.items || []}
           rowKey={line => line.id || [line.source_id,line.mode,line.source_statement_id].join(":")}
           emptyTitle={rewards ? "No qualifying transactions" : "No confirmed sales"} columns={[
-            { key:"source",label:"Transaction",render:l => <><strong>{l.order_number || names[l.mode] || "Confirmed sale"}</strong>
+            { key:"source",label:"Transaction",render:l => <><strong>{l.order_number || salesModes[l.mode] || "Confirmed sale"}</strong>
               {l.line_type === "late_return" && <small className="block text-text-secondary">Late return · {l.source_period?.slice(0,7)}</small>}</> },
             { key:"quantity",label:"Packs",render:l => l.quantity ?? l.quantity_packs ?? "—" },
             { key:"rank",label:"Rank",render:l => l.rank || "—" },
@@ -210,7 +210,7 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
   const rowList = data.data?.items || [];
   const visibleDraftIds = rowList.filter(row => row.status === "draft").map(row => row.id);
   return <div className="space-y-4">
-    <PageHeader section="Agentship" title="Settlements" description={rewards ? "Company payables for Monthly Rebate and Customer Referral." : "Company receivables for confirmed consignment sales."}
+    <PageHeader section="Agentship" title="Settlements" description={rewards ? "Company payables for Monthly Rebate and Affiliate Commission." : "Company receivables for confirmed consignment sales."}
       actions={manage && programme && <button className="btn-primary" type="button" disabled={!data.data || needsClosedMonth} onClick={() => ask("generate")}>Generate Drafts</button>} />
     <AdminUnderlineTabs tabs={tabs} value={family} ariaLabel="Settlements" onChange={value => { setFamily(value); resetScope(); }} />
     <AdminFilterToolbar compact presentation="surface"

@@ -23,7 +23,7 @@ export function AgreementModal({ individual, onClose, onSave, busy, error }) {
       </Field>
       <Field label="Effective from"><FeedXDatePicker placeholder="Select agreement effective date" required disabled={busy}
         value={form.effective_from} onChange={(effective_from) => setForm({ ...form, effective_from })} /></Field>
-      <Field label="Agreement terms">
+      <Field label="Agreement terms" helper="Use Affiliate Sales for customer orders and Agent Referral for agent invitations.">
         <textarea className="control w-full" required maxLength={16000} rows={10} value={form.terms} disabled={busy}
           onChange={(event) => setForm({ ...form, terms: event.target.value })} />
       </Field>

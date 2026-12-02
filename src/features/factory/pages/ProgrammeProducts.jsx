@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { salesModes } from "../utils/agentshipLabels.js";
 import { createPortal } from "react-dom";
 import Drawer from "../../../components/ui/Drawer.jsx";
 import Badge from "../../../components/ui/Badge.jsx";
@@ -8,7 +9,6 @@ import DashboardSection from "../../../components/layout/DashboardSection.jsx";
 import { FactoryTable } from "../components/FactoryDataDisplay.jsx";
 import { money } from "../utils/factoryFormatters.js";
 
-export const salesModes = { wholesale: "Wholesale", consignment: "Consignment", referral: "Customer Referral", dropshipping: "Dropshipping" };
 export const productLabel = (sku) => [sku?.name, sku?.code].filter(Boolean).join(" · ");
 const numberValue = (value) => value === "" ? null : Number(value);
 const emptyProduct = { sku_id: "", qualifying_packs_per_unit: null, reference_price: null, overrides: {} };

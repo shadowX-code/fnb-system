@@ -172,18 +172,18 @@ it("switches rule mode in the cell, restores inheritance and keeps preview input
   const preview = vi.spyOn(factoryService, "readAgentPayoutPreview").mockResolvedValue({ ranks: {}, rebate_eligible: true });
   renderPage(true);
   fireEvent.click(await screen.findByRole("tab", { name: "Ranks" }));
-  const mode = screen.getByRole("button", { name: "Starter Customer Referral pricing mode" });
+  const mode = screen.getByRole("button", { name: "Starter Affiliate Sales pricing mode" });
   fireEvent.click(mode);
   fireEvent.click(screen.getByRole("option", { name: "Commission (RM)" }));
-  expect(screen.getByRole("spinbutton", { name: "Starter Customer Referral (RM)" }).value).toBe("");
+  expect(screen.getByRole("spinbutton", { name: "Starter Affiliate Sales (RM)" }).value).toBe("");
   fireEvent.click(mode);
   fireEvent.click(screen.getByRole("option", { name: "Default (%)" }));
-  expect(screen.getByRole("spinbutton", { name: "Starter Customer Referral (%)" }).value).toBe("20");
+  expect(screen.getByRole("spinbutton", { name: "Starter Affiliate Sales (%)" }).value).toBe("20");
   expect(screen.getByRole("button", { name: "Save Draft" }).disabled).toBe(true);
   const quantity = screen.getByRole("spinbutton", { name: "Quantity (sale units)" });
   expect(quantity.form).toBeNull();
   fireEvent.change(quantity, { target: { value: "3" } });
-  fireEvent.click(screen.getByRole("tab", { name: "Customer Referral" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Affiliate Sales" }));
   await waitFor(() => expect(preview).toHaveBeenLastCalledWith(draft.id, "sku-1", "referral", 3, null, "sales_volume"));
   fireEvent.click(screen.getByRole("tab", { name: "By Rank" }));
   await screen.findByText("Hypothetical rank entitlement");
@@ -197,7 +197,7 @@ it("passes applied product terms and referral eligibility to the existing unsave
   const save = vi.spyOn(factoryService, "saveAgentProgrammePolicy");
   renderPage(true);
   fireEvent.click(await screen.findByRole("tab", { name: "Sales Policy" }));
-  const inclusion = screen.getByRole("switch", { name: /Customer Referral rebate/ });
+  const inclusion = screen.getByRole("switch", { name: /Affiliate Sales Rebate/ });
   expect(inclusion.getAttribute("aria-checked")).toBe("false");
   fireEvent.click(inclusion);
   fireEvent.click(screen.getByRole("tab", { name: "Products" }));
@@ -210,13 +210,13 @@ it("passes applied product terms and referral eligibility to the existing unsave
   fireEvent.change(screen.getByRole("spinbutton", { name: /Qualifying packs per sale unit/ }), { target: { value: "0.5" } });
   fireEvent.change(screen.getByRole("spinbutton", { name: /Reference retail price/ }), { target: { value: "25" } });
   fireEvent.click(screen.getByText(/Advanced Pricing Exceptions/));
-  fireEvent.click(screen.getByRole("button", { name: "Customer Referral", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Affiliate Sales", exact: true }));
   fireEvent.click(screen.getByRole("option", { name: "Fixed commission" }));
-  fireEvent.change(screen.getByRole("spinbutton", { name: "Customer Referral (RM / sale unit)" }), { target: { value: "3" } });
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Affiliate Sales (RM / sale unit)" }), { target: { value: "3" } });
   fireEvent.click(screen.getByRole("button", { name: "Apply changes" }));
   expect(screen.getByText("Custom Pricing")).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: "Ranks" }));
-  fireEvent.click(screen.getByRole("tab", { name: "Customer Referral" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Affiliate Sales" }));
   await waitFor(() => expect(preview).toHaveBeenLastCalledWith(draft.id, "sku-1", "referral", 10, {
     ...draft.settings, referral_rebate: true,
     products: [{ sku_id: "sku-1", qualifying_packs_per_unit: 0.5, reference_price: 25, overrides: { referral: { kind: "fixed", value: 3 } } }],
@@ -297,8 +297,8 @@ it("preserves independent channel rules when saving from another policy tab and 
   expect(sales.getByRole("spinbutton", { name: "Wholesale payment deadline (hours)" }).value).toBe("36");
   expect(sales.getByRole("spinbutton", { name: "Dropshipping minimum order (retail units)" }).value).toBe("2");
   const eligibility = within(screen.getByRole("region", { name: "Rank & Rebate Eligibility" }));
-  const referralRank = eligibility.getByRole("switch", { name: "Count referral sales towards rank" });
-  const referralRebate = eligibility.getByRole("switch", { name: "Customer Referral rebate" });
+  const referralRank = eligibility.getByRole("switch", { name: "Count Affiliate Sales towards rank" });
+  const referralRebate = eligibility.getByRole("switch", { name: "Affiliate Sales Rebate" });
   expect(referralRank.getAttribute("aria-checked")).toBe("true");
   fireEvent.click(referralRank);
   expect(referralRebate.getAttribute("aria-checked")).toBe("true");
@@ -364,13 +364,13 @@ it("edits channel methods in the policy draft and limits menu choices to support
   expect(screen.queryByRole("button", { name: "Online Payment", exact: true })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
   expect(screen.getByRole("button", { name: "Save Draft" }).disabled).toBe(true);
-  expect(screen.getByRole("button", { name: "Customer Referral payment methods: Online Payment + Bank Transfer" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Affiliate Sales payment methods: Online Payment + Bank Transfer" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Use proposed payment methods" }));
-  const referral = screen.getByRole("button", { name: "Customer Referral payment methods: Online Payment" });
+  const referral = screen.getByRole("button", { name: "Affiliate Sales payment methods: Online Payment" });
   fireEvent.click(referral);
   expect(screen.getByRole("button", { name: "Bank Transfer", exact: true }).getAttribute("aria-pressed")).toBe("false");
   fireEvent.click(screen.getByRole("button", { name: "Clear", exact: true }));
-  expect(screen.getByRole("button", { name: "Customer Referral payment methods: None" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Affiliate Sales payment methods: None" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
   await waitFor(() => expect(save).toHaveBeenCalledWith("save", "programme-1", draft, {
     name: draft.name, legal_entity_id: draft.legal_entity_id, effective_from: draft.effective_from,

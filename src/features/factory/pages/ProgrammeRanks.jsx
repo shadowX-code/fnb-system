@@ -5,7 +5,7 @@ import { FactoryTable } from "../components/FactoryDataDisplay.jsx";
 import Drawer from "../../../components/ui/Drawer.jsx";
 import Field from "../../../components/forms/AdminFormField.jsx";
 import { createPortal } from "react-dom";
-import { salesModes } from "./ProgrammeProducts.jsx";
+import { salesModes } from "../utils/agentshipLabels.js";
 
 function effectiveRule(settings, rank, mode) {
   const percent = rank.pricing_percent?.[mode];

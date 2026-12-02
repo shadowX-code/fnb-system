@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { salesModes } from "../utils/agentshipLabels.js";
 import useResource from "../hooks/useAgentshipResource.js";
 import SettlementsWorkspace from "./SettlementsWorkspace.jsx";
 import AssistedTradeDrawer from "./AssistedTradeDrawer.jsx";
@@ -26,13 +27,13 @@ import { earningsActions, settlementActions, tradeActions } from "./factoryAgent
 
 const pages = {
   overview: ["Overview", "Sales, open work and stock exposure across this programme."],
-  orders: ["Orders", "Review payment, fulfilment and delivery for Wholesale, Dropshipping, Direct Sales and Customer Referral."],
+  orders: ["Orders", "Review payment, fulfilment and delivery for Wholesale, Dropshipping, Direct Sales and Affiliate Sales."],
   consignment: ["Consignment", "Track requests, batch custody, confirmed sales and stock adjustments."],
 };
 const path = "/factory/agent-programme/";
 const moneyFormatter = new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" });
 const money = (value) => value == null ? "—" : moneyFormatter.format(Number(value));
-const modeLabels = { wholesale: "Wholesale", dropshipping: "Dropshipping", consignment: "Consignment", referral: "Customer Referral", direct: "Direct Sales", agent_referral: "Agent Referral" };
+const modeLabels = { ...salesModes, customer_referral: salesModes.referral, direct: "Direct Sales", agent_referral: "Agent Referral" };
 const label = (value) => modeLabels[value] || (value ? String(value).replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase()) : "—");
 const wholesaleReview = {
   shipping_quote_required: ["Shipping quote under review", "Confirm the shipping fee. FeedX will recheck eligibility automatically."],
@@ -268,7 +269,7 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
     <LoadingError error={detail.error} retry={() => setRetry((current) => current + 1)} />
     {row && <div className="space-y-5">
       {isOrder ? <OrderDetailSections row={row} programme={programme} /> : <dl className="grid gap-3 sm:grid-cols-3">
-        {[["Agent", agent(row)], ["Buyer",row.customer_snapshot?.name], ["Created by",row.staff_name], ["Source",row.assistance && label(row.assistance.source)], ["Fulfilment details",row.assistance?.fulfilment], ["Notes",row.assistance?.notes], ["Referral evidence",row.assistance?.attribution_evidence], ["Status", <StatusBadge status={tradeStatus(row)} />],
+        {[["Agent", agent(row)], ["Buyer",row.customer_snapshot?.name], ["Created by",row.staff_name], ["Source",row.assistance && label(row.assistance.source)], ["Fulfilment details",row.assistance?.fulfilment], ["Notes",row.assistance?.notes], ["Affiliate attribution evidence",row.assistance?.attribution_evidence], ["Status", <StatusBadge status={tradeStatus(row)} />],
           [row.mode === "consignment" ? "Stock value" : row.fulfilment ? "Product subtotal" : "Amount", money(row.total ?? row.total_amount ?? row.amount)], ["Created", date(row.created_at)],
           ["Outstanding", money(row.outstanding)], ["Fulfilment status", row.mode && label(row.fulfilment_status || state)],
           ["Fulfilment method", row.fulfilment && (pickup ? "Self Pickup" : "Delivery")],
@@ -384,7 +385,7 @@ function OrderDetailSections({ row, programme }) {
       ["Collection contact",pickup?.contact], ["Collection instructions",pickup?.instructions],
       ["Warehouse dispatch",row.dispatch_number],["Sales source",label(row.mode)],["Carrier",row.carrier],["Tracking reference",row.tracking_reference],["Staff order source",row.assistance?.source && label(row.assistance.source)],
       ["Recorded by",row.staff_name], ["Fulfilment notes",row.assistance?.fulfilment], ["Notes",row.assistance?.notes],
-      ["Referral evidence",row.assistance?.attribution_evidence],
+      ["Affiliate attribution evidence",row.assistance?.attribution_evidence],
     ]} /></DashboardSection>
     <DashboardSection title="Payment history">
       {(row.payment_history || (row.payment ? [row.payment] : [])).length ?
@@ -499,7 +500,7 @@ function openWarehouse(row) {
   window.location.assign("/factory/warehouse/dispatch?" + query);
 }
 
-const orderTabs = [{ value: "wholesale", label: "Wholesale" }, { value: "dropshipping", label: "Dropshipping" }, { value: "direct", label: "Direct Sales" }, { value: "referral", label: "Customer Referral" }];
+const orderTabs = [{ value: "wholesale", label: "Wholesale" }, { value: "dropshipping", label: "Dropshipping" }, { value: "direct", label: "Direct Sales" }, { value: "referral", label: salesModes.referral }];
 const lists = {
   orders: { list: "order_list", detail: "order_detail", noun: "orders" },
   consignment: { list: "consignment_list", detail: "consignment_detail", noun: "consignment requests" },

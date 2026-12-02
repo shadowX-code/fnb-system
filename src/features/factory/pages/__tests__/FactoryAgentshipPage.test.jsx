@@ -166,7 +166,7 @@ describe("Staff trade catalogue states", () => {
     expect(screen.queryByText("Minimum order")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Order source/ }));
     fireEvent.click(screen.getByRole("option", { name: "Phone" }));
-    for (const [label, value] of [["Buyer-provided referral code","fixture-code"],["Attribution evidence","Buyer message"],
+    for (const [label, value] of [["Buyer-provided affiliate code","fixture-code"],["Attribution evidence","Buyer message"],
       ["Buyer name","Test buyer"],["Buyer email","buyer@example.test"],["Delivery address","Fixture address"]]) {
       fireEvent.change(screen.getByLabelText(label), { target: { value } });
     }
