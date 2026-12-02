@@ -147,9 +147,11 @@ export default function DispatchBatchAllocationModal({ item, sku, batches, unava
           </div>
         ) : null}
         {!error && <FactoryDataSurface>
-          <FactoryTable mobileLayout="stack" columns={columns} rowKey={batch => batch.batch_id} rows={batches}
-            loading={loading} emptyTitle="No Available Batches"
-            emptyDescription={allowExpired ? "No active Finished Goods batches have available pack balance." : "No active, unexpired Finished Goods batches have available pack balance."} />
+          {loading && !batches.length
+            ? <p role="status" className="p-4 type-body-sm text-text-secondary">Loading available batches...</p>
+            : <FactoryTable mobileLayout="stack" columns={columns} rowKey={batch => batch.batch_id} rows={batches}
+              loading={loading} emptyTitle="No Available Batches"
+              emptyDescription={allowExpired ? "No active Finished Goods batches have available pack balance." : "No active, unexpired Finished Goods batches have available pack balance."} />}
         </FactoryDataSurface>}
 
         {hasCurrentAvailability && shortage > 0 ? <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">Only {quantity(resolvedAvailableToThisLine, pluralizePackagingType(packagingTypeLabel(sku), resolvedAvailableToThisLine).toLowerCase())} {resolvedAvailableToThisLine === 1 ? "is" : "are"} available. {isStockCheck ? "Review batch reconciliation before submitting." : "Review stock availability before continuing."}</div> : null}
