@@ -6,7 +6,7 @@ const operations = {
     "consignment_settlement_payment", "payments_workspace", "trade_payment_instructions", "trade_fulfilment_options", "trade_payment_slip",
   ]),
   earnings: new Set(["earnings_dashboard", "earnings_statement", "referral_link", "notification_read", "agent_invitation", "simulate"]),
-  storefront: new Set(["storefront_catalogue", "storefront_quote", "storefront_submit", "storefront_status", "storefront_payment", "storefront_slip"]),
+  storefront: new Set(["storefront_catalogue", "storefront_quote", "storefront_submit", "storefront_status", "storefront_payment", "storefront_slip", "storefront_start_payment"]),
 };
 
 export function readCommerceCommand(section, input) {
@@ -15,6 +15,9 @@ export function readCommerceCommand(section, input) {
   if (section !== "storefront") return { action: input.action, data: input.data };
   const { code, ...data } = input.data;
   if (typeof code !== "string" || !/^[a-f0-9]{32}$/.test(code)) throw Error();
+  if (input.action === "storefront_start_payment" &&
+      (Object.keys(data).length !== 2 || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(data.order_id ?? "") ||
+        !/^[0-9a-f]{64}$/.test(data.lookup_token ?? ""))) throw Error();
   if (input.action === "storefront_submit" &&
       (typeof data.quote_token !== "string" || !/^[a-f0-9]{64}$/.test(data.quote_token) ||
         !data.fulfilment || typeof data.fulfilment !== "object" || !["delivery", "pickup"].includes(data.fulfilment.method))) throw Error();

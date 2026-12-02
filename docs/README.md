@@ -13,6 +13,8 @@ Choose by durable ownership: architecture docs own cross-domain foundations; dom
 - [`architecture/platform.md`](architecture/platform.md): workspace/module ownership, shared shell, canonical and compatibility routes, delivery/worktree procedures, and major system boundaries.
 - [`architecture/trusted-authorities.md`](architecture/trusted-authorities.md): server authority, RLS, grants, Admin and Crew security boundaries, immutability, versions, snapshots, and audit.
 
+- [`architecture/payment-integrations.md`](architecture/payment-integrations.md): Legal Entity payment connections, Billplz sandbox setup, expiry and reconciliation.
+
 ## Canonical Domains
 
 ### Marketing

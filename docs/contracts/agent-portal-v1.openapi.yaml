@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.14.0
+  version: 1.15.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -352,7 +352,7 @@ paths:
       security:
         - stagingStorefrontWorkload: []
       summary: Quote and submit guest Customer Referral orders and track their payment and fulfilment.
-      description: Catalogue and quote require only a valid referral link. Submit requires the accepted quote token and a guest lookup token. Order status, slip submission and slip download require the matching order ID and guest lookup token. No Agent session is used.
+      description: Catalogue and quote require only a valid referral link. Submit requires the accepted quote token and a guest lookup token. Order status, online payment start, slip submission and slip download require the matching order ID and guest lookup token. Online orders do not accept slips. For online orders, status includes payment_method, online_payment_status and can_start_online_payment. Start payment returns state and an optional sandbox hosted_url. A browser redirect does not confirm payment. No Agent session is used.
       requestBody:
         required: true
         content:
@@ -732,7 +732,7 @@ components:
       additionalProperties: false
       required: [action, data]
       properties:
-        action: { enum: [storefront_catalogue, storefront_quote, storefront_submit, storefront_status, storefront_payment, storefront_slip] }
+        action: { enum: [storefront_catalogue, storefront_quote, storefront_submit, storefront_status, storefront_payment, storefront_slip, storefront_start_payment] }
         data:
           type: object
           required: [code]

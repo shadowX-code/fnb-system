@@ -1,3 +1,4 @@
+import { paymentService } from "../_shared/paymentService.mjs";
 import { createClient, type AdminUserAttributes } from "https://esm.sh/@supabase/supabase-js@2.105.4";
 import { verifyVercelOidcToken } from "npm:@vercel/oidc@4.0.7";
 import { createPortalIdentity, stagingAgentEmailAccess } from "./identity.mjs";
@@ -53,6 +54,10 @@ const identity = createPortalIdentity({
     return data;
   },
 });
+const payments = staging && service ? paymentService((p_action: string, p_data: object) =>
+  service.rpc("feedx_payment_worker", { p_action, p_data }), {
+  callbackBase: url + "/functions/v1/payment-integrations/callback/billplz",
+}) : null;
 Deno.serve(createPortalHandler({
   programmes,
   ...identity,
@@ -68,5 +73,6 @@ Deno.serve(createPortalHandler({
       audience: "https://vercel.com/shadowxs-projects-5e91a0d4",
     });
   },
+  startStorefrontPayment: payments?.start,
   storefront: (parameters: Record<string, unknown>) => service!.rpc("factory_agent_referral_storefront", parameters),
 }));

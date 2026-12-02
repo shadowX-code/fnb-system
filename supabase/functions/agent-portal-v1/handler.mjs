@@ -94,7 +94,7 @@ async function readJson(request, trade = false) {
 
 export function createPortalHandler({
   programmes, authenticate, startAuth, verifyAuth, signInPassword, startPassword, completePassword,
-  command, commerce, verifyStorefront, storefront,
+  command, commerce, verifyStorefront, storefront, startStorefrontPayment,
 }) {
   return async (request) => {
     const request_id = crypto.randomUUID();
@@ -242,6 +242,14 @@ export function createPortalHandler({
         intent = readCommerceCommand(action, await readJson(request, true));
       } catch {
         return error(400, "invalid_request", "Check the request fields.");
+      }
+      if (intent.action === "start_payment") {
+        if (!startStorefrontPayment) return unavailable();
+        try {
+          return json(200, await startStorefrontPayment(programme, intent.code, intent.data));
+        } catch (cause) {
+          return cause?.code === "P0002" ? error(404, "not_found", "This order is unavailable.") : unavailable();
+        }
       }
       return reply(() => storefront({ p_slug: programme, p_code: intent.code, p_action: intent.action, p_data: intent.data }), "storefront_" + intent.action);
     }

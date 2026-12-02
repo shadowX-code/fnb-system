@@ -1,0 +1,93 @@
+import { describe, expect, it, vi } from "vitest";
+import { billplzAdapter, billplzCallback, paymentService } from "../_shared/paymentService.mjs";
+
+const attempt = "d977f4e3-e0e2-43a3-8454-379b269bfb81";
+const key = "disposable-sandbox-test-key";
+const terms = {
+  attempt_id: attempt, provider: "billplz", environment: "staging", signing_key: key, api_key: "qa-only",
+  amount_minor: 1790, currency: "MYR", merchant_reference: "qa-collection", order_number: "AG-QA",
+  buyer_name: "QA", buyer_email: "qa@example.test", due_at: "2090-01-01T00:00:00Z",
+};
+const bill = { id: "QAtest1", collection_id: "qa-collection", reference_1: attempt, amount: 1790, paid_amount: 0,
+  paid: false, state: "due", url: "https://www.billplz-sandbox.com/bills/QAtest1" };
+
+function service(send, input = terms) {
+  const rpc = vi.fn(async (action, data) => ({ data: action === "observe" ? { state: data.state, hosted_url: data.hosted_url } : input }));
+  return { rpc, payments: paymentService(rpc, { send, callbackBase: "https://staging.example.test/callback" }) };
+}
+async function callback(fields, changed = {}) {
+  const encoder = new TextEncoder();
+  const hmac = await crypto.subtle.importKey("raw", encoder.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const message = Object.entries(fields).sort(([a], [b]) => a < b ? -1 : 1).map(([k,v]) => k + v).join("|");
+  const signature = Buffer.from(await crypto.subtle.sign("HMAC", hmac, encoder.encode(message))).toString("hex");
+  return new Request("https://staging.example.test", { method: "POST", body: new URLSearchParams({ ...fields, ...changed, x_signature: signature }) });
+}
+
+describe("Billplz sandbox payment authority", () => {
+  it("creates the canonical amount and keeps the private tracking token out of Billplz URLs", async () => {
+    const send = vi.fn(async () => Response.json(bill));
+    const { payments, rpc } = service(send);
+    expect(await payments.start("idamans", "public-ref", { lookup_token: "private-secret" })).toEqual({ state: "pending", hosted_url: bill.url });
+    const [url, options] = send.mock.calls[0];
+    expect(url).toBe("https://www.billplz-sandbox.com/api/v3/bills");
+    expect(options.body.get("amount")).toBe("1790");
+    expect(options.body.get("reference_1")).toBe(attempt);
+    expect(options.body.get("deliver")).toBe("false");
+    expect(options.body.toString()).not.toContain("private-secret");
+    expect(rpc).toHaveBeenCalledWith("observe", expect.objectContaining({ state: "pending", currency: "MYR" }));
+    expect(() => billplzAdapter({ ...terms, environment: "production" })).toThrow();
+  });
+
+  it("returns a pending link without creating another bill, and quarantines ambiguous creation", async () => {
+    const send = vi.fn(async () => { throw Error("network timeout"); });
+    const pending = service(send, { state: "pending", hosted_url: bill.url });
+    expect(await pending.payments.start("idamans", "ref", {})).toEqual({ state: "pending", hosted_url: bill.url });
+    expect(send).not.toHaveBeenCalled();
+    const ambiguous = service(send);
+    expect(await ambiguous.payments.start("idamans", "ref", {})).toEqual({ state: "uncertain" });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(ambiguous.rpc).toHaveBeenLastCalledWith("observe", { attempt_id: attempt, state: "uncertain" });
+  });
+
+  it("verifies the documented form encoding and rejects modified inputs", async () => {
+    const fields = { id: "zq0tm2wc", collection_id: "yhx5t1pp", paid: "true", state: "paid", amount: "100", paid_amount: "100",
+      due_at: "2018-9-27", email: "[email protected]", mobile: "", name: "TESTER",
+      url: "http://www.billplz-sandbox.com/bills/zq0tm2wc", paid_at: "2018-09-27 15:15:09 +0800" };
+    expect(await billplzCallback(await callback(fields), key)).toEqual(fields);
+    expect(await billplzCallback(await callback(fields, { paid_amount: "999" }), key)).toBeNull();
+  });
+
+  it("uses the bill lookup after a signed callback and validates merchant, reference, amount and currency", async () => {
+    const paid = { ...bill, paid: true, state: "paid", paid_amount: 1790, paid_at: "2026-12-02 09:13:30 +0800" };
+    const fields = { id: bill.id, collection_id: bill.collection_id, amount: "1790", paid: "true" };
+    const send = vi.fn(async () => Response.json(paid));
+    const { payments, rpc } = service(send);
+    expect(await payments.callback(await callback(fields, { amount: "10" }), attempt)).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(await payments.callback(await callback(fields), attempt)).toBe(true);
+    expect(rpc).toHaveBeenLastCalledWith("observe", expect.objectContaining({
+      provider_id: bill.id, state: "paid", paid_amount_minor: 1790, paid_at: "2026-12-02T01:13:30.000Z",
+    }));
+    for (const changed of [{ collection_id: "different" }, { reference_1: "another-order" }, { amount: 13 }, { currency: "USD" }]) {
+      const invalid = service(async () => Response.json({ ...paid, ...changed }));
+      await expect(invalid.payments.callback(await callback(fields), attempt)).rejects.toThrow();
+      expect(invalid.rpc).not.toHaveBeenCalledWith("observe", expect.anything());
+    }
+  });
+
+  it("resumes a failed bill while open and checks a payment that races bill expiry", async () => {
+    const fields = { id: bill.id, collection_id: bill.collection_id, amount: "1790", paid: "false", transaction_status: "failed" };
+    const failed = service(async () => Response.json(bill));
+    expect(await failed.payments.callback(await callback(fields), attempt)).toBe(true);
+    expect(failed.rpc).toHaveBeenLastCalledWith("observe", expect.objectContaining({ state: "failed", hosted_url: bill.url }));
+    const closing = service(vi.fn()
+      .mockResolvedValueOnce(Response.json(bill))
+      .mockResolvedValueOnce(new Response(null, { status: 422 }))
+      .mockResolvedValueOnce(Response.json({ ...bill, paid: true, paid_amount: 1790, state: "paid", paid_at: "2026-12-02T01:13:30Z" })),
+    { ...terms, provider_id: bill.id, due_at: "2026-12-01T00:00:00Z" });
+    expect((await closing.payments.reconcile(attempt)).state).toBe("paid");
+    const closed = service(vi.fn().mockResolvedValueOnce(Response.json(bill)).mockResolvedValueOnce(Response.json({})),
+      { ...terms, provider_id: bill.id, due_at: "2026-12-01T00:00:00Z" });
+    expect((await closed.payments.reconcile(attempt)).state).toBe("closed");
+  });
+});

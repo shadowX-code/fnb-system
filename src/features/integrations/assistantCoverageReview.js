@@ -461,6 +461,13 @@ export const assistantCoverageReview = {
       "supabase/functions/_shared/marketing/gapReads.js"
     ]
   },
+  "payment_integrations": {
+    "classification": "not_applicable",
+    "available": "Payment Integrations is an Admin-only merchant and reconciliation surface.",
+    "missing": "Merchant configuration, credentials and provider reconciliation are outside Native Assistant access.",
+    "reads": [],
+    "evidence": ["src/features/integrations/PaymentIntegrationsPage.jsx"]
+  },
   "external_agents": {
     "classification": "not_applicable",
     "available": "AI Integrations is a management surface for Native Assistant policies and independent external-agent access.",

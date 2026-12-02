@@ -521,6 +521,102 @@ begin
     assert public.factory_agentship_fulfilment_settings(programme)->>'revision'='0';
     assert public.factory_agentship_fulfilment_settings(programme,prov)->>'revision'='1';
     declare
+      merchant uuid;
+      order_ref uuid;
+      expiring_order uuid;
+      paid_dispatch uuid;
+      attempt_ref uuid;
+      lookup_key text:=repeat('e',64);
+      cart jsonb:=jsonb_build_object('items',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',1)),
+        'fulfilment',jsonb_build_object('method','delivery','address',address));
+      buyer jsonb:='{"name":"QA Online","email":"guest-online@example.test"}';
+      checkout jsonb;
+      start_input jsonb;
+      observation jsonb;
+      admin_claims text:=current_setting('request.jwt.claims');
+    begin
+      assert not has_function_privilege('authenticated','public.feedx_payment_worker(text,jsonb)','execute');
+      assert not has_function_privilege('anon','public.feedx_payment_admin(text,jsonb)','execute');
+      assert not has_table_privilege('authenticated','feedx_integrations.payment_integrations','select');
+      checkout:=public.feedx_payment_admin('save',jsonb_build_object('legal_entity_id',entity,'merchant_reference','sandbox-'||suffix,
+        'api_key','fixture-billplz-api-key','signing_key','fixture-billplz-signing-key'));
+      merchant:=(checkout#>>'{entities,0,integration_id}')::uuid;
+      assert checkout::text not like '%fixture-billplz-%';
+      begin
+        perform public.feedx_payment_admin('enable',jsonb_build_object('legal_entity_id',entity,'revision',1));
+        raise exception 'Untested merchant was enabled.';
+      exception when object_not_in_prerequisite_state then null; end;
+      perform set_config('request.jwt.claims','{"role":"service_role"}',true);
+      perform public.feedx_payment_worker('test_finish',jsonb_build_object('integration_id',merchant,'revision',1));
+      perform set_config('request.jwt.claims',admin_claims,true);
+      perform public.feedx_payment_admin('enable',jsonb_build_object('legal_entity_id',entity,'revision',1));
+      assert public.factory_agent_referral_storefront(slug,code,'catalogue')->>'payment_method'='online';
+      cart:=cart||jsonb_build_object('quote_token',public.factory_agent_referral_storefront(slug,code,'quote',cart)->>'token',
+        'lookup_token',lookup_key,'customer',buyer);
+      checkout:=public.factory_agent_referral_storefront(slug,code,'submit',cart||jsonb_build_object('request_id',gen_random_uuid()));
+      order_ref:=(checkout->>'order_id')::uuid;
+      assert checkout->>'payment_method'='online' and checkout->>'can_submit_payment'='false' and checkout->>'can_start_online_payment'='true';
+      assert (checkout->>'payable_total')::numeric=28.50;
+      start_input:=jsonb_build_object('programme',slug,'code',code,'lookup',jsonb_build_object('order_id',order_ref,'lookup_token',lookup_key));
+      begin
+        perform public.factory_agent_referral_storefront(slug,code,'payment',start_input->'lookup'||
+          jsonb_build_object('request_id',gen_random_uuid(),'reference','QA should be blocked','evidence','QA slip'));
+        raise exception 'Online order accepted a slip.';
+      exception when sqlstate 'PT409' then null; end;
+      perform set_config('request.jwt.claims','{"role":"service_role"}',true);
+      begin
+        perform public.feedx_payment_worker('start',start_input||jsonb_build_object('lookup',(start_input->'lookup')||jsonb_build_object('lookup_token',repeat('f',64))));
+        raise exception 'An incorrect lookup token started an online payment.';
+      exception when no_data_found then null; end;
+      checkout:=public.feedx_payment_worker('start',start_input);
+      attempt_ref:=(checkout->>'attempt_id')::uuid;
+      assert (checkout->>'amount_minor')::numeric=2850 and checkout->>'currency'='MYR' and checkout->>'merchant_reference'='sandbox-'||suffix;
+      assert not (public.feedx_payment_worker('start',start_input)?'api_key');
+      observation:=jsonb_build_object('attempt_id',attempt_ref,'reference',attempt_ref,'provider_id','fixture1',
+        'currency','MYR','merchant_reference','sandbox-'||suffix,'amount_minor',2850,'state','pending',
+        'hosted_url','https://www.billplz-sandbox.com/bills/fixture1');
+      assert public.feedx_payment_worker('observe',observation)->>'state'='pending';
+      begin
+        perform public.feedx_payment_worker('observe',observation||'{"amount_minor":1,"state":"paid"}');
+        raise exception 'Mismatched amount confirmed payment.';
+      exception when invalid_parameter_value then null; end;
+      update factory_agent_programme.trade_orders set payment_due_at=clock_timestamp()-interval '1 second' where id=order_ref;
+      perform factory_agent_programme.expire_unpaid_wholesale_orders(clock_timestamp());
+      assert (select status from factory_agent_programme.trade_orders where id=order_ref)='approved';
+      assert not factory_agent_programme.referral_payment_release_allowed(order_ref);
+      observation:=observation||jsonb_build_object('state','paid','paid_amount_minor',2850,'paid_at',clock_timestamp());
+      assert public.feedx_payment_worker('observe',observation)->>'state'='paid';
+      assert public.feedx_payment_worker('observe',observation)->>'state'='paid';
+      assert (select count(*) from factory_agent_programme.trade_payments p where p.order_id=order_ref and p.status='verified' and p.amount=28.50)=1;
+      perform factory_agent_programme.expire_unpaid_wholesale_orders(clock_timestamp());
+      assert (select status from factory_agent_programme.trade_orders where id=order_ref)='approved';
+      assert public.factory_agent_referral_storefront(slug,code,'status',start_input->'lookup')->>'payment_status'='verified';
+      assert public.factory_agent_referral_storefront(slug,code,'status',start_input->'lookup')->>'online_payment_status'='paid';
+
+      checkout:=public.factory_agent_referral_storefront(slug,code,'submit',cart||jsonb_build_object('request_id',gen_random_uuid()));
+      expiring_order:=(checkout->>'order_id')::uuid;
+      checkout:=public.feedx_payment_worker('start',start_input||jsonb_build_object('lookup',jsonb_build_object('order_id',expiring_order,'lookup_token',lookup_key)));
+      attempt_ref:=(checkout->>'attempt_id')::uuid;
+      observation:=observation||jsonb_build_object('attempt_id',attempt_ref,'reference',attempt_ref,'provider_id','fixture2','state','closed');
+      assert public.feedx_payment_worker('observe',observation)->>'state'='closed';
+      update factory_agent_programme.trade_orders set payment_due_at=clock_timestamp()-interval '1 second' where id=expiring_order;
+      perform factory_agent_programme.expire_unpaid_wholesale_orders(clock_timestamp());
+      assert (select status from factory_agent_programme.trade_orders where id=expiring_order)='expired';
+      assert public.feedx_payment_worker('observe',observation||'{"state":"paid"}')->>'state'='review';
+      assert not exists(select from factory_agent_programme.trade_payments p where p.order_id=expiring_order);
+      perform set_config('request.jwt.claims',admin_claims,true);
+      checkout:=public.factory_agent_referral_storefront(slug,code,'status',start_input->'lookup');
+      paid_dispatch:=public.factory_create_finished_good_dispatch(customer,checkout->>'order_no',day,'QA ONLY Online payment',admin_id,
+        jsonb_build_array(jsonb_build_object('finished_good_id',sku,'quantity',1,'allocations',
+          jsonb_build_array(jsonb_build_object('batch_balance_id',batch,'quantity',1)))));
+      perform public.factory_complete_finished_good_dispatch(paid_dispatch);
+      assert public.factory_agentship_trade_admin(programme,'order_deliver',jsonb_build_object(
+        'id',order_ref,'request_id',gen_random_uuid()))->>'status'='delivered';
+      assert (factory_agent_programme.customer_referral_performance(programme,agent,date_trunc('month',day)::date)->>'qualified_commission')::numeric=4;
+      raise sqlstate 'P9001';
+    exception when sqlstate 'P9001' then null;
+    end;
+    declare
       guest_order uuid;
       expiry_order uuid;
       accepted jsonb;

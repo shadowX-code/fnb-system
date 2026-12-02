@@ -727,6 +727,7 @@ export const moduleRegistry: AppModule[] = [
   },
   { id: "brands", section: "System", label: "Brands", route: "/system/brands", icon: "outlets", sidebar: true, workspace: "restaurant", readPermission: "platform_organizations.manage", permissions: {} },
   { id: "external_agents", section: "Settings", label: "AI Integrations", route: "/system/settings/ai-integrations", icon: "settings", sidebar: false, workspace: "restaurant", readPermission: "roles.view OR roles_permissions.view", permissions: {} },
+  { id: "payment_integrations", section: "Settings", label: "Payment Integrations", route: "/system/settings/payment-integrations", icon: "settings", sidebar: false, workspace: "restaurant", readPermission: "roles.view OR roles_permissions.view", permissions: {} },
   {
     id: "outlets",
     section: "System",
@@ -1446,9 +1447,9 @@ export function getPermissionGroups() {
 
 export function getSidebarSections(workspace: WorkspaceKey = "restaurant") {
   const sections = moduleRegistry
-    .filter((module) => (module.sidebar && moduleWorkspace(module) === workspace) || (workspace === "hr" && ["roles", "external_agents"].includes(module.id)))
+    .filter((module) => (module.sidebar && moduleWorkspace(module) === workspace) || (workspace === "hr" && ["roles", "external_agents", "payment_integrations"].includes(module.id)))
     .reduce((sections, module) => {
-      const sectionLabel = workspace === "hr" && ["roles", "external_agents"].includes(module.id) ? "Settings" : module.section;
+      const sectionLabel = workspace === "hr" && ["roles", "external_agents", "payment_integrations"].includes(module.id) ? "Settings" : module.section;
       const section = sections.find((item) => item.label === sectionLabel);
       const item = { id: module.id, label: module.label };
       if (section) section.items.push(item);

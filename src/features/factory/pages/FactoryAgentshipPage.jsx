@@ -453,7 +453,7 @@ function recordActions(detailAction, row) {
       ...(pendingFee && ["submitted", "approved"].includes(status) ? ["order_confirm_delivery_fee"] : []),
       ...(["submitted", "approved"].includes(status) ? ["order_cancel"] : []),
       ...(status === "approved" && payment === "submitted" ? ["review_order_payment"] : []),
-      ...(!pendingFee && status === "approved" && ["unsubmitted", "rejected"].includes(payment) ? ["staff_order_payment"] : []),
+      ...(!row.online_payment && !pendingFee && status === "approved" && ["unsubmitted", "rejected"].includes(payment) ? ["staff_order_payment"] : []),
       ...(!pendingFee && status === "approved" && payment === "verified" ? ["order_dispatch_link"] : []),
       ...(status === "dispatched" ? ["order_deliver"] : []),
       ...(status === "delivered" ? ["order_return_request"] : []),

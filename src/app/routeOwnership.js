@@ -109,7 +109,7 @@ const canonicalPathByModuleId = Object.freeze({
 });
 
 function routeDomain(module) {
-  if (["roles", "external_agents", "operations_network", "ai_assistant"].includes(module.id)) return "system";
+  if (["roles", "external_agents", "payment_integrations", "operations_network", "ai_assistant"].includes(module.id)) return "system";
   if (moduleWorkspace(module) === "hr") return "people";
   if (moduleWorkspace(module) === "marketing") return "marketing";
   if (moduleWorkspace(module) === "space_station") return "space_station";

@@ -65,3 +65,6 @@ verify_jwt = false
 
 [functions.transactional-email]
 verify_jwt = false
+
+[functions.payment-integrations]
+verify_jwt = false

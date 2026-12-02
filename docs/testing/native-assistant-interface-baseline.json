@@ -72,6 +72,7 @@
     "recipe_intelligence": "4bc3ae3b6a3645317fcb13ace624aa4e6a6a758a539497fb19bf3997db436d6b",
     "brands": "784581c6972eb36a676f1067b55810668e966fd29a951f8e911519b202f3d415",
     "external_agents": "4f47e80c9982bd82dc4a8d985abcf5f0e96a646e4e3e4f42b154d54f639bf60a",
+    "payment_integrations": "7b66a6e16ad560d69ee613a3b6ec43cf1cea25539807330907c742cb4a437674",
     "outlets": "113ccc47391fe2ad5ee1d031f15b6a05d724ae02c4f00652660f898bf9fab2c2",
     "alerts": "eeb0c78f593378ff95e51d19e807c736cbbe432cabc950ee265fa8c71af4e220",
     "data-health": "c299a5cdcda18a84afa5ab90273a5988a3f6bb6b8347d7f9d2a7beb5d961795f",
@@ -259,7 +260,7 @@
     "docs/domains/crew-performance-and-reward.md": "14ca78a162d9bb3efbeac99365de513d98ea463f3b7ca777018a8f8f33bd7839",
     "docs/domains/crew-team-review.md": "9b89b2518dc50391b4cae037f8ab23dca00f8b837483ba95d01a6ec4b719ae3e",
     "docs/domains/crew-workforce.md": "8672d46276bb2ca2a3b03be2c85c148bba9f00efeb93e678a0ec348314cc9610",
-    "docs/domains/factory-agent-programme.md": "65917234253dffac1d859c6b569dee488eafe1d8bc4da604df35626498def745",
+    "docs/domains/factory-agent-programme.md": "ebc394036235148e4600246616f4fa75b6ab37f74b5dd82653ac68fc425cdc0d",
     "docs/domains/factory-master-data.md": "58cacfc41f573c23b0f0678224b3d519aa2b334e0c461ae77b26e32b2927d85d",
     "docs/domains/factory-product-feedback.md": "60f3a22efdb4087b8fc788e6609fdd73079a9536d40642a72f558882d330fcff",
     "docs/domains/factory-production.md": "4bdc1c7d9ca855dd2599b77a02669f745f4c64a0ce4b5992b3a840d3e5087ccc",
@@ -278,8 +279,8 @@
     "qa/staging/nativeAssistantOperationalCertification.mjs": "d581e05073458aecb7efc775ac6298a3fa7daafeb328c597ec1780087c609b5c",
     "qa/staging/nativeAssistantRegisterCertification.mjs": "b7d7aba3356c42fc2ba9a7d98553cd873ed16ae1c94de2dedbf4152b8c9cf9f2",
     "scripts/assistantModuleSources.mjs": "7092be791fc3d4a138068064d5ab37c5712aa1e9841b17ad7f71732d179ab505",
-    "src/app/routeOwnership.js": "ad31fe6cc7c6a0689fcdbfd1c742fd87eeb704dc5306964c1a709d7d3ea1f51d",
-    "src/app/routes.jsx": "07b0dbd4e4a5dd798f54b0ce3d2649e5695ed9145ec49dd98a4680fffd7fa955",
+    "src/app/routeOwnership.js": "2a0d2e55d43026afeb1198c0f0748bd216f96ccadc4c47ec5d7cf5b49dff8c7e",
+    "src/app/routes.jsx": "824da31853af0834209551ff1dd0b9cd1853aaa733f76f72bdfd399cb3e4f391",
     "src/features/ai-assistant/AiAssistantPage.jsx": "e1c2ff4713c0bba5927a181ab18610de078c45f137e3dae591ad80a4fd01ade9",
     "src/features/ai-assistant/sdkVoiceBaseline.js": "3fe5c582381f6a090d7623956252049f77352ecc213f456e5a60445efd16fc91",
     "src/features/ai-assistant/sdkVoiceHistory.js": "c28e6a2e89acb1c96cbc2aa50d3d1926974c2973fa6a75e9b9ebcbdc923b384c",
@@ -363,6 +364,7 @@
     "src/features/guest-ai/pages/GuestAiWorkspacePages.jsx": "e1c2ff4713c0bba5927a181ab18610de078c45f137e3dae591ad80a4fd01ade9",
     "src/features/hr/HrDashboardPage.jsx": "ad872724ce84d9a506e6210704585eeffaca0ed9d1c58540f49f9aec40aaaec5",
     "src/features/integrations/ExternalAgentsPage.jsx": "f1559ed6dd11413732436c97b9680d5aacf09daba6ed7ac62be1bde0781710a6",
+    "src/features/integrations/PaymentIntegrationsPage.jsx": "f60d6a77840800e08e9333072e8ec848372b3c68746909f39a605a1320ae5a1b",
     "src/features/marketing/AIFlowsPage.jsx": "98d93b3ce04446170692b7c817f35ba84fb2da3cd48a28892c45f310bcae558b",
     "src/features/marketing/ContentPlannerPage.jsx": "90115b2a445c01563a4236ef60bb047698736638d191bd2f991a7e782184443f",
     "src/features/marketing/CreatorsPage.jsx": "ed9b70d8b65574ac24a9009687fd6abd8e902211cff33a4294363357e0dc10be",
@@ -1141,6 +1143,7 @@
     "supabase/migrations/20261201100233_agentship_wholesale_confirmation.sql": "7ce538ffaed75f87161795e32435520799a81c1346fb901136a88a7e59f200dc",
     "supabase/migrations/20261201115955_agentship_order_workspace_trade_entry.sql": "35be1229034d64fde3d6e1d3534512c3f95f76f5a8f82b6d73129a89cbb9b039",
     "supabase/migrations/20261201125943_agentship_settlement_operations.sql": "ee9b77e74819689ff42c58d7fec7211ef354e07d7971a6bb4b3211df0acc8eda",
-    "supabase/migrations/20261201133647_agentship_customer_referral_checkout.sql": "22995b630aee8e38e3fcc59a024af3019259124cff7e61885c258ad85b2b6cc8"
+    "supabase/migrations/20261201133647_agentship_customer_referral_checkout.sql": "22995b630aee8e38e3fcc59a024af3019259124cff7e61885c258ad85b2b6cc8",
+    "supabase/migrations/20261202095000_shared_payment_integrations.sql": "c10c5d3a8b1dfe8be0455b93c3e906a1d727b05ca34508ee895eeddd5933d1fa"
   }
 }

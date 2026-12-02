@@ -112,3 +112,8 @@ The draft monthly floor is ten verified personal retail packs. Delivered and pai
 Each eligible direct child's transaction uses its frozen policy, approved product-only net amount and the referrer's own verified volume for that Malaysia calendar month. The Idamans draft requires verified retail receipts for wholesale direct rewards. Settled consignment and paid, delivered customer orders also supply eligible transactions. Shipping, cancellations, unpaid stock and returns yield no reward. A single level is payable. Approved or settled statements are immutable. A subsequent return, including loss of personal qualification, creates a difference against the original lines in a later monthly statement. The next month starts with a fresh qualification count.
 
 A policy-specific clearance records owner evidence for qualifying channels, eligible transaction basis and Malaysian regulatory review. Only an authorized operational release may record it. Publication alone cannot create invitations or Agent Referral rewards. The authenticated read-only simulator uses applicable prices and reports resale margin, Customer Referral, rebate and direct commission separately. The draft itself grants no portal terms.
+
+
+### Online retail payments
+
+Eligible structured guest referral orders use the payment integration configured for the published policy's Legal Entity. FeedX snapshots the connection and the confirmed shipping-inclusive amount when the order is placed. Warehouse, stock commitment, delivery, attribution, return and commission authorities continue reading the same Factory order and verified payment record. See [Shared Payment Service](../architecture/payment-integrations.md) for setup, bill expiry and reconciliation.
