@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { billplzAdapter, billplzCallback, paymentService } from "../_shared/paymentService.mjs";
+import { billplzAdapter, billplzCallback } from "../_shared/billplzAdapter.mjs";
+import { paymentService } from "../_shared/paymentService.mjs";
 
 const attempt = "d977f4e3-e0e2-43a3-8454-379b269bfb81";
 const key = "disposable-sandbox-test-key";
@@ -13,7 +14,11 @@ const bill = { id: "QAtest1", collection_id: "qa-collection", reference_1: attem
 
 function service(send, input = terms) {
   const rpc = vi.fn(async (action, data) => ({ data: action === "observe" ? { state: data.state, hosted_url: data.hosted_url } : input }));
-  return { rpc, payments: paymentService(rpc, { send, callbackBase: "https://staging.example.test/callback" }) };
+  return { rpc, payments: paymentService(rpc, {
+    send, callbackBase: "https://staging.example.test/callback",
+    makeReturnUrl: code => "https://shop.example.test/shop?ref=" + code,
+    describeOrder: number => "Test order " + number,
+  }) };
 }
 async function callback(fields, changed = {}) {
   const encoder = new TextEncoder();

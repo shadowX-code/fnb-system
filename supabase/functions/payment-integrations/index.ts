@@ -7,9 +7,7 @@ const anonKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
 const staging = url === "https://ujkzdaaadnvcfayuldmh.supabase.co";
 const clientOptions = { auth: { persistSession: false, autoRefreshToken: false } };
 const service = staging && serviceKey ? createClient(url, serviceKey, clientOptions) : null;
-const payments = paymentService((p_action: string, p_data: object) => service!.rpc("feedx_payment_worker", { p_action, p_data }), {
-  callbackBase: url + "/functions/v1/payment-integrations/callback/billplz",
-});
+const payments = paymentService((p_action: string, p_data: object) => service!.rpc("feedx_payment_worker", { p_action, p_data }));
 const cors = {
   "Access-Control-Allow-Origin": "https://fnb-system-staging.vercel.app",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
