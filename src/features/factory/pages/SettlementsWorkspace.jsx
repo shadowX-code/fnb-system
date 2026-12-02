@@ -1,3 +1,4 @@
+import AgentshipAuditHistory from "../components/AgentshipAuditHistory.jsx";
 import { useState } from "react";
 import { affiliateCommission, salesModes } from "../utils/agentshipLabels.js";
 import MonthPickerField from "../../../components/forms/MonthPickerField.jsx";
@@ -117,6 +118,7 @@ function RecordDrawer({ detail, programme, rewards, close, rowAction, DownloadPa
             <p className="type-body-sm text-text-secondary">No payout or reconciliation has been recorded.</p>}
         </DashboardSection>
       </> : row.number && <PaymentHistory items={row.payment_history || []} programme={programme} DownloadPaymentSlip={DownloadPaymentSlip} />}
+      <AgentshipAuditHistory programme={programme} record={row.id} kind="settlement" refresh={row.status} />
     </div>}
   </Drawer>;
 }

@@ -705,6 +705,13 @@ export const assistantCoverageReview = {
       "docs/architecture/trusted-authorities.md"
     ]
   },
+  "transactional_email": {
+    "classification": "not_applicable",
+    "available": "Staging operators can inspect authorized delivery receipts, redacted diagnostics and Resend account observations.",
+    "missing": "Operational mail monitoring grants no Assistant access to account diagnostics or delivery records.",
+    "reads": [],
+    "evidence": ["src/services/transactionalEmailService.js","src/features/company-users/pages/TransactionalEmailPage.jsx"]
+  },
   "operations_network": {
     "classification": "not_applicable",
     "available": "The network visualizes existing authorized structural and execution evidence.",

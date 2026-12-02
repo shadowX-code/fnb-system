@@ -18,25 +18,26 @@ function mapAudit(row) {
     ip: row.metadata?.ip || row.ip || "-",
     device: row.metadata?.device || row.device || "-",
     metadata: row.description || row.metadata?.message || "",
+    details: row.metadata && Object.fromEntries(Object.entries(row.metadata).filter(([key]) =>
+      !["before","after","target","actor_role","outlet_id","outlet","ip","device","message"].includes(key))),
   };
 }
 
 export const auditLogService = {
-  async readOperationalEmailHealth(status) {
-    const { data, error } = await supabase.rpc("transactional_email_admin_health", { p_status: status });
-    throwSupabaseError("audit_logs.operational_email", error);
-    return data;
-  },
-
-  async listAuditLogs() {
-    const { data, error } = await supabase
-      .from("audit_logs")
-      .select("id,action,module,user_id,user_name,description,metadata,created_at")
-      .order("created_at", { ascending: false })
-      .limit(250);
-
+  async listAuditLogs({ scope = "system", search = "", offset = 0 } = {}) {
+    const { data, error } = await supabase.rpc("list_system_audit_events", {
+      p_scope: scope, p_search: search, p_offset: offset,
+    });
     throwSupabaseError("audit_logs.list", error);
     return (data ?? []).map(mapAudit);
+  },
+
+  async listAgentshipHistory(programme, kind, record) {
+    const { data, error } = await supabase.rpc("factory_agentship_audit_history", {
+      p_programme: programme, p_kind: kind, p_record: record ?? null,
+    });
+    throwSupabaseError("audit_logs.agentship", error);
+    return (data ?? []).map(row => ({ ...mapAudit(row), evidence: row.metadata }));
   },
 
   async createAuditLog({ action, module, target, description, before = null, after = null, outlet = "-", metadata = {} }) {

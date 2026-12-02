@@ -28,7 +28,7 @@ describe("Factory traceability and audit route smoke", () => {
     vi.spyOn(factoryService, "getFinishedGoodBatchTraceabilityDetail").mockResolvedValue({ ...batch, timeline: [], dispatch_history: [] });
     renderPage(FactoryBatchTraceabilityPage, ["factory_batch_traceability.view"]);
     expect((await screen.findAllByText("PB260809-01")).length).toBeGreaterThan(0);
-    expect(screen.getByRole("columnheader", { name: "Batch no." })).not.toBeNull();
+    expect(screen.getByRole("columnheader", { name: "Batch No." })).not.toBeNull();
     expect(screen.getByRole("columnheader", { name: "Manufacturing / expiry" })).not.toBeNull();
     expect(screen.getByText("09/08/2026")).not.toBeNull();
     expect(screen.getByText("Expiry 09/09/2026")).not.toBeNull();
@@ -106,7 +106,8 @@ describe("Factory traceability and audit route smoke", () => {
     renderPage(FactoryAuditTrailPage, ["factory_audit_logs.view"]);
     expect((await screen.findAllByText("D260809-01")).length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByRole("button", { name: "View audit event" })[0]);
-    expect(screen.getByText("Technical Details · Show raw metadata")).not.toBeNull();
+    expect(screen.getByRole("dialog")).not.toBeNull();
+    expect(screen.getByRole("heading", { name: "Event", exact: true })).not.toBeNull();
 
     cleanup();
     renderPage(FactoryAuditTrailPage, []);

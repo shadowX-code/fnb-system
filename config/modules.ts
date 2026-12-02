@@ -773,6 +773,8 @@ export const moduleRegistry: AppModule[] = [
     sidebar: true,
     permissions: { view: true, export: true },
   },
+  { id: "transactional_email", section: "System", label: "Transactional Email", route: "/system/transactional-email",
+    icon: "transactional-email", sidebar: true, readPermission: "audit_logs.view", permissions: {} },
   {
     id: "factory_dashboard",
     section: "Factory",

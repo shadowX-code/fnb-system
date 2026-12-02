@@ -198,7 +198,9 @@ export function createMailHandler(env: (key: string) => string, rpc: Rpc, fetche
         const provider = await send(m, key, signal);
         await rpc(
           "transactional_auth_receipt",
-          { p_key: key, p_brand: m.brand, p_provider: provider },
+          { p_key: key, p_brand: m.brand, p_provider: provider, p_notification: brand === "idamans" && agentPurpose
+            ? ({ register:"agent_registration",setup:"agent_password_setup",reset:"agent_password_recovery" } as Record<string,string>)[agentPurpose] || payload.email_data.email_action_type
+            : payload.email_data.email_action_type },
           budget,
         );
       }));

@@ -29,6 +29,7 @@ import JobPositionsPage from "../features/company-users/pages/JobPositionsPage.j
 import DepartmentsPage from "../features/company-users/pages/DepartmentsPage.jsx";
 import RolesPage from "../features/company-users/pages/RolesPage.jsx";
 import AuditLogsPage from "../features/company-users/pages/AuditLogsPage.jsx";
+const TransactionalEmailPage = lazy(() => import("../features/company-users/pages/TransactionalEmailPage.jsx"));
 import CrewWorkspacePage from "../features/crew/pages/CrewWorkspacePage.jsx";
 import CrewAttendanceAdminPage from "../features/crew/pages/CrewAttendanceAdminPage.jsx";
 import CrewLearningAdminResetPage from "../features/crew/pages/CrewLearningAdminResetPage.jsx";
@@ -330,6 +331,7 @@ export const routeDetails = {
     description: "Month lock, completeness checks and data freshness controls.",
     component: DataHealthPage,
   },
+  transactional_email: { component: TransactionalEmailPage, permission: "audit_logs.view", description: "Operational email and Auth delivery monitoring." },
   "audit-logs": {
     description: "Review authentication, access, employee and operational audit events.",
     component: AuditLogsPage,

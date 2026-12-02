@@ -1,3 +1,4 @@
+import AgentshipAuditHistory from "../components/AgentshipAuditHistory.jsx";
 import { useRef, useState } from "react";
 import { salesModes } from "../utils/agentshipLabels.js";
 import useResource from "../hooks/useAgentshipResource.js";
@@ -328,6 +329,7 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
       <DetailsTable title="Approved adjustments" items={row.adjustments} />
       <DetailsTable title={detailAction === "order_detail" ? "Returns and adjustments" : "Stock and sales activity"} items={row.events} eventAction={manage ? show : null} />
       <DetailsTable title="Returns" items={row.returns} eventAction={manage ? show : null} />
+      <AgentshipAuditHistory programme={programme} record={id} kind={isOrder ? "order" : "consignment"} refresh={refresh} />
     </div>}
   </Container>;
 }

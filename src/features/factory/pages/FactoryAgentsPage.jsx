@@ -1,3 +1,4 @@
+import AgentshipAuditHistory from "../components/AgentshipAuditHistory.jsx";
 import { useEffect, useState } from "react";
 import Drawer from "../../../components/ui/Drawer.jsx";
 import ConfirmDialog from "../../../components/feedback/ConfirmDialog.jsx";
@@ -221,6 +222,7 @@ function ApplicationReview({ record, programme, manage, busy, error, onClose, on
       evidence={evidence} setEvidence={setEvidence} createDistinct={createDistinct} setCreateDistinct={setCreateDistinct} disabled={busy} />}
     {mayDecline && <Field label="Review note" helper="Required for information requests and rejection. The applicant sees information requests.">
       <textarea className="control w-full" maxLength={1000} value={reason} onChange={event=>setReason(event.target.value)}/></Field>}
+    <AgentshipAuditHistory programme={programme} record={record.id} kind="application" />
     {error && <p role="alert" className={errorClass}>{error}</p>}
   </Drawer>;
 }
@@ -405,6 +407,7 @@ function AgentDetails({ record, programme, manage, busy, error, onClose, onSave,
           </div>
         )}
       </FactoryEvidenceSection>
+      <AgentshipAuditHistory programme={programme} record={record.id} kind="agent" refresh={refresh} />
     </Drawer>
     <ConfirmDialog request={confirm} onCancel={() => setConfirm(null)} onConfirm={confirmCustomer} />
   </>;

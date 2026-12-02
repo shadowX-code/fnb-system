@@ -16,7 +16,7 @@ const linked={
  crew_leave_balance:['permission','crew_leave'],crew_leave_settings:['permission','crew_leave'],
  marketing_workspace:['permission',null],marketing_settings:['permission',null],guest_ai:['permission',null],
 };
-const platform=new Set(['roles','external_agents','payment_integrations','ai_assistant','operations_network','platform_organizations','platform_customers','brands','audit-logs']);
+const platform=new Set(['roles','external_agents','payment_integrations','ai_assistant','operations_network','platform_organizations','platform_customers','brands','audit-logs','transactional_email']);
 const ids=new Set(moduleRegistry.map(m=>m.id));
 const resolve=id=>ids.has(id)?id:moduleRegistry.find(m=>m.id.replaceAll('-','_')===id)?.id;
 function externalOwners(module){

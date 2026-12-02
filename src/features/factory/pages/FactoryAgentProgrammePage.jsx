@@ -1,3 +1,4 @@
+import AgentshipAuditHistory from "../components/AgentshipAuditHistory.jsx";
 import ProgrammeAgreements from "./ProgrammeAgreements.jsx";
 import { displayAgentshipError } from "../utils/agentshipLabels.js";
 import ProgrammeFulfilmentSettings from "./ProgrammeFulfilmentSettings.jsx";
@@ -271,6 +272,7 @@ function PolicySettings() {
         <ProgrammeOnlinePayment entity={operationsEntity} canView={canViewPaymentIntegrations}
           entityName={data.operators.find(operator => operator.id === operationsEntity)?.name} />
       </div>}
+      <AgentshipAuditHistory programme={programme.id} record={onPolicyTab ? policy?.id : null} kind="programme" refresh={policy?.revision} label="Programme audit history" />
       {tab === "agreements" && canViewAgreements && <div role="tabpanel" aria-label="Agreements">
         <ProgrammeAgreements key={programme.id} programme={programme.id} manage={can("factory_agents.manage")} />
       </div>}

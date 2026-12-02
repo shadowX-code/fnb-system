@@ -2,7 +2,7 @@ import "../components/layout/workspace.css";
 import SystemNavigationChip from "../components/layout/SystemNavigationChip.jsx";
 import { ASSISTANT_STAGING_ALLOWED } from "../features/ai-assistant/assistantEnvironment.js";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeftRight, BarChart3, Bell, Bot, Boxes, Building2, CalendarDays, Check, ChevronsDownUp, ChevronsUpDown, ChevronDown, ClipboardCheck, ClipboardList, Clock3, Download, Eye, EyeOff, Factory, FileText, FlaskConical, Gauge, KeyRound, LogOut, Link2, Menu, MessageSquareText, Monitor, Moon, Orbit, PackageCheck, PackagePlus, PieChart, RefreshCw, Settings, Shield, ShieldCheck, ShoppingCart, Sparkles, Sun, Truck, UserRound, Users, Wallet, Warehouse, X } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, BarChart3, Bell, Bot, Boxes, Building2, CalendarDays, Check, ChevronsDownUp, ChevronsUpDown, ChevronDown, ClipboardCheck, ClipboardList, Clock3, Download, Eye, EyeOff, Factory, FileText, FlaskConical, Gauge, KeyRound, LogOut, Link2, Mail, Menu, MessageSquareText, Monitor, Moon, Orbit, PackageCheck, PackagePlus, PieChart, RefreshCw, Settings, Shield, ShieldCheck, ShoppingCart, Sparkles, Sun, Truck, UserRound, Users, Wallet, Warehouse, X } from "lucide-react";
 import useNotificationSound from '../components/notifications/useNotificationSound.js';
 import {NotificationSoundSettings} from '../components/notifications/NotificationSoundControls.jsx';
 import useConversationReplyCount from "../features/marketing/useConversationReplyCount.js";
@@ -55,6 +55,7 @@ const iconMap = {
   "data-import": Download,
   "data-health": BarChart3,
   "audit-logs": KeyRound,
+  transactional_email: Mail,
   employees: Users,
   users: Users,
   "job-positions": ClipboardList,

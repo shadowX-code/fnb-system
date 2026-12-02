@@ -118,6 +118,10 @@ Company names/options come from authorized Legal Entity/Payroll reads or visible
 
 HR Settings links directly to platform-wide Roles & Permissions (`/people/roles`) and the shared AI Integrations module. The profile menu also links directly to Roles & Permissions. The retired System Settings directory (`/system/settings`, `#system_settings`) redirects to Roles; `/system/roles` remains an alias. Restaurant retains Brands, Outlets and Audit Logs without a directory page. System-owned routes preserve the selected workspace. Agent connections, role grants, capability/resource policies, explicit workspace scopes and activity history are unchanged. Navigation ownership never grants an agent access to another workspace.
 
+### Audit investigations
+
+System Audit Logs uses the centralized Audit ledger. It opens on system, security, access and control events, and the Business and All filters retain global investigation access under `audit_logs.view`. Agentship exposes subject-scoped projections in the existing application, Agent, Order, Consignment, Settlement and Programme Settings detail flows. Those projections use the corresponding Agentship read permission and never confer access to the global ledger. The shared Audit Details drawer presents actual changes and recorded operational evidence using the same components. Transactional Email is a separate System monitoring route under the existing audit permission. [Transactional email contract](../contracts/transactional-email.md)
+
 ### Shared Brand Ownership And Internal Tenancy
 
 Platform owns canonical `brands` and explicit `brand_outlets`; Restaurant owns canonical operational Outlets. Business workflows manage Brands and Outlets, without Organization setup. Legal Entities remains the People legal-employer authority. Meta Business Portfolio and Google account identities are provider-adapter evidence, never FeedX Brand ownership or tenancy assignments.
