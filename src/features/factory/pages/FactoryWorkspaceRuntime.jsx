@@ -6,6 +6,8 @@ import { Activity, AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, BookOpen, Calen
 import EmptyState from "../../../components/feedback/EmptyState.jsx";
 import Modal from "../../../components/feedback/Modal.jsx";
 import PageHeader from "../../../components/layout/PageHeader.jsx";
+import AdminUnderlineTabs from "../../../components/navigation/AdminUnderlineTabs.jsx";
+import OrderFulfilmentQueue from "../components/dispatch/OrderFulfilmentQueue.jsx";
 import FactoryPagination, { FactoryTableLoadState, useFactoryClientPagination, useFactoryPagedQuery } from "../components/FactoryPagination.jsx";
 import JobOrderModal from "../components/JobOrderModal.jsx";
 import { createJobOrdersListingBridge } from "../hooks/jobOrdersListingBridge.js";
@@ -1116,12 +1118,18 @@ export default function FactoryWorkspaceRuntime({ initialTab = "dashboard", ui, 
   const [modal, setModal] = useState(null);
   const [receivingTab, setReceivingTab] = useState("history");
   const [editingReceiving, setEditingReceiving] = useState(null);
-  const [agentshipDispatchReference] = useState(() => {
-    const reference = new URLSearchParams(window.location.search).get("agentshipReference");
-    return /^AG-[CDW]-[0-9]+$/.test(reference || "") ? reference : null;
+  const [fulfilmentSelection, setFulfilmentSelection] = useState(() => {
+    if (initialTab !== "finished-goods-dispatch") return null;
+    const query = new URLSearchParams(window.location.search);
+    const id = query.get("fulfilment");
+    const reference = query.get("agentshipReference");
+    if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id || "")) return { id };
+    return /^(AG-[CDW]|ID)-[0-9]+$/.test(reference || "") ? { reference } : null;
   });
-  const [dispatchTab, setDispatchTab] = useState(agentshipDispatchReference ? "create" : "history");
+  const [dispatchTab, setDispatchTab] = useState(() =>
+    !fulfilmentSelection && new URLSearchParams(window.location.search).get("dispatchView") === "history" ? "history" : "pending");
   const [dispatchCloseRequestNonce, setDispatchCloseRequestNonce] = useState(0);
+  const dispatchReturnView = useRef("history");
   const [receivingHistoryFilters, setReceivingHistoryFilters] = useState({ dateFrom: "", dateTo: "", supplier: "" });
   const [dispatchHistoryFilters, setDispatchHistoryFilters] = useState({ dateFrom: "", dateTo: "", customer: "", status: "" });
   const [dispatchCustomersTodayUpdating, setDispatchCustomersTodayUpdating] = useState(false);
@@ -3395,7 +3403,15 @@ export default function FactoryWorkspaceRuntime({ initialTab = "dashboard", ui, 
     const dispatchSummaryReady = dispatchSnapshotReady && !factoryListingPage.summaryError;
     const dispatchRows = dispatchSnapshotReady ? factoryListingPage.rows : [];
     const customersTodayUpdating = dispatchCustomersTodayUpdating;
-    const renderDispatchActions = (row) => <FactoryRowActions onView={() => setModal({ type: "finished-good-dispatch", value: row, mode: "view" })} primaryAction={row.status === "draft" && can("factory_finished_goods_dispatch.complete") ? { label: "Complete", onClick: () => completeFinishedGoodDispatch(row) } : null} secondaryActions={[row.status === "draft" && can("factory_finished_goods_dispatch.edit") ? { label: "Edit", onClick: () => setModal({ type: "finished-good-dispatch", value: row, mode: "edit" }) } : null, row.status === "draft" && can("factory_finished_goods_dispatch.delete") ? { label: "Cancel", destructive: true, onClick: () => cancelFinishedGoodDispatch(row) } : null]} />;
+    const openFulfilment = (id) => { setFulfilmentSelection({ id }); setDispatchTab("pending"); };
+    const renderDispatchActions = (row) => row.agentship_order_id && row.status !== "cancelled"
+      ? <FactoryRowActions onView={() => openFulfilment(row.agentship_order_id)} />
+      : <FactoryRowActions onView={() => setModal({ type: "finished-good-dispatch", value: row, mode: "view" })}
+        primaryAction={row.status === "draft" && can("factory_finished_goods_dispatch.complete") ? { label: "Complete", onClick: () => completeFinishedGoodDispatch(row) } : null}
+        secondaryActions={[
+          row.status === "draft" && can("factory_finished_goods_dispatch.edit") ? { label: "Edit", onClick: () => setModal({ type: "finished-good-dispatch", value: row, mode: "edit" }) } : null,
+          row.status === "draft" && can("factory_finished_goods_dispatch.delete") ? { label: "Cancel", destructive: true, onClick: () => cancelFinishedGoodDispatch(row) } : null,
+        ]} />;
     const dispatchColumns = [
       { key: "dispatch_date", label: "Date", render: (row) => formatFactoryDate(row.dispatch_date) },
       { key: "dispatch_no", label: "Dispatch No.", render: (row) => <div className="font-bold text-text-primary">{row.dispatch_no}</div> },
@@ -3412,11 +3428,27 @@ export default function FactoryWorkspaceRuntime({ initialTab = "dashboard", ui, 
         <PageHeader
           section="Warehouse"
           title="Finished Goods Dispatch"
-          description="Record outbound Packaging SKU dispatches to customers or outlets. Completion creates finished goods stock-out movements."
-          actions={dispatchTab === "history"
+          description="Prepare linked shipments and collections, or record a manual dispatch."
+          actions={dispatchTab !== "create"
             ? <button className="btn-primary" type="button" disabled={!can("factory_finished_goods_dispatch.create")} onClick={() => setDispatchTab("create")}><Plus size={15} /> Create Dispatch</button>
-            : <button className="btn-secondary" type="button" onClick={() => setDispatchCloseRequestNonce((current) => current + 1)}><ArrowLeft size={15} /> Back to History</button>}
+            : <button className="btn-secondary" type="button" onClick={() => { dispatchReturnView.current = "history"; setDispatchCloseRequestNonce(current => current + 1); }}><ArrowLeft size={15} /> Back to History</button>}
         />
+        <AdminUnderlineTabs ariaLabel="Finished Goods Dispatch views" value={dispatchTab}
+          tabs={[{ value: "pending", label: "Pending Fulfilment" }, { value: "history", label: "Dispatch History" },
+            { value: "create", label: "Manual Dispatch" }]}
+          onChange={value => {
+            if (dispatchTab === "create" && value !== "create") {
+              dispatchReturnView.current = value;
+              setDispatchCloseRequestNonce(current => current + 1);
+              return;
+            }
+            setDispatchTab(value);
+          }} />
+        {dispatchTab === "pending" ? <OrderFulfilmentQueue selection={fulfilmentSelection}
+          can={can} ui={ui} finishedGoods={data.finishedGoods} customers={data.factoryCustomers}
+          onOpen={setFulfilmentSelection} onClose={() => setFulfilmentSelection(null)}
+          onCompleted={() => { void refreshFinishedGoodsDispatches({ page: factoryListingPage.loadedPage, reason: "linked fulfilment" }); void loadData({ silent: true }); }} />
+        : <>
         <div className="grid gap-3 md:grid-cols-4">
           <MetricCard icon={ClipboardCheck} label="Draft" value={dispatchSummaryReady ? Number(factoryListingPage.summary.draft || 0) : "—"} helper={dispatchSummaryReady ? "Awaiting completion" : "Updating…"} tone={dispatchSummaryReady && Number(factoryListingPage.summary.draft || 0) ? "warning" : "success"} />
           <MetricCard icon={CheckCircle2} label="Completed Today" value={dispatchSummaryReady ? Number(factoryListingPage.summary.completed_today || 0) : "—"} helper={dispatchSummaryReady ? "Finished dispatches" : "Updating…"} tone="success" />
@@ -3429,10 +3461,9 @@ export default function FactoryWorkspaceRuntime({ initialTab = "dashboard", ui, 
             {dispatchTab === "create" ? (
               can("factory_finished_goods_dispatch.create") ? (
                 <FinishedGoodDispatchModal
-                  initialValue={agentshipDispatchReference ? { reference_no: agentshipDispatchReference } : undefined}
                   finishedGoods={data.finishedGoods}
                   customers={data.factoryCustomers}
-                  onClose={() => setDispatchTab("history")}
+                  onClose={() => setDispatchTab(dispatchReturnView.current)}
                   onSave={saveFinishedGoodDispatch}
                   onComplete={can("factory_finished_goods_dispatch.complete") ? saveAndCompleteFinishedGoodDispatch : undefined}
                   onReverse={can("factory_finished_goods_dispatch.reverse") ? reverseFinishedGoodDispatch : undefined}
@@ -3490,6 +3521,7 @@ export default function FactoryWorkspaceRuntime({ initialTab = "dashboard", ui, 
             )}
           </div>
         </Card>
+        </>}
       </div>
     );
   }

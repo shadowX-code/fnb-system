@@ -17,7 +17,7 @@ import { createFinishedGoodDispatchRequestId, factoryActivityDateTime, finishedG
 import { dispatchAllocationTotal } from "../allocation/finishedGoodBatchAllocationHelpers.js";
 import { focusVisibleFactoryRowField } from "../../utils/factoryDom.js";
 
-export default function FinishedGoodDispatchModal({ initialValue, finishedGoods = [], customers = [], onClose, onSave, onComplete, onReverse, embedded = false, mode = "edit", closeRequestNonce = 0 }) {
+export default function FinishedGoodDispatchModal({ initialValue, finishedGoods = [], customers = [], onClose, onSave, onComplete, onReverse, embedded = false, mode = "edit", closeRequestNonce = 0, linkedOrder = false }) {
   const makeItem = (overrides = {}) => ({ row_id: Math.random().toString(36).slice(2), finished_good_id: "", quantity: "", batch_no: "", remarks: "", allocations: [], allocation_prompted: false, allocation_required: false, ...overrides });
   const [form, setForm] = useState(() => ({
     dispatch_date: malaysiaBusinessDateInput(),
@@ -73,7 +73,7 @@ export default function FinishedGoodDispatchModal({ initialValue, finishedGoods 
     statusLabel: sku.status === "active" ? "Active" : jobStatusLabel(sku.status),
     source: sku,
   }));
-  const showReferenceField = Boolean(initialValue?.reference_no);
+  const showReferenceField = !linkedOrder || Boolean(initialValue?.reference_no);
 
   const selectedSkuSignature = Array.from(new Set(form.items.map((item) => item.finished_good_id).filter(Boolean))).sort().join("|");
 
@@ -575,7 +575,7 @@ export default function FinishedGoodDispatchModal({ initialValue, finishedGoods 
     try {
       if (action === "complete") await onComplete?.({ ...form, items: rows });
       else await onSave({ ...form, items: rows });
-      if (embedded) {
+      if (embedded && !linkedOrder) {
         setForm({
           dispatch_date: malaysiaBusinessDateInput(),
           customer_id: "",
@@ -626,7 +626,7 @@ export default function FinishedGoodDispatchModal({ initialValue, finishedGoods 
               placeholder={customerOptions.length ? "Select Customer" : "Create a Customer first"}
               searchPlaceholder="Search customers"
               emptyText="No customers"
-              disabled={isReadOnly}
+              disabled={isReadOnly || linkedOrder}
               onChange={(value) => {
                 const customer = activeCustomers.find((row) => row.id === value);
                 setFormDirty(true);
@@ -639,7 +639,7 @@ export default function FinishedGoodDispatchModal({ initialValue, finishedGoods 
           <FeedXDatePicker
             value={form.dispatch_date || ""}
             required
-            disabled={isReadOnly}
+            disabled={isReadOnly || linkedOrder}
             onChange={(nextDate) => { setFormDirty(true); setForm((current) => ({ ...current, dispatch_date: nextDate })); }}
           />
         </Field>
@@ -652,7 +652,7 @@ export default function FinishedGoodDispatchModal({ initialValue, finishedGoods 
       </div>
 
       {showReferenceField ? <Field label="Reference / DO No.">
-        <input className={inputClass()} value={form.reference_no || ""} disabled={isReadOnly} onChange={(event) => { setFormDirty(true); setForm((current) => ({ ...current, reference_no: event.target.value })); }} />
+        <input className={inputClass()} value={form.reference_no || ""} disabled={isReadOnly || linkedOrder} onChange={(event) => { setFormDirty(true); setForm((current) => ({ ...current, reference_no: event.target.value })); }} />
       </Field> : null}
 
       <Field label="Remarks">
@@ -678,7 +678,7 @@ export default function FinishedGoodDispatchModal({ initialValue, finishedGoods 
                       placeholder="Select Packaging SKU"
                       searchPlaceholder="Search SKU"
                       emptyText="No packaging SKUs"
-                      disabled={isReadOnly}
+                      disabled={isReadOnly || linkedOrder}
                       onChange={(value) => updateItemSku(item, value)}
                     />
                   </Field>
@@ -693,19 +693,19 @@ export default function FinishedGoodDispatchModal({ initialValue, finishedGoods 
                   </div>
                   <Field label="Dispatch Qty">
                     <div className="flex items-center gap-2">
-                      <input data-factory-row-field="dispatch-qty" data-row-id={item.row_id} className={inputClass()} type="number" min="1" step="1" value={item.quantity || ""} disabled={isReadOnly} onChange={(event) => updateItemQuantity(item.row_id, event.target.value)} onBlur={() => promptAllocationOnce(item.row_id)} />
+                      <input data-factory-row-field="dispatch-qty" data-row-id={item.row_id} className={inputClass()} type="number" min="1" step="1" value={item.quantity || ""} disabled={isReadOnly || linkedOrder} onChange={(event) => updateItemQuantity(item.row_id, event.target.value)} onBlur={() => promptAllocationOnce(item.row_id)} />
                       <span className="shrink-0 text-xs font-bold text-text-muted">{pluralizePackagingType(packagingTypeLabel(sku), item.quantity || 0)}</span>
                     </div>
                     {item.quantity !== "" && !validDispatchPackQty(item.quantity) ? <div className="mt-1 text-xs font-semibold text-rose-700">Enter a whole number greater than zero.</div> : null}
                     {availabilityMessage ? <div className="mt-1 text-xs font-bold text-rose-700">{availabilityMessage}</div> : null}
                   </Field>
                   <Field label="Batch Allocation">
-                    <div className={`rounded-xl border px-3 py-2 ${item.allocation_required ? "border-amber-300 bg-amber-50" : "border-border bg-slate-50"}`}><DispatchAllocationSummary item={item} sku={sku} onEdit={validDispatchPackQty(item.quantity) && item.finished_good_id ? () => openBatchAllocation(item) : null} /></div>
+                    <div className={`rounded-xl border px-3 py-2 ${item.allocation_required ? "border-amber-300 bg-amber-50" : "border-border bg-slate-50"}`}><DispatchAllocationSummary item={item} sku={sku} onEdit={validDispatchPackQty(item.quantity) && item.finished_good_id ? () => openBatchAllocation(item, linkedOrder && !item.allocations?.length) : null} /></div>
                   </Field>
                   <Field label="Remarks">
                     <input className={inputClass()} value={item.remarks || ""} disabled={isReadOnly} onChange={(event) => updateItem(item.row_id, { remarks: event.target.value })} />
                   </Field>
-                  {!isReadOnly ? <button className="icon-btn ml-auto flex h-9 w-9 items-center justify-center text-rose-700 hover:bg-rose-50" type="button" aria-label="Remove item" title="Remove item" onClick={() => removeItem(item.row_id)}><Trash2 size={15} /></button> : null}
+                  {!isReadOnly && !linkedOrder ? <button className="icon-btn ml-auto flex h-9 w-9 items-center justify-center text-rose-700 hover:bg-rose-50" type="button" aria-label="Remove item" title="Remove item" onClick={() => removeItem(item.row_id)}><Trash2 size={15} /></button> : null}
                 </div>
               );
             })}
@@ -737,24 +737,24 @@ export default function FinishedGoodDispatchModal({ initialValue, finishedGoods 
                           placeholder="Select Packaging SKU"
                           searchPlaceholder="Search SKU"
                           emptyText="No packaging SKUs"
-                          disabled={isReadOnly}
+                          disabled={isReadOnly || linkedOrder}
                           onChange={(value) => updateItemSku(item, value)}
                         />
                       </td>
                       <td className="px-3 py-3"><DispatchStockAvailability sku={sku} availability={availability} onRetry={() => loadBatchAvailability(item.finished_good_id).catch(() => {})} /></td>
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-2">
-                          <input data-factory-row-field="dispatch-qty" data-row-id={item.row_id} className={inputClass()} type="number" min="1" step="1" value={item.quantity || ""} disabled={isReadOnly} onChange={(event) => updateItemQuantity(item.row_id, event.target.value)} onBlur={() => promptAllocationOnce(item.row_id)} />
+                          <input data-factory-row-field="dispatch-qty" data-row-id={item.row_id} className={inputClass()} type="number" min="1" step="1" value={item.quantity || ""} disabled={isReadOnly || linkedOrder} onChange={(event) => updateItemQuantity(item.row_id, event.target.value)} onBlur={() => promptAllocationOnce(item.row_id)} />
                           <span className="text-xs font-bold text-text-muted">{pluralizePackagingType(packagingTypeLabel(sku), item.quantity || 0)}</span>
                         </div>
                         {item.quantity !== "" && !validDispatchPackQty(item.quantity) ? <div className="mt-1 text-xs font-semibold text-rose-700">Whole packs only.</div> : null}
                         {availabilityMessage ? <div className="mt-1 max-w-xs text-xs font-bold text-rose-700">{availabilityMessage}</div> : null}
                       </td>
-                      <td className="max-w-[220px] px-3 py-3"><DispatchAllocationSummary item={item} sku={sku} onEdit={validDispatchPackQty(item.quantity) && item.finished_good_id ? () => openBatchAllocation(item) : null} /></td>
+                      <td className="max-w-[220px] px-3 py-3"><DispatchAllocationSummary item={item} sku={sku} onEdit={validDispatchPackQty(item.quantity) && item.finished_good_id ? () => openBatchAllocation(item, linkedOrder && !item.allocations?.length) : null} /></td>
                       <td className="px-3 py-3 text-sm font-semibold text-text-secondary">{sku ? packSizeText(sku) || "—" : "—"}</td>
                       <td className="px-3 py-3"><input className={inputClass()} value={item.remarks || ""} disabled={isReadOnly} onChange={(event) => updateItem(item.row_id, { remarks: event.target.value })} /></td>
                       <td className="px-3 py-3 text-right">
-                        {!isReadOnly ? <button className="icon-btn ml-auto flex h-8 w-8 items-center justify-center text-rose-700 hover:bg-rose-50" type="button" aria-label="Remove item" title="Remove item" onClick={() => removeItem(item.row_id)}><Trash2 size={15} /></button> : null}
+                        {!isReadOnly && !linkedOrder ? <button className="icon-btn ml-auto flex h-8 w-8 items-center justify-center text-rose-700 hover:bg-rose-50" type="button" aria-label="Remove item" title="Remove item" onClick={() => removeItem(item.row_id)}><Trash2 size={15} /></button> : null}
                       </td>
                     </tr>
                   );
@@ -762,7 +762,7 @@ export default function FinishedGoodDispatchModal({ initialValue, finishedGoods 
               </tbody>
             </table>
           </div>
-          {!isReadOnly ? <div className="flex flex-wrap items-center gap-2"><button className="btn-secondary h-9 px-3 text-sm" type="button" onClick={addItem}><Plus size={15} /> Add Row</button><button className="btn-secondary h-9 px-3 text-sm" type="button" onClick={() => setDispatchBulkSelectOpen(true)}><ClipboardList size={15} /> Select Multiple</button></div> : null}
+          {!isReadOnly && !linkedOrder ? <div className="flex flex-wrap items-center gap-2"><button className="btn-secondary h-9 px-3 text-sm" type="button" onClick={addItem}><Plus size={15} /> Add Row</button><button className="btn-secondary h-9 px-3 text-sm" type="button" onClick={() => setDispatchBulkSelectOpen(true)}><ClipboardList size={15} /> Select Multiple</button></div> : null}
         </div>
       </div>
 
@@ -774,7 +774,7 @@ export default function FinishedGoodDispatchModal({ initialValue, finishedGoods 
           <div className="flex items-center justify-end gap-2 overflow-x-auto whitespace-nowrap">
             <button className="btn-secondary shrink-0" type="button" disabled={saving} onClick={requestClose}>Cancel</button>
             <button className="btn-secondary shrink-0" type="submit" disabled={saving || Boolean(saveDraftBlockReason)}>{submittingAction === "draft" ? "Saving..." : "Save Draft"}</button>
-            {onComplete ? <button className="btn-primary shrink-0 bg-emerald-600 hover:bg-emerald-700" type="button" disabled={saving || Boolean(completeBlockReason)} onClick={() => submit(null, "complete")}>{submittingAction === "complete" ? "Completing..." : "Complete Dispatch"}</button> : null}
+            {onComplete ? <button className="btn-primary shrink-0 bg-emerald-600 hover:bg-emerald-700" type="button" disabled={saving || Boolean(completeBlockReason)} onClick={() => submit(null, "complete")}>{submittingAction === "complete" ? (linkedOrder ? "Verifying…" : "Completing...") : (linkedOrder ? "Verify Packing" : "Complete Dispatch")}</button> : null}
           </div>
         </div>
       ) : null}
@@ -828,7 +828,7 @@ export default function FinishedGoodDispatchModal({ initialValue, finishedGoods 
           <div className="flex w-full items-center justify-end gap-2 overflow-x-auto whitespace-nowrap">
             <button className="btn-secondary shrink-0" type="button" disabled={saving} onClick={requestClose}>{isReadOnly ? "Close" : "Cancel"}</button>
             {!isReadOnly ? <button className="btn-secondary shrink-0" type="submit" form="factory-finished-good-dispatch-form" disabled={saving || Boolean(saveDraftBlockReason)}>{submittingAction === "draft" ? "Saving..." : "Save Draft"}</button> : null}
-            {!isReadOnly && onComplete ? <button className="btn-primary shrink-0 bg-emerald-600 hover:bg-emerald-700" type="button" disabled={saving || Boolean(completeBlockReason)} onClick={() => submit(null, "complete")}>{submittingAction === "complete" ? "Completing..." : "Complete Dispatch"}</button> : null}
+            {!isReadOnly && onComplete ? <button className="btn-primary shrink-0 bg-emerald-600 hover:bg-emerald-700" type="button" disabled={saving || Boolean(completeBlockReason)} onClick={() => submit(null, "complete")}>{submittingAction === "complete" ? (linkedOrder ? "Verifying…" : "Completing...") : (linkedOrder ? "Verify Packing" : "Complete Dispatch")}</button> : null}
             {!isReadOnly && completeBlockReason ? <div className="basis-full text-right text-xs font-semibold text-amber-800">{completeBlockReason}</div> : null}
           </div>
         )}

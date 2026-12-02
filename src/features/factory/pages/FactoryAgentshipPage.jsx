@@ -1,3 +1,5 @@
+import { fulfilmentActionLabel, stageLabel } from "../components/dispatch/OrderFulfilmentQueue.jsx";
+import { fulfilmentSlipLines } from "../components/dispatch/fulfilmentSlip.js";
 import AgentshipAuditHistory from "../components/AgentshipAuditHistory.jsx";
 import { useRef, useState } from "react";
 import { salesModes } from "../utils/agentshipLabels.js";
@@ -245,13 +247,13 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
   const config = family === "trade" ? tradeActions : earningsActions;
   const show = (action, extra, canRestock) => onAction(recordCommand(family, action, row, extra, canRestock));
   const isOrder = detailAction === "order_detail";
-  const primary = orderPrimary(actions, canDispatch);
+  const primary = orderPrimary(actions, canDispatch && structuredFulfilment(row) && row?.fulfilment_eligible !== false);
   const Container = isOrder ? Drawer : Modal;
   return <Container title={row ? number(row) : "Record details"} onClose={close} {...(isOrder ? {
     width: "lg", eyebrow: "Order details", description: row && agent(row),
     footer: <><button type="button" className="btn-secondary" onClick={close}>Close</button>
-      {manage && primary && <button type="button" className="btn-primary" onClick={() => primary === "dispatch" ? openWarehouse(row) : show(primary)}>
-        {primary === "dispatch" ? "Dispatch" : actionLabel(primary,row)}
+      {primary && (manage || primary === "dispatch") && <button type="button" className="btn-primary" onClick={() => primary === "dispatch" ? openWarehouse(row) : show(primary)}>
+        {primary === "dispatch" ? prepareLabel(row) : actionLabel(primary,row)}
       </button>}</>,
   } : { size: "xl" })}>
     {detail.loading && <p role="status">Loading details…</p>}
@@ -260,7 +262,7 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
       {isOrder ? <OrderDetailSections row={row} programme={programme} /> : <dl className="grid gap-3 sm:grid-cols-3">
         {[["Agent", agent(row)], ["Buyer",row.customer_snapshot?.name], ["Created by",row.staff_name], ["Source",row.assistance && label(row.assistance.source)], ["Fulfilment details",row.assistance?.fulfilment], ["Notes",row.assistance?.notes], ["Affiliate attribution evidence",row.assistance?.attribution_evidence], ["Status", <StatusBadge status={tradeStatus(row)} />],
           [row.mode === "consignment" ? "Stock value" : row.fulfilment ? "Product subtotal" : "Amount", money(row.total ?? row.total_amount ?? row.amount)], ["Created", date(row.created_at)],
-          ["Outstanding", money(row.outstanding)], ["Fulfilment status", row.mode && label(row.fulfilment_status || state)],
+          ["Outstanding", money(row.outstanding)], ["Fulfilment status", row.mode && (stageLabel[row.fulfilment_status] || label(row.fulfilment_status || state))],
           ["Fulfilment method", row.fulfilment && (pickup ? "Self Pickup" : "Delivery")],
           ["Delivery fee", row.fulfilment && (row.delivery_fee == null ? "Awaiting quotation" : money(row.delivery_fee))],
           ["Total payable", row.fulfilment && row.mode !== "consignment" && (row.payable_total == null ? "Awaiting delivery fee" : money(row.payable_total))],
@@ -282,10 +284,12 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
         <p className="type-body-sm text-text-secondary">{wholesaleReview[row.confirmation_review_reason]?.[1] ||
           (row.fulfilment?.delivery_rule === "manual" && row.delivery_fee == null
             ? "Confirm the shipping fee before confirming the order." : "Review this pending order and confirm it to release it for payment.")}</p>}
-      {actions.some((action) => action.endsWith("dispatch_link")) && <p className="type-body-sm text-text-secondary">
+      {!isOrder && canDispatch && structuredFulfilment(row) && actions.includes("consignment_dispatch_link") &&
+        <button className="btn-primary" type="button" onClick={() => openWarehouse(row)}>{prepareLabel(row)}</button>}
+      {!structuredFulfilment(row) && actions.some((action) => action.endsWith("dispatch_link")) && <p className="type-body-sm text-text-secondary">
         Complete the <a className="underline" href="/factory/warehouse/dispatch">Factory dispatch</a> using {number(row)} as the reference.
       </p>}
-      {manage && <div className="flex flex-wrap gap-2">{actions.filter((action) => config[action] && (!isOrder || action !== primary)).map((action) => <button key={action} type="button"
+      {manage && <div className="flex flex-wrap gap-2">{actions.filter((action) => config[action] && (!isOrder || action !== primary) && (!structuredFulfilment(row) || !action.endsWith("dispatch_link"))).map((action) => <button key={action} type="button"
         className="btn-secondary" onClick={() => show(action)}>{pickup && action === "order_deliver" ? "Confirm collection" :
           ["wholesale","dropshipping"].includes(row.mode) && action === "order_approve" ? "Confirm Order" : config[action].label}</button>)}</div>}
       {!isOrder && <DetailsTable title={family === "earnings" ? "Calculation breakdown" : detailAction === "consignment_settlement_detail" ? "Confirmed sales" : "Products"} items={row.items || row.lines} />}
@@ -329,12 +333,10 @@ function OrderFacts({ values }) {
 }
 
 function downloadPackingSlip(row) {
-  const { recipient, phone, line1, line2, postcode, city, state } = row.fulfilment.address;
-  const lines = ["Idamans", "Packing slip", `Delivery ${row.number}`, "", recipient, phone, line1, line2,
-    [postcode, city].filter(Boolean).join(" "), state, "", "Items",
-    ...row.items.map(({ quantity, product_name, sku_snapshot, price_snapshot }) =>
-      `${quantity} × ${product_name || sku_snapshot?.name || price_snapshot?.product?.name || "Idamans product"}`),
-  ].filter(value => value != null);
+  const lines = fulfilmentSlipLines({ brand: "Idamans", number: row.number, fulfilment: row.fulfilment,
+    items: row.items.map(({ quantity, product_name, sku_snapshot, price_snapshot }) => ({
+      quantity, name: product_name || sku_snapshot?.name || price_snapshot?.product?.name || "Idamans product",
+    })) });
   const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/plain;charset=UTF-8" }));
   const download = Object.assign(document.createElement("a"), { href: url, download: row.number + "-packing-slip.txt" });
   download.click();
@@ -485,8 +487,16 @@ function orderPrimary(actions, canDispatch) {
     .find(action => action && (action === "dispatch" || actions.includes(action)));
 }
 
+function structuredFulfilment(row) {
+  return ["delivery", "pickup"].includes(row?.fulfilment?.method || row?.delivery_method);
+}
+
+function prepareLabel(row) {
+  return fulfilmentActionLabel(["preparing", "packed", "ready_for_collection"].includes(row.fulfilment_status) ? row.fulfilment_status : null);
+}
+
 function openWarehouse(row) {
-  const query = new URLSearchParams({ agentshipReference: row.number });
+  const query = new URLSearchParams({ fulfilment: row.id });
   window.location.assign("/factory/warehouse/dispatch?" + query);
 }
 
@@ -594,14 +604,16 @@ function TradeWorkspace({ view }) {
 
   function rowActions(row) {
     const viewDetails = () => setDetail({ id: row.id, family, action: currentList.detail });
-    if (view !== "orders" || !manage) return <FactoryRowActions onView={viewDetails} />;
-    const actions = recordActions("order_detail",row).filter(action => action !== "order_dispatch_link" || canViewDispatch);
-    const primary = orderPrimary(actions,canDispatch);
-    const asAction = action => ({ key:action, label:action === "dispatch" ? "Dispatch" : actionLabel(action,row),
+    const actions = recordActions(currentList.detail, row).filter(action => !action.endsWith("dispatch_link") || canViewDispatch);
+    const prepare = canDispatch && structuredFulfilment(row) && row.fulfilment_eligible !== false && actions.some(action => action.endsWith("dispatch_link"));
+    if (view !== "orders" || !manage) return <FactoryRowActions onView={viewDetails} primaryAction={prepare
+      ? { label: prepareLabel(row), onClick: () => openWarehouse(row) } : null} />;
+    const primary = orderPrimary(actions, prepare);
+    const asAction = action => ({ key:action, label:action === "dispatch" ? prepareLabel(row) : actionLabel(action,row),
       disabled: !!actionLoading, destructive: action === "order_cancel" || action === "order_reject",
       onClick: () => void openOrderAction(action,row) });
     return <FactoryRowActions onView={viewDetails} primaryAction={primary && asAction(primary)}
-      secondaryActions={actions.filter(action => action !== primary).map(asAction)} />;
+      secondaryActions={actions.filter(action => action !== primary && (!structuredFulfilment(row) || action !== "order_dispatch_link")).map(asAction)} />;
   }
   return <div className="space-y-5">
     <PageHeader section="Agentship" title={pages[view][0]} description={pages[view][1]}
@@ -656,7 +668,10 @@ function TradeWorkspace({ view }) {
           { key: "amount", label: "Total Payable", align: "right", render: (row) => row.payable_total == null ? "Shipping fee unconfirmed" : money(row.payable_total) },
         ] : []),
         { key: "status", label: view === "orders" ? "Order Status" : "Status", render: (row) => view === "orders" ? <OrderBadge row={row} /> : <StatusBadge status={tradeStatus(row)} /> },
-        ...(view === "orders" ? [{ key: "payment", label: "Payment Status", render: (row) => <StatusBadge status={row.payment_status}>{paymentLabel(row.payment_status)}</StatusBadge> }] : []),
+        ...(view === "orders" ? [
+          { key: "payment", label: "Payment Status", render: (row) => <StatusBadge status={row.payment_status}>{paymentLabel(row.payment_status)}</StatusBadge> },
+          { key: "fulfilment", label: "Fulfilment", render: (row) => stageLabel[row.fulfilment_status] || "—" },
+        ] : []),
         ...(view !== "orders" ? [{ key: "amount", label: "Stock value", align: "right", render: (row) => money(row.total ?? row.total_amount ?? row.amount) }] : []),
         { key: "time", label: "Created", render: (row) => date(row.created_at) },
         { key: "actions", label: "Actions", align: "right", render: rowActions },

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { factoryService } from "../../../../services/factoryService.js";
 import FactoryWorkspacePage from "../FactoryWorkspacePage.jsx";
+import { fulfilmentSlipLines } from "../../components/dispatch/fulfilmentSlip.js";
 
 const dispatch = {
   id: "dispatch-1", dispatch_no: "D-1", status: "draft", dispatch_date: "2026-08-09",
@@ -29,12 +30,13 @@ const batchAvailability = {
   unavailable_batches: [],
 };
 
-function mount({ ui = { confirm: vi.fn().mockResolvedValue(true), notify: vi.fn() }, auth = makeAuth(), record = dispatch } = {}) {
+function mount({ ui = { confirm: vi.fn().mockResolvedValue(true), notify: vi.fn() }, auth = makeAuth(), record = dispatch, dispatchView = "history" } = {}) {
   const data = { ...baseData, finishedGoodDispatches: [record] };
   const loadData = vi.spyOn(factoryService, "listFactoryData").mockResolvedValue(data);
   const listing = vi.spyOn(factoryService, "listFactoryListingPage").mockResolvedValue({ rows: [record], summary: { draft: record.status === "draft" ? 1 : 0 }, totalCount: 1, page: 1, pageSize: 20 });
   vi.spyOn(factoryService, "getFinishedGoodDispatchNoPreview").mockResolvedValue("D-NEW");
   vi.spyOn(factoryService, "getFinishedGoodBatchAvailability").mockResolvedValue(batchAvailability);
+  window.history.replaceState(null, "", "/factory/warehouse/dispatch?dispatchView=" + dispatchView);
   render(<FactoryWorkspacePage initialTab="finished-goods-dispatch" auth={auth} ui={ui} />);
   return { listing, loadData };
 }
@@ -65,9 +67,40 @@ function deferred() {
   return { promise, resolve };
 }
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); window.history.replaceState(null, "", "/"); });
 
 describe("Factory Finished Goods Dispatch mounted lifecycle", () => {
+  it("uses the order-driven queue and moves a packed pickup to ready without dispatching", async () => {
+    const order = { id: "order-1", number: "ID-1", mode: "direct", buyer: "Guest buyer", progress: "pending",
+      fulfilment: { method: "pickup", pickup: { name: "Collection point", address: "Factory Road" } },
+      items: [{ sku_id: "sku-1", name: "Sambal", code: "SKU", quantity: 2, committed: 2 }] };
+    const packed = { ...order, progress: "packed", dispatch: { ...dispatch, updated_at: "saved", packing_verified_at: "2026-12-02T17:50:00Z" } };
+    const commands = vi.spyOn(factoryService, "factoryAgentshipFulfilment").mockImplementation(async (action) => {
+      if (action === "queue") return { items: [{ ...order, method: "pickup", quantity: 2 }], has_more: false };
+      if (action === "detail") return order;
+      if (action === "prepare") return packed;
+      if (action === "ready") return { ...packed, progress: "ready_for_collection", dispatch: { ...packed.dispatch, pickup_ready_at: "2026-12-02T18:00:00Z" } };
+      throw new Error(action);
+    });
+    mount({ dispatchView: "pending" });
+    fireEvent.click(await screen.findByRole("button", { name: "Prepare Shipment" }));
+    expect(await screen.findByText("Factory Road")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Start Preparation" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Mark Ready for Collection" }));
+    expect(await screen.findByRole("button", { name: "Confirm Collection" })).toBeTruthy();
+    expect(commands).toHaveBeenCalledWith("ready", order.id, { updated_at: "saved" });
+    expect(commands.mock.calls.some(([action]) => action === "complete")).toBe(false);
+  });
+
+  it("keeps buyer identity and financial fields off a recipient packing slip", () => {
+    const text = fulfilmentSlipLines({ brand: "Idamans", number: "AG-D-17", buyer: "Agent buyer",
+      fulfilment: { address: { recipient: "Final customer", phone: "0123456789", line1: "Test street" } },
+      items: [{ name: "Sambal", quantity: 1, price: "11.12", margin: "2.78" }] }).join("\n");
+    expect(text).toContain("Final customer");
+    expect(text).toContain("1 × Sambal");
+    expect(text).not.toMatch(/Agent buyer|11[.]12|2[.]78/);
+  });
+
   it("completes an eligible draft once and refreshes dispatch history plus Factory data", async () => {
     const { listing, loadData } = mount();
     const complete = vi.spyOn(factoryService, "completeFinishedGoodDispatch").mockResolvedValue({ ...dispatch, status: "completed" });

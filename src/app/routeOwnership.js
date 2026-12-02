@@ -27,6 +27,7 @@ export function canonicalRouteId(routeId = "") {
 
 const productQueryStateByRouteId = Object.freeze({
   factory_agent_programme: [{ key: "programme" }, { key: "section" }],
+  factory_finished_goods_dispatch: [{ key: "fulfilment" }, { key: "agentshipReference" }, { key: "dispatchView" }],
   factory_label_management: [{ key: "section" }, { key: "sku" }, { key: "label" }, { key: "template" }],
   hr_dashboard: [{ key: "company" }],
   employees: [{ key: "company" }],
