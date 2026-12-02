@@ -1144,6 +1144,6 @@
     "supabase/migrations/20261201115955_agentship_order_workspace_trade_entry.sql": "35be1229034d64fde3d6e1d3534512c3f95f76f5a8f82b6d73129a89cbb9b039",
     "supabase/migrations/20261201125943_agentship_settlement_operations.sql": "ee9b77e74819689ff42c58d7fec7211ef354e07d7971a6bb4b3211df0acc8eda",
     "supabase/migrations/20261201133647_agentship_customer_referral_checkout.sql": "22995b630aee8e38e3fcc59a024af3019259124cff7e61885c258ad85b2b6cc8",
-    "supabase/migrations/20261202095000_shared_payment_integrations.sql": "c10c5d3a8b1dfe8be0455b93c3e906a1d727b05ca34508ee895eeddd5933d1fa"
+    "supabase/migrations/20261202095000_shared_payment_integrations.sql": "965a4de03d31b9b7cc17fca01ae721eb6f558c070bbb36c7795a3dd0b25ae2a8"
   }
 }
