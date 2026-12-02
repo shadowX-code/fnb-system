@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.15.0
+  version: 1.16.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -362,6 +362,32 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/CommandResult' }
         default: { $ref: '#/components/responses/Error' }
+  /public-shop:
+    post:
+      operationId: runPublicShopAction
+      security:
+        - stagingStorefrontWorkload: []
+      summary: Shop, check out and track a guest retail order.
+      description: >
+        A missing code selects Direct Sales. A supplied code must be a valid Customer Referral
+        link and its attribution is bound to that order. Both use the same published retail catalogue.
+        Use a fresh quote_token for checkout. Keep the request_id and lookup_token stable across retries.
+        Status and payment start require the order ID and matching lookup token plus the original code, if supplied.
+        Online payments only. The hosted redirect indicates a return to the shop. FeedX verifies payment separately.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PublicShopIntent' }
+            examples:
+              directCatalogue:
+                value: { action: storefront_catalogue, data: {} }
+              referredCatalogue:
+                value: { action: storefront_catalogue, data: { code: 04311ecb356c4e4f91ab1aa46fb6f304 } }
+      responses:
+        '200': { $ref: '#/components/responses/CommandResult' }
+        default: { $ref: '#/components/responses/Error' }
+
 components:
   securitySchemes:
     stagingStorefrontWorkload:
@@ -728,6 +754,20 @@ components:
         pricing_rules: { type: object, additionalProperties: { type: object, required: [kind, value], properties: { kind: { enum: [fixed, percentage] }, value: { type: number } } } }
         pricing_percent: { type: object, additionalProperties: { type: number } }
     StorefrontIntent:
+      allOf:
+        - $ref: '#/components/schemas/RetailIntent'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [code]
+    PublicShopIntent:
+      allOf:
+        - $ref: '#/components/schemas/RetailIntent'
+        - type: object
+          properties:
+            action: { enum: [storefront_catalogue, storefront_quote, storefront_submit, storefront_status, storefront_start_payment] }
+    RetailIntent:
       type: object
       additionalProperties: false
       required: [action, data]
@@ -735,7 +775,6 @@ components:
         action: { enum: [storefront_catalogue, storefront_quote, storefront_submit, storefront_status, storefront_payment, storefront_slip, storefront_start_payment] }
         data:
           type: object
-          required: [code]
           properties:
             code: { type: string, pattern: '^[a-f0-9]{32}$' }
             lookup_token: { type: string, pattern: '^[a-f0-9]{64}$' }

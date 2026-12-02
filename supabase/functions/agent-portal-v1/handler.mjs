@@ -20,6 +20,7 @@ const routes = {
   "POST trade": "trade",
   "POST earnings": "earnings",
   "POST storefront": "storefront",
+  "POST public-shop": "public_shop",
 };
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const passwordFields = {
@@ -225,7 +226,7 @@ export function createPortalHandler({
       return error(401, "unauthorized", message);
     }
 
-    if (action === "storefront") {
+    if (action === "storefront" || action === "public_shop") {
       if (!programmes.has(programme)) return unavailable();
       const token = request.headers.get("x-feedx-storefront-oidc") || "";
       if (token.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) {
@@ -239,19 +240,19 @@ export function createPortalHandler({
       let intent;
       try {
         if (url.search || request.headers.has("authorization")) throw Error();
-        intent = readCommerceCommand(action, await readJson(request, true));
+        intent = readCommerceCommand(action, await readJson(request, action === "storefront"));
       } catch {
         return error(400, "invalid_request", "Check the request fields.");
       }
       if (intent.action === "start_payment") {
         if (!startStorefrontPayment) return unavailable();
         try {
-          return json(200, await startStorefrontPayment(programme, intent.code, intent.data));
+          return json(200, await startStorefrontPayment(programme, intent.code, intent.data, action === "public_shop"));
         } catch (cause) {
           return cause?.code === "P0002" ? error(404, "not_found", "This order is unavailable.") : unavailable();
         }
       }
-      return reply(() => storefront({ p_slug: programme, p_code: intent.code, p_action: intent.action, p_data: intent.data }), "storefront_" + intent.action);
+      return reply(() => storefront({ p_slug: programme, p_code: intent.code, p_action: intent.action, p_data: action === "public_shop" && ["catalogue", "quote", "submit"].includes(intent.action) ? { ...intent.data, online_only: true } : intent.data }), "storefront_" + intent.action);
     }
 
     const authorization = request.headers.get("authorization") || "";

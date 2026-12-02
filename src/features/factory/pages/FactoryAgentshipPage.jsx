@@ -26,13 +26,13 @@ import { earningsActions, settlementActions, tradeActions } from "./factoryAgent
 
 const pages = {
   overview: ["Overview", "Sales, open work and stock exposure across this programme."],
-  orders: ["Orders", "Review payment, fulfilment and delivery for wholesale and referral orders."],
+  orders: ["Orders", "Review payment, fulfilment and delivery for wholesale, direct and referral orders."],
   consignment: ["Consignment", "Track requests, batch custody, confirmed sales and stock adjustments."],
 };
 const path = "/factory/agent-programme/";
 const moneyFormatter = new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" });
 const money = (value) => value == null ? "—" : moneyFormatter.format(Number(value));
-const modeLabels = { wholesale: "Wholesale", consignment: "Consignment", referral: "Customer Referral", agent_referral: "Agent Referral" };
+const modeLabels = { wholesale: "Wholesale", consignment: "Consignment", referral: "Customer Referral", direct: "Direct Sales", agent_referral: "Agent Referral" };
 const label = (value) => modeLabels[value] || (value ? String(value).replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase()) : "—");
 const wholesaleReview = {
   shipping_quote_required: ["Shipping quote under review", "Confirm the shipping fee. FeedX will recheck eligibility automatically."],
@@ -45,7 +45,7 @@ function tradeStatus(row) {
     if (row.status === "dispatched") return "Ready for collection";
     if (row.status === "delivered") return "Collected";
   }
-  if (row.mode !== "wholesale" && row.mode !== "referral") return label(row.status);
+  if (!["wholesale", "referral", "direct"].includes(row.mode)) return label(row.status);
   if (row.payment_readiness === "expired") return "Payment expired";
   if (row.payment_readiness === "ready_to_pay") return "Pending Payment";
   if (row.payment_readiness === "under_review") return "Payment under review";
@@ -72,13 +72,13 @@ function OrderBadge({ row }) {
 
 function actionLabel(action, row) {
   if (action === "order_deliver" && (row.fulfilment?.method || row.delivery_method) === "pickup") return "Confirm Collection";
-  if (action === "order_approve" && row.mode === "wholesale") return "Confirm Order";
+  if (action === "order_approve") return "Confirm Order";
   return tradeActions[action]?.label || earningsActions[action]?.label;
 }
 
 function recordCommand(family, action, row, extra = {}, canRestock = false) {
   return { family, action, record: row, canRestock,
-    initial: action.startsWith("staff_") ? { amount: row.outstanding ?? row.amount, method: "bank_transfer" } : undefined,
+    initial: action.startsWith("staff_") ? { amount: row.outstanding ?? row.amount, method: "bank_transfer" } : action === "order_tracking_update" ? { carrier: row.carrier, tracking_reference: row.tracking_reference } : undefined,
     payload: { id: row.id, ...(action.startsWith("review_") && row.payment?.id && { payment_id: row.payment.id }), ...extra } };
 }
 
@@ -367,7 +367,7 @@ function OrderDetailSections({ row, programme }) {
       ["Address",address ? [address.line1,address.line2,[address.postcode,address.city].filter(Boolean).join(" "),address.state].filter(Boolean).join(", ") : row.customer_snapshot?.address],
       ["Pickup point",pickup && [pickup.name,pickup.address].filter(Boolean).join(" · ")], ["Collection hours",pickup?.hours],
       ["Collection contact",pickup?.contact], ["Collection instructions",pickup?.instructions],
-      ["Warehouse dispatch",row.dispatch_number],["Source",row.assistance?.source && label(row.assistance.source)],
+      ["Warehouse dispatch",row.dispatch_number],["Sales source",label(row.mode)],["Carrier",row.carrier],["Tracking reference",row.tracking_reference],["Staff order source",row.assistance?.source && label(row.assistance.source)],
       ["Recorded by",row.staff_name], ["Fulfilment notes",row.assistance?.fulfilment], ["Notes",row.assistance?.notes],
       ["Referral evidence",row.assistance?.attribution_evidence],
     ]} /></DashboardSection>
@@ -456,6 +456,8 @@ function recordActions(detailAction, row) {
       ...(!row.online_payment && !pendingFee && status === "approved" && ["unsubmitted", "rejected"].includes(payment) ? ["staff_order_payment"] : []),
       ...(!pendingFee && status === "approved" && payment === "verified" ? ["order_dispatch_link"] : []),
       ...(status === "dispatched" ? ["order_deliver"] : []),
+      ...(["direct", "referral"].includes(row.mode) && ["dispatched", "delivered"].includes(status)
+        && (row.fulfilment?.method || row.delivery_method) === "delivery" ? ["order_tracking_update"] : []),
       ...(status === "delivered" ? ["order_return_request"] : []),
     ];
   }
@@ -482,19 +484,19 @@ function openWarehouse(row) {
   window.location.assign("/factory/warehouse/dispatch?" + query);
 }
 
-const orderTabs = [{ value: "wholesale", label: "Wholesale" }, { value: "referral", label: "Customer Referral" }];
+const orderTabs = [{ value: "wholesale", label: "Wholesale" }, { value: "direct", label: "Direct Sales" }, { value: "referral", label: "Customer Referral" }];
 const lists = {
   orders: { list: "order_list", detail: "order_detail", noun: "orders" },
   consignment: { list: "consignment_list", detail: "consignment_detail", noun: "consignment requests" },
 };
 
-function GrowthSettings({ data, manage, onAction }) {
+function GrowthSettings({ data, manage, onAction, showMaterials }) {
   const readiness = data.storefront_readiness;
   const checks = [["retail_customer","Active Factory retail customer"],["policy","Effective published policy"],
-    ["products","Eligible retail products and prices"],["payment","Payment instructions"],["delivery_or_pickup","Delivery or Self Pickup"]];
+    ["products","Eligible retail products and prices"],["online_payment","Online payment"],["delivery_or_pickup","Delivery or Self Pickup"]];
   return <FactoryDataSurface className="space-y-3 p-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="type-heading-sm">Referral storefront</h2><p className="type-body-sm text-text-secondary">
+      <div><h2 className="type-heading-sm">Public Shop checkout</h2><p className="type-body-sm text-text-secondary">
         {readiness ? checks.every(([key]) => readiness[key]) ? "Ready to receive guest orders" : "Checkout setup incomplete"
           : data.referral_customer_id ? "Factory retail customer linked" : "Choose a Factory retail customer to enable checkout."}
       </p></div>
@@ -506,7 +508,7 @@ function GrowthSettings({ data, manage, onAction }) {
       <li key={key} className="flex items-center justify-between gap-2 type-body-sm">
         <span>{label}</span><StatusBadge status={readiness[key] ? "approved" : "pending"}>{readiness[key] ? "Ready" : "Required"}</StatusBadge>
       </li>)}</ul>}
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3"><h3 className="type-heading-sm">Marketing materials</h3>
+    {showMaterials && <><div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3"><h3 className="type-heading-sm">Marketing materials</h3>
       {manage && <button className="btn-secondary" type="button" onClick={() => onAction("material_save")}>Add material</button>}
     </div>
     <FactoryTable mobileLayout="stack" rows={data.materials || []} emptyTitle="No marketing materials" columns={[
@@ -517,7 +519,7 @@ function GrowthSettings({ data, manage, onAction }) {
       ...(manage ? [{ key: "actions", label: "Actions", align: "right", render: (item) => !item.archived_at && <FactoryRowActions
         primaryAction={{ label: "Edit", onClick: () => onAction("material_save", { id: item.id }, item) }}
         secondaryActions={[{ label: "Archive", onClick: () => onAction("material_archive", { id: item.id }) }]} /> }] : []),
-    ]} />
+    ]} /></>}
   </FactoryDataSurface>;
 }
 
@@ -559,7 +561,7 @@ function TradeWorkspace({ view }) {
   };
   const records = useResource(() => factoryService.factoryAgentshipTrade(programme, currentList?.list || "trade_overview", listPayload),
     programme ? JSON.stringify([programme, view, listPayload, refresh]) : null);
-  const ancillaryAction = view === "orders" && selectedTab === "referral" ? "earnings_list" : null;
+  const ancillaryAction = view === "orders" && ["direct","referral"].includes(selectedTab) ? "earnings_list" : null;
   const ancillary = useResource(() => ancillaryAction === "earnings_list"
     ? factoryService.factoryAgentshipEarnings(programme, ancillaryAction)
     : factoryService.factoryAgentshipTrade(programme, ancillaryAction), programme && ancillaryAction ? JSON.stringify([programme, ancillaryAction, refresh]) : null);
@@ -632,7 +634,7 @@ function TradeWorkspace({ view }) {
 
   return <div className="space-y-5">
     <PageHeader section="Agentship" title={pages[view][0]} description={pages[view][1]}
-      actions={manage && programme && ["orders","consignment"].includes(view)
+      actions={manage && programme && (view === "consignment" || (view === "orders" && selectedTab !== "direct"))
         ? <button className="btn-primary" onClick={() => setCreating(true)}>{view === "consignment" ? "Create Consignment" : "Create Order"}</button>
         : null} />
     {view === "orders" ? <AdminUnderlineTabs tabs={orderTabs}
@@ -672,6 +674,7 @@ function TradeWorkspace({ view }) {
         { key: "agent", label: view === "orders" ? "Agent / Customer" : "Agent or customer", render: row => view === "orders" ? <>{agent(row)}{row.customer_name && agent(row) !== row.customer_name && <small className="block text-text-secondary">{row.customer_name}</small>}</> : agent(row) },
         { key: "quantity", label: "Packs", align: "right" },
         ...(view === "orders" ? [
+          { key: "sales_source", label: "Sales Source", render: (row) => label(row.mode) },
           { key: "delivery", label: "Delivery Method", render: (row) => deliveryLabel(row.delivery_method) },
           { key: "amount", label: "Total Payable", align: "right", render: (row) => row.payable_total == null ? "Shipping fee unconfirmed" : money(row.payable_total) },
         ] : []),
@@ -686,7 +689,7 @@ function TradeWorkspace({ view }) {
         onNext={() => setCursors((items) => [...items, records.data.next_cursor])} />
     </FactoryDataSurface>}
     <LoadingError error={ancillary.error} retry={reload} />
-    {view === "orders" && selectedTab === "referral" && ancillary.data && <GrowthSettings data={ancillary.data} manage={manage} onAction={updateGrowth} />}
+    {view === "orders" && ancillary.data && <GrowthSettings data={ancillary.data} manage={manage} onAction={updateGrowth} showMaterials={selectedTab === "referral"} />}
     {creating && <AssistedTradeDrawer programme={programme} mode={view === "consignment" ? view : selectedTab} close={() => setCreating(false)}
       completed={(result) => { setCreating(false); reload(); setDetail({ family: "trade", action: currentList.detail, id: result.id }); }} />}
     {detail && !command && <Detail family={detail.family} detailAction={detail.action} id={detail.id} programme={programme} refresh={refresh}

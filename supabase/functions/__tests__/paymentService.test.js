@@ -85,6 +85,17 @@ describe("Billplz sandbox payment authority", () => {
     }
   });
 
+  it("acknowledges a repeated authentic callback after settlement without another payment observation", async () => {
+    const fields = { id: bill.id, collection_id: bill.collection_id, reference_1: attempt, amount: "1790", paid: "true" };
+    const send = vi.fn();
+    const settled = service(send, { ...terms, provider_id: bill.id, state: "paid" });
+    expect(await settled.payments.callback(await callback(fields), attempt)).toBe(true);
+    expect(await settled.payments.callback(await callback(fields), attempt)).toBe(true);
+    expect(await settled.payments.callback(await callback(fields, { amount: "10" }), attempt)).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(settled.rpc).not.toHaveBeenCalledWith("observe", expect.anything());
+  });
+
   it("resumes a failed bill while open and checks a payment that races bill expiry", async () => {
     const fields = { id: bill.id, collection_id: bill.collection_id, amount: "1790", paid: "false", transaction_status: "failed" };
     const failed = service(async () => Response.json(bill));

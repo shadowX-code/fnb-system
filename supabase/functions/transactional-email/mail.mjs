@@ -61,7 +61,20 @@ export function authMessages({user,email_data:d}, {supabaseUrl, origins, agentPu
   }
   return [message(type==="email_changed_notification" ? (d.old_email || user.email) : user.email,d.token,d.token_hash)];
 }
-export function workflowMessage({brand,email,topic,state},origin) {
+export function workflowMessage({brand,email,topic,state,order_number,delivery_method},origin) {
+  if (["shop_order", "shop_payment", "shop_dispatch"].includes(topic)) {
+    if (brand !== "idamans" || !/^(ID|AG-W)-[0-9]+$/.test(order_number ?? "") ||
+        typeof email !== "string" || !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(email)) {
+      throw Error("Invalid shop event");
+    }
+    const title = {
+      shop_order: "We received your order",
+      shop_payment: "Payment confirmed",
+      shop_dispatch: delivery_method === "pickup" ? "Ready for collection" : "Your order has shipped",
+    }[topic];
+    return {brand,to:email,...render(brand,title,
+      `Order ${order_number}. Open the private tracking link you saved at checkout to see the latest update.`)};
+  }
   if (!Object.hasOwn(topics,topic) || !Object.hasOwn(brands,brand) || !/^[a-z_]{1,40}$/.test(state)) throw Error("Invalid event");
   const [title,portalPath]=topics[topic];
   const path=brand==="feedx"?"/factory/agent-programme/"+factoryPaths[topic]:portalPath;

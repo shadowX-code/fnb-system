@@ -114,6 +114,14 @@ Each eligible direct child's transaction uses its frozen policy, approved produc
 A policy-specific clearance records owner evidence for qualifying channels, eligible transaction basis and Malaysian regulatory review. Only an authorized operational release may record it. Publication alone cannot create invitations or Agent Referral rewards. The authenticated read-only simulator uses applicable prices and reports resale margin, Customer Referral, rebate and direct commission separately. The draft itself grants no portal terms.
 
 
+### Public Shop orders
+
+The Idamans Public Shop sends both direct and referred guest checkouts through the same retail order authority. The effective published policy and eligible Finished Goods define retail prices and sale units. One Factory retail customer represents guest orders, and each order stores its own buyer, delivery or pickup and pricing snapshots. Direct Sales have no agent or rank snapshot and contribute no agent commission, rebates or qualifying volume. A Customer Referral keeps the validated order-specific attribution and frozen commission rules. Wholesale minimums apply only to Wholesale.
+
+FeedX Admin Orders includes a Direct Sales tab alongside Wholesale and Customer Referral. Staff use the same order review, Warehouse dispatch and returns workflow. Authorized staff can add a carrier name and tracking reference to dispatched deliveries. The private receipt exposes the order's payment and fulfilment state, including tracking details when recorded. Anonymous status and payment calls must match the order ID, original attribution and lookup-token digest. The customer should save their private tracking link at checkout.
+
+Idamans guest order, verified-payment and dispatch notifications reuse the transactional outbox, trusted brand selection and delivery controls. Only the worker reads the recipient from the retail snapshot. Outbox and delivery history contain no recipient email or private link. Shop emails reference the order number and direct customers to their saved private link.
+
 ### Online retail payments
 
 Eligible structured guest referral orders use the payment integration configured for the published policy's Legal Entity. FeedX snapshots the connection and the confirmed shipping-inclusive amount when the order is placed. Warehouse, stock commitment, delivery, attribution, return and commission authorities continue reading the same Factory order and verified payment record. See [Shared Payment Service](../architecture/payment-integrations.md) for setup, bill expiry and reconciliation.

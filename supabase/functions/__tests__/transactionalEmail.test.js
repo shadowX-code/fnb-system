@@ -25,6 +25,15 @@ describe("Multi-brand mail",()=>{
   const [old,next]=authMessages({user:{...staff,new_email:"next@example.test"},email_data:{...data,email_action_type:"email_change",token_new:"99999999",token_hash_new:"current-hash"}},env);
   expect(old.text).toContain("token=current-hash");expect(next.text).toContain("token=hash-fixture");expect(next.to).toBe("next@example.test");
  });
+ it("renders verified guest updates for Idamans without an Agent sign-in or tracking bearer",()=>{
+  const order={brand:"idamans",email:"buyer@example.test",order_number:"ID-123",state:"verified"};
+  const payment=workflowMessage({...order,topic:"shop_payment"},env.origins.idamans[0]);
+  expect(payment.subject).toBe("Idamans · Payment confirmed");
+  expect(payment.text).toContain("ID-123");
+  expect(payment.text).not.toContain("https:");
+  expect(workflowMessage({...order,topic:"shop_dispatch",delivery_method:"pickup"},env.origins.idamans[0]).subject).toContain("Ready for collection");
+  expect(()=>workflowMessage({...order,topic:"shop_order",brand:"feedx"},env.origins.feedx[0])).toThrow();
+ });
  it("uses domain-scoped credentials and repeatable provider keys",async()=>{
   const mock=vi.fn(async()=>Response.json({id:"test-receipt"}));
   const send=resendProvider(()=> "disposable-test",mock);

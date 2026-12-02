@@ -10,16 +10,19 @@ const operations = {
 };
 
 export function readCommerceCommand(section, input) {
-  if (Object.keys(input).length !== 2 || !operations[section]?.has(input.action) || !input.data ||
+  const publicShop = section === "public_shop";
+  if (Object.keys(input).length !== 2 || !operations[publicShop ? "storefront" : section]?.has(input.action) || !input.data ||
       typeof input.data !== "object" || Array.isArray(input.data)) throw Error();
-  if (section !== "storefront") return { action: input.action, data: input.data };
+  if (section !== "storefront" && !publicShop) return { action: input.action, data: input.data };
   const { code, ...data } = input.data;
-  if (typeof code !== "string" || !/^[a-f0-9]{32}$/.test(code)) throw Error();
+  if (Object.hasOwn(data, "online_only")) throw Error();
+  if ((!publicShop || code != null) && (typeof code !== "string" || !/^[a-f0-9]{32}$/.test(code))) throw Error();
+  if (publicShop && ["storefront_payment", "storefront_slip"].includes(input.action)) throw Error();
   if (input.action === "storefront_start_payment" &&
       (Object.keys(data).length !== 2 || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(data.order_id ?? "") ||
         !/^[0-9a-f]{64}$/.test(data.lookup_token ?? ""))) throw Error();
   if (input.action === "storefront_submit" &&
       (typeof data.quote_token !== "string" || !/^[a-f0-9]{64}$/.test(data.quote_token) ||
         !data.fulfilment || typeof data.fulfilment !== "object" || !["delivery", "pickup"].includes(data.fulfilment.method))) throw Error();
-  return { action: input.action.slice("storefront_".length), code, data };
+  return { action: input.action.slice("storefront_".length), code: code ?? null, data };
 }
