@@ -142,3 +142,10 @@ Idamans guest order, verified-payment and dispatch notifications reuse the trans
 ### Online retail payments
 
 Eligible structured guest referral orders use the payment integration configured for the published policy's Legal Entity. FeedX snapshots the connection and the confirmed shipping-inclusive amount when the order is placed. Warehouse, stock commitment, delivery, attribution, return and commission authorities continue reading the same Factory order and verified payment record. See [Shared Payment Service](../architecture/payment-integrations.md) for setup, bill expiry and reconciliation.
+
+
+### Admin reporting
+
+Agentship Overview uses Malaysia business months. Net sales and completed packs include paid, delivered Wholesale, Dropshipping, Affiliate and Direct orders after approved returns, together with confirmed consignment sales after settlement. Product values come from the recorded order lines and exclude shipping. Direct Sales does not enter agent reward calculations. The six-month trend leaves gaps before available programme history.
+
+Affiliate Commission and Monthly Rebate estimates use eligible source lines for agents without approved or paid statements in the selected month. Approved and paid figures use saved statement amounts including adjustments. Active membership, assigned ranks, consignment exposure and issued receivables are current balances. Pending-work links open the matching order channel, consignment queue or settlement filter.

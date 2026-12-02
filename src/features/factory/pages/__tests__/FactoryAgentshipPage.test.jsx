@@ -10,7 +10,10 @@ vi.mock("../../hooks/useFactoryPermissions.js", () => ({ default: () => ({ can: 
 function mount(order, view = "orders") {
   vi.spyOn(factoryService, "readFactoryAgents").mockResolvedValue({ programme_id: "programme", programmes: [{ id: "programme", name: "Idamans" }] });
   const trade = vi.spyOn(factoryService, "factoryAgentshipTrade").mockImplementation(async (_, action) => {
-    if (action === "trade_overview") return { active_agents: 2, pending_orders: 3, net_sales: 125 };
+    if (action === "trade_overview") return { month:"2026-11",as_of:"2026-12-03",period_available:true,active_agents:2,net_sales:125,completed_packs:10,
+      order_queues:{ referral:{ payment_review:3 } },consignment_requests:2,overdue_statements:1,reward_drafts:1,
+      channels:[{ mode:"direct",completed_packs:5,net_sales:75 },{ mode:"referral",completed_packs:5,net_sales:50 }],
+      rewards:{ commission:{ estimated:5,approved:8,paid:4 },rebate:{ estimated:1,approved:0,paid:2 } } };
     if (action === "order_list") return { items: [order] };
     if (action === "order_detail") return order;
     if (action === "trade_payment_instructions") return { instructions: "Manual transfer" };
@@ -21,15 +24,28 @@ function mount(order, view = "orders") {
   return trade;
 }
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); permissions.manage = true; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); permissions.manage = true; window.history.replaceState(null, "", "/"); });
 
 describe("Factory Agentship operations", () => {
-  it("renders actionable overview counts with canonical links", async () => {
-    mount(null, "overview");
-    const queue = await screen.findByRole("link", { name: /Orders awaiting action/ });
+  it("renders monthly performance and exact operational queue links", async () => {
+    window.history.replaceState(null, "", "/?month=2026-11");
+    const trade = mount(null, "overview");
+    const queue = await screen.findByRole("link", { name: /Review payment/ });
     expect(queue.textContent).toContain("3");
-    expect(queue.getAttribute("href")).toBe("/factory/agent-programme/orders");
+    expect(queue.getAttribute("href")).toBe("/factory/agent-programme/orders?programme=programme&mode=referral&queue=payment_review");
+    expect(screen.getByRole("link", { name: /Follow up overdue statements/ }).getAttribute("href"))
+      .toBe("/factory/agent-programme/settlements?programme=programme&status=overdue");
     expect(screen.getByText("Active agents")).toBeTruthy();
+    expect(screen.getByText(/5\.00 estimated .*4\.00 paid/)).toBeTruthy();
+    expect(trade).toHaveBeenCalledWith("programme", "trade_overview", { month:"2026-11" });
+  });
+
+  it("opens the exact sales channel and payment review queue from the Overview link", async () => {
+    window.history.replaceState(null, "", "/?programme=programme&mode=referral&queue=payment_review");
+    const trade = mount({ id: "order", number: "AFF-001", status: "approved" });
+    await screen.findByText("AFF-001");
+    expect(screen.getByRole("tab", { name:"Affiliate Sales" }).getAttribute("aria-selected")).toBe("true");
+    expect(trade).toHaveBeenCalledWith("programme", "order_list", { mode:"referral",queue:"payment_review" });
   });
 
   it("only links to Operations for the blocked retail channel", async () => {

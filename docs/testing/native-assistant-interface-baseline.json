@@ -261,7 +261,7 @@
     "docs/domains/crew-performance-and-reward.md": "14ca78a162d9bb3efbeac99365de513d98ea463f3b7ca777018a8f8f33bd7839",
     "docs/domains/crew-team-review.md": "9b89b2518dc50391b4cae037f8ab23dca00f8b837483ba95d01a6ec4b719ae3e",
     "docs/domains/crew-workforce.md": "8672d46276bb2ca2a3b03be2c85c148bba9f00efeb93e678a0ec348314cc9610",
-    "docs/domains/factory-agent-programme.md": "5813629931f5022f2d1d2fc7f14e37884b52172eb0b9993a9753a8152ca52149",
+    "docs/domains/factory-agent-programme.md": "2e316543b669b3a6f65513b92f8095afbd186e744d738b864d653e7ac4def436",
     "docs/domains/factory-master-data.md": "58cacfc41f573c23b0f0678224b3d519aa2b334e0c461ae77b26e32b2927d85d",
     "docs/domains/factory-product-feedback.md": "60f3a22efdb4087b8fc788e6609fdd73079a9536d40642a72f558882d330fcff",
     "docs/domains/factory-production.md": "4bdc1c7d9ca855dd2599b77a02669f745f4c64a0ce4b5992b3a840d3e5087ccc",
@@ -1152,6 +1152,7 @@
     "supabase/migrations/20261202171000_idamans_operational_email_admin_health.sql": "40c531bf675c0ca83ba42e49607478d2eef860eb559537d1c29988ec9027c3f5",
     "supabase/migrations/20261202173000_audit_email_investigation_projection.sql": "90d2321e38215aba18a44b5a2ce9c4e1f64a13946c1c0d979fb8ec3ec7cc7d24",
     "supabase/migrations/20261202174000_agentship_storefront_operations.sql": "1f7648e38768833bbe46e3474294a31b139aa353e573d48acc34a17893d73f69",
-    "supabase/migrations/20261202175309_factory_order_driven_fulfilment.sql": "c84f239d5239475c820bd89d92ccd0d91b7cf6daeba59d9d1860c38fd04fdbc9"
+    "supabase/migrations/20261202175309_factory_order_driven_fulfilment.sql": "c84f239d5239475c820bd89d92ccd0d91b7cf6daeba59d9d1860c38fd04fdbc9",
+    "supabase/migrations/20261202193915_agentship_overview_monthly_projection.sql": "c9943c63ad0e6ef9028587d9ab7f900b735cb48623c3e790f1d032d19eacd199"
   }
 }

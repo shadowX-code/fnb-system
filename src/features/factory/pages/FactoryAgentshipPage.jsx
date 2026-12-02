@@ -4,6 +4,7 @@ import AgentshipAuditHistory from "../components/AgentshipAuditHistory.jsx";
 import { useRef, useState } from "react";
 import { salesModes } from "../utils/agentshipLabels.js";
 import useResource from "../hooks/useAgentshipResource.js";
+import AgentshipOverview from "./AgentshipOverview.jsx";
 import SettlementsWorkspace from "./SettlementsWorkspace.jsx";
 import AssistedTradeDrawer from "./AssistedTradeDrawer.jsx";
 import DatePickerField from "../../../components/forms/DatePickerField.jsx";
@@ -29,7 +30,6 @@ import useFactoryPermissions from "../hooks/useFactoryPermissions.js";
 import { earningsActions, settlementActions, tradeActions } from "./factoryAgentshipActions.js";
 
 const pages = {
-  overview: ["Overview", "Sales, open work and stock exposure across this programme."],
   orders: ["Orders", "Review payment, fulfilment and delivery for Wholesale, Dropshipping, Direct Sales and Affiliate Sales."],
   consignment: ["Consignment", "Track requests, batch custody, confirmed sales and stock adjustments."],
 };
@@ -94,52 +94,12 @@ function LoadingError({ error, retry }) {
   </div>;
 }
 
-const overviewMetrics = [
-  ["net_sales", "Net product sales", money], ["active_agents", "Active agents"],
-  ["consignment_exposure_packs", "Consignment exposure (packs)"],
-  ["outstanding_settlement_amount", "Outstanding consignment", money],
-];
-const tasks = [
-  ["pending_orders", "Orders awaiting action", "orders"],
-  ["pending_consignment_requests", "Consignment requests", "consignment"],
-  ["pending_sales", "Sales to confirm", "consignment"],
-  ["pending_dispositions", "Stock adjustments to review", "consignment"],
-  ["overdue_settlements", "Overdue settlements", "settlements"],
-];
-
 function Summary({ metrics, data, title }) {
   return <AdminSummaryGrid variant="compact" mobileColumns={2} ariaLabel={title}
     items={metrics.map(([key, label, format], index) => ({
       key, label, wrapLabel: true, emphasis: index === 0,
       value: format ? format(data[key]) : data[key]?.toLocaleString("en-MY") ?? "—",
     }))} />;
-}
-
-function Overview({ data, programme }) {
-  const pending = tasks.filter(([key]) => data[key] > 0);
-  const total = data.orders_count;
-  const completed = data.completed_orders;
-  return <>
-    <Summary metrics={overviewMetrics} data={data} title="Programme performance" />
-    <div className="grid gap-3 lg:grid-cols-2">
-      <DashboardSection title="Pending work">
-        {pending.length ? <ul className="divide-y divide-border">{pending.map(([key, title, page]) =>
-          <li key={key}><a href={path + page + (programme ? `?programme=${encodeURIComponent(programme)}` : "")}
-            className="flex items-center justify-between gap-3 py-2.5 type-body-sm font-semibold text-primary-ink hover:underline">
-            {title}<span className="tabular-nums">{data[key]} ›</span>
-          </a></li>)}</ul> : <p className="type-body-sm text-text-secondary">{tasks.every(([key]) => data[key] === 0) ? "No pending work." : "Pending counts unavailable."}</p>}
-      </DashboardSection>
-      <DashboardSection title="Order completion" contentClassName="space-y-2">
-        {total > 0 && completed != null ? <>
-          <p className="type-heading-sm">{completed} of {total} delivered</p>
-          <progress className="admin-progress" aria-label="Delivered orders" value={completed} max={total} />
-        </> : <p className="type-body-sm">{total === 0 ? "No orders yet." : "Order totals unavailable."}</p>}
-        <h3 className="border-t border-border pt-3 type-body-sm font-semibold">Stock expiry</h3>
-        <dl className="grid grid-cols-2 gap-2">{[["Expiring within 30 days", data.expiring_lots], ["Expired lots", data.expired_lots]].map(([name, count]) =>
-          <div key={name}><dt className="type-caption text-text-secondary">{name}</dt><dd className="font-semibold">{count ?? "—"}</dd></div>)}</dl>
-      </DashboardSection>
-    </div>
-  </>;
 }
 
 function DispatchPicker({ row, programme, value, change, disabled }) {
@@ -511,10 +471,14 @@ function TradeWorkspace({ view }) {
   const manage = can("factory_agents.manage");
   const canViewDispatch = can("factory_finished_goods_dispatch.view");
   const canDispatch = canViewDispatch && can("factory_finished_goods_dispatch.create");
+  const params = new URLSearchParams(window.location.search);
+  const requestedMode = params.get("mode");
+  const linkedQueue = params.get("queue");
   const [selectedProgramme, setProgramme] = useState(null);
-  const [selection, setSelection] = useState(null);
+  const [selection, setSelection] = useState(() => view === "orders" && orderTabs.some(tab => tab.value === requestedMode)
+    ? { view, tab: requestedMode } : null);
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState(() => params.get("status") === "submitted" ? "submitted" : "");
   const [cursors, setCursors] = useState([]);
   const [refresh, setRefresh] = useState(0);
   const [detail, setDetail] = useState(null);
@@ -523,7 +487,8 @@ function TradeWorkspace({ view }) {
   const [saving, setSaving] = useState(false);
   const [deliveryFilter, setDeliveryFilter] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("");
-  const [queue, setQueue] = useState("");
+  const [queue, setQueue] = useState(() => (view === "orders" ? queues.some(([key]) => key === linkedQueue)
+    : ["sales", "adjustments"].includes(linkedQueue)) ? linkedQueue : "");
   const [actionLoading, setActionLoading] = useState(null);
   const [rowError, setRowError] = useState("");
 
@@ -539,10 +504,12 @@ function TradeWorkspace({ view }) {
   const currentList = lists[view];
   const family = "trade";
   const listPayload = {
-    ...(view === "orders" && { mode: selectedTab, ...(status && { status }), ...(search.trim() && { search: search.trim() }),
-      ...(deliveryFilter && { delivery_method: deliveryFilter }), ...(paymentFilter && { payment_status: paymentFilter }), ...(queue && { queue }) }), ...(cursors.length && { after: cursors[cursors.length - 1] }),
+    ...(status && { status }), ...(search.trim() && { search: search.trim() }),
+    ...(queue && { queue }), ...(cursors.length && { after: cursors.at(-1) }),
+    ...(view === "orders" && { mode: selectedTab,
+      ...(deliveryFilter && { delivery_method: deliveryFilter }), ...(paymentFilter && { payment_status: paymentFilter }) }),
   };
-  const records = useResource(() => factoryService.factoryAgentshipTrade(programme, currentList?.list || "trade_overview", listPayload),
+  const records = useResource(() => factoryService.factoryAgentshipTrade(programme, currentList.list, listPayload),
     programme ? JSON.stringify([programme, view, listPayload, refresh]) : null);
 
   const retailOrders = view === "orders" && ["direct", "referral"].includes(selectedTab);
@@ -577,12 +544,10 @@ function TradeWorkspace({ view }) {
     }
   }
 
-  const rows = records.data?.items || [];
-  const matched = view === "orders" ? rows : rows.filter((row) => (!status || row.status === status) &&
-    (!search.trim() || `${number(row)} ${agent(row)}`.toLowerCase().includes(search.trim().toLowerCase())));
-  const filtered = Boolean(search.trim() || status || view === "orders" && (deliveryFilter || paymentFilter || queue));
+  const matched = records.data?.items || [];
+  const filtered = Boolean(search.trim() || status || queue || (view === "orders" && (deliveryFilter || paymentFilter)));
   const statuses = view === "orders" ? ["submitted","approved","dispatched","delivered","expired","cancelled","rejected"]
-    : [...new Set([status, ...rows.map((row) => row.status)].filter(Boolean))].sort();
+    : [...new Set([status, ...matched.map((row) => row.status)].filter(Boolean))].sort();
   function resetOrderFilters() {
     setCursors([]); setStatus(""); setSearch(""); setDeliveryFilter(""); setPaymentFilter(""); setQueue(""); setNotice(""); setRowError("");
   }
@@ -637,6 +602,9 @@ function TradeWorkspace({ view }) {
               label: view === "orders" && ["wholesale", "dropshipping"].includes(selectedTab) && value === "submitted" ? "Order under review" :
                 view === "orders" && ["wholesale", "dropshipping"].includes(selectedTab) && value === "approved" ? "Confirmed" : label(value),
             }))]} />}
+        {view === "consignment" && <SelectField label="Work queue" value={queue}
+          onChange={value => { setQueue(value); setCursors([]); }}
+          options={[allFilterOption(""), { value: "sales", label: "Sales to confirm" }, { value: "adjustments", label: "Stock adjustments to review" }]} />}
         {view === "orders" && <>
           <SelectField key="delivery-method" label="Delivery Method" value={deliveryFilter} onChange={(value) => { setDeliveryFilter(value); setCursors([]); }}
             options={[allFilterOption(""), ...["delivery","pickup","unspecified"].map(value => ({ value, label:deliveryLabel(value) }))]} />
@@ -650,8 +618,6 @@ function TradeWorkspace({ view }) {
         onClick: () => { const next = queue === key ? "" : key; resetOrderFilters(); setQueue(next); } }))} />}
     {notice && <p className="type-body-sm font-semibold" role="status">{notice}</p>}
     {!programme && !programmes.loading && !programmes.error && <p className="type-body-sm text-text-secondary">Create a programme in Programme Settings to get started.</p>}
-    {view === "overview" && records.loading && <p role="status">Loading programme overview…</p>}
-    {view === "overview" && records.data && <Overview data={records.data} programme={programmes.data?.programmes?.length > 1 ? programme : null} />}
     {view === "consignment" && records.data && <Summary title="Consignment exposure" data={records.data} metrics={[
       ["exposure_packs", "Stock exposure (packs)"], ["overdue_amount", "Overdue balance", money],
       ["expiring_lots", "Lots expiring within 30 days"], ["expired_lots", "Expired lots"],
@@ -691,6 +657,7 @@ function TradeWorkspace({ view }) {
 
 export default function FactoryAgentshipPage({ view }) {
   const { can } = useFactoryPermissions();
+  if (view === "overview") return <AgentshipOverview />;
   return view === "settlements" ? <SettlementsWorkspace manage={can("factory_agents.manage")} CommandDialog={CommandDialog}
     DownloadPaymentSlip={DownloadPaymentSlip} recordCommand={recordCommand} /> : <TradeWorkspace view={view} />;
 }

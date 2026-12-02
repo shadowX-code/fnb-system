@@ -23,12 +23,12 @@ import { money } from "../utils/factoryFormatters.js";
 const tabs = [{ value: "consignment", label: "Consignment" }, { value: "rewards", label: "Reward Payouts" }];
 const rewardLabels = { commission: affiliateCommission, rebate: "Monthly Rebate" };
 const stage = {
-  draft: ["Draft", "pending"], approved: ["Approved", "approved"], outstanding: ["Outstanding", "pending"],
+  overdue: ["Overdue", "expired"], draft: ["Draft", "pending"], approved: ["Approved", "approved"], outstanding: ["Outstanding", "pending"],
   under_review: ["Payment under review", "submitted"], settled: ["Paid", "verified"], superseded: ["Replaced", "rejected"],
 };
 const paymentSteps = { submitted: "Under review", rejected: "Rejected", verified: "Verified" };
 const kinds = Object.entries(rewardLabels).map(([value,label]) => ({ value,label }));
-const statuses = { consignment: ["draft","approved","outstanding","under_review","settled"], rewards: ["draft","approved","settled"] };
+const statuses = { consignment: ["draft","approved","outstanding","under_review","overdue","settled"], rewards: ["draft","approved","settled"] };
 const summaryMetrics = {
   consignment: [
     ["draft_count","Drafts to review"],["approved_count","Ready to issue"],["outstanding","Outstanding receivables",money],
@@ -125,9 +125,11 @@ function RecordDrawer({ detail, programme, rewards, close, rowAction, DownloadPa
 
 export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPaymentSlip, recordCommand }) {
   const params = new URLSearchParams(window.location.search);
-  const [family,setFamily] = useState("consignment");
+  const [family,setFamily] = useState(params.get("family") === "rewards" ? "rewards" : "consignment");
   const [programmeChoice,setProgramme] = useState(params.get("programme") || "");
-  const [filters,setFilters] = useState({ month:"",agent_id:"",status:"",kind:"",search:"" });
+  const [filters,setFilters] = useState(() => ({
+    month:"",agent_id:"",status:statuses[family].includes(params.get("status")) ? params.get("status") : "",kind:"",search:"",
+  }));
   const [cursors,setCursors] = useState([]);
   const [selected,setSelected] = useState([]);
   const [detailId,setDetailId] = useState(params.get("statement"));
