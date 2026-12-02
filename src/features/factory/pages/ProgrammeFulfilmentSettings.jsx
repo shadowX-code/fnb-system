@@ -1,7 +1,8 @@
 import { useState } from "react";
 import Field from "../../../components/forms/AdminFormField.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
-import DashboardSection from "../../../components/layout/DashboardSection.jsx";
+import AdminSettingsSection, { AdminDetailGrid } from "../../../components/layout/AdminSettingsSection.jsx";
+import Badge from "../../../components/ui/Badge.jsx";
 import Drawer from "../../../components/ui/Drawer.jsx";
 import { factoryService } from "../../../services/factoryService.js";
 import { money } from "../utils/factoryFormatters.js";
@@ -37,18 +38,27 @@ export default function ProgrammeFulfilmentSettings({ programme, manage }) {
     finally { setBusy(false); }
   }
 
-  return <DashboardSection density="compact" title="Delivery & Pickup Settings">
-    {read.loading && <p role="status">Loading delivery and pickup settings…</p>}
-    {read.error && <div role="alert">{read.error} <button className="btn-secondary" onClick={() => reload(n => n + 1)}>Reload</button></div>}
-    {read.data && <div className="flex flex-wrap items-start justify-between gap-3">
-      <dl className="grid gap-2 sm:grid-cols-2 sm:gap-6">
-        <div><dt className="type-caption text-text-secondary">Delivery</dt><dd className="type-body-sm">
-          {rules.find(rule => rule.value === read.data.delivery_rule)?.label || "Unavailable"}
-          {read.data.delivery_rule === "fixed" && " · " + money(read.data.fixed_fee)}</dd></div>
-        <div><dt className="type-caption text-text-secondary">Self Pickup</dt><dd className="type-body-sm">{read.data.pickup_enabled ? read.data.pickup_name : "Unavailable"}</dd></div>
-      </dl>
-      {manage && <button className="btn-secondary" onClick={() => { edit({ ...read.data, pickup_enabled: Boolean(read.data.pickup_enabled), delivery_rule: read.data.delivery_rule || "disabled" }); setError(""); }}>Edit delivery and pickup settings</button>}
-    </div>}
+  const saved = read.data;
+  const deliveryEnabled = Boolean(saved?.delivery_rule && saved.delivery_rule !== "disabled");
+  const enabled = deliveryEnabled || saved?.pickup_enabled;
+  return <AdminSettingsSection title="Delivery & Pickup" status={saved &&
+    <Badge tone={enabled ? "success" : "neutral"}>{enabled ? "Available" : "Unavailable"}</Badge>}
+    action={manage && saved && <button type="button" className="btn-secondary btn-sm" aria-label="Edit delivery and pickup settings"
+      onClick={() => { edit({ ...saved, pickup_enabled: Boolean(saved.pickup_enabled), delivery_rule: saved.delivery_rule || "disabled" }); setError(""); }}>
+      Edit
+    </button>}>
+    {read.loading && <p role="status" className="type-body-sm">Loading delivery and pickup settings…</p>}
+    {read.error && <p role="alert" className="type-body-sm">{read.error} <button type="button" className="btn-secondary btn-sm" onClick={() => reload(n => n + 1)}>Retry</button></p>}
+    {saved && <AdminDetailGrid items={[
+      ["Delivery", rules.find(rule => rule.value === saved.delivery_rule)?.label || "Unavailable"],
+      ...(saved.delivery_rule === "fixed" ? [["Delivery fee", money(saved.fixed_fee)]] : []),
+      ["Self Pickup", saved.pickup_enabled ? "Enabled" : "Unavailable"],
+      ...(saved.pickup_enabled ? [
+        ["Pickup point", saved.pickup_name], ["Collection address", saved.pickup_address],
+        ["Collection hours", saved.pickup_hours], ["Collection contact", saved.pickup_contact],
+        ...(saved.pickup_instructions ? [["Pickup instructions", saved.pickup_instructions]] : []),
+      ] : []),
+    ]} />}
     {draft && <Drawer width="md" title="Delivery & Pickup Settings" description="Changes apply to new wholesale orders and consignment requests."
       onClose={busy ? undefined : () => edit(null)} footer={<button type="submit" form="programme-fulfilment" className="btn-primary" disabled={busy}>Save</button>}>
       <form className="space-y-4" id="programme-fulfilment" onSubmit={save}><fieldset disabled={busy} className="space-y-3">
@@ -75,5 +85,5 @@ export default function ProgrammeFulfilmentSettings({ programme, manage }) {
           {error.includes("changed") && <button className="btn-secondary" type="button" onClick={() => { edit(null); reload(n => n + 1); }}>Reload latest settings</button>}</div>}
       </fieldset></form>
     </Drawer>}
-  </DashboardSection>;
+  </AdminSettingsSection>;
 }

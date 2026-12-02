@@ -1,9 +1,10 @@
 import ProgrammeAgreements from "./ProgrammeAgreements.jsx";
 import ProgrammeFulfilmentSettings from "./ProgrammeFulfilmentSettings.jsx";
 import ProgrammePaymentSettings from "./ProgrammePaymentSettings.jsx";
+import ProgrammeOnlinePayment from "./ProgrammeOnlinePayment.jsx";
 import ProgrammeSalesPolicy from "./ProgrammeSalesPolicy.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import Modal from "../../../components/feedback/Modal.jsx";
 import PageHeader from "../../../components/layout/PageHeader.jsx";
 import AdminUnderlineTabs from "../../../components/navigation/AdminUnderlineTabs.jsx";
@@ -64,7 +65,7 @@ function PolicyFields({ form, setForm, data, disabled, tab, edited, dateError, d
       </fieldset>
     </div>
     <div role="tabpanel" aria-label="Sales Policy" data-settings-tab="sales" hidden={tab !== "sales"}>
-      <ProgrammeSalesPolicy settings={settings} referralActive={form.agent_referral_active} disabled={disabled} update={update} />
+      <ProgrammeSalesPolicy settings={settings} paymentPolicy={data.payment_method_policy} referralActive={form.agent_referral_active} disabled={disabled} update={update} />
     </div>
     <div role="tabpanel" aria-label="Products" data-settings-tab="products" hidden={tab !== "products"}>
       <ProgrammeProducts settings={settings} skus={skus} disabled={disabled} update={update} />
@@ -150,6 +151,8 @@ function PolicySettings() {
   const limited = busy || !!recovery;
   const editable = manage && policy && !policy.published_at;
   const onPolicyTab = policyTabs.includes(tab);
+  const operationsPolicy = currentPolicy || policy;
+  const operationsEntity = operationsPolicy?.legal_entity_id;
 
   const policyState = (item) => {
     if (!item.published_at) return "Draft";
@@ -264,11 +267,8 @@ function PolicySettings() {
       {tab === "operations" && <div role="tabpanel" aria-label="Operations" className="space-y-3">
         <ProgrammeFulfilmentSettings key={`delivery-${programme.id}`} programme={programme.id} manage={manage} />
         <ProgrammePaymentSettings key={`payment-${programme.id}`} programme={programme.id} manage={manage} />
-        {canViewPaymentIntegrations && <DashboardSection density="compact" title="Online payments"
-          action={<a className="btn-secondary" href="/system/settings/payment-integrations" target="_blank" rel="noopener noreferrer"
-            aria-description="Opens in a new tab">Payment Integrations <ArrowUpRight size={15} aria-hidden="true" /></a>}>
-          <p className="type-body-sm text-text-secondary">Merchant connections are managed by Legal Entity.</p>
-        </DashboardSection>}
+        <ProgrammeOnlinePayment entity={operationsEntity} canView={canViewPaymentIntegrations}
+          entityName={data.operators.find(operator => operator.id === operationsEntity)?.name} />
       </div>}
       {tab === "agreements" && canViewAgreements && <div role="tabpanel" aria-label="Agreements">
         <ProgrammeAgreements key={programme.id} programme={programme.id} manage={can("factory_agents.manage")} />

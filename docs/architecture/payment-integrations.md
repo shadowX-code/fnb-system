@@ -10,6 +10,10 @@ FeedX owns provider selection, merchant readiness and reconciliation. Each conne
 4. Complete the sandbox simulation for success and failure. Check that the private tracking page shows provider-confirmed status, a retry resumes the same open bill, a replay records only one payment, and Warehouse can act only after payment verification. Confirm that expired unpaid stock is released after Billplz closes the bill.
 5. Disable online checkout to stop creating new online orders. Existing paid evidence is preserved and issued bills can still be reconciled. The canonical unpaid-order expiry task continues running. Keep the previous API access valid until outstanding bills are reconciled when rotating keys.
 
+## Programme Settings read model
+
+Operations requests the Legal Entity-scoped summary through the existing Payment Integrations read permission. The summary projects the provider, environment, checkout readiness and current quick gateway groups from the canonical integration. Merchant credentials and transaction records stay outside this summary. Versioned channel payment permissions intersect with this operational capability for new Agentship orders. Existing order and settlement snapshots still govern payment and reconciliation.
+
 ## Payment confirmation and expiry
 
 The provider adapter creates a hosted Billplz bill from the committed Factory order and its shipping-inclusive MYR amount in sen. Billplz documents the V3 Bills collection, create, read and delete endpoints. V4 provides other surfaces, including collection and webhook management. The hosted page offers the collection's activated payment methods. No redirect query parameters set payment state. The browser keeps the private order lookup in the tracking link fragment. FeedX does not include that credential in Billplz requests or URLs.

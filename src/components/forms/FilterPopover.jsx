@@ -20,6 +20,7 @@ function getDisplayText({ options, value, multiple, placeholder }) {
 
 export default function FilterPopover({
   label,
+  ariaLabel,
   value,
   options,
   onApply,
@@ -28,6 +29,7 @@ export default function FilterPopover({
   className = "",
   helper,
   variant = "filter",
+  disabled = false,
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [draftValue, setDraftValue] = useState(() => normalizeValue(value, multiple));
@@ -36,6 +38,7 @@ export default function FilterPopover({
   const selectedValue = useMemo(() => normalizeValue(value, multiple), [multiple, value]);
   const hasSelection = multiple ? selectedValue.length > 0 : Boolean(selectedValue);
   const displayText = getDisplayText({ options, value: selectedValue, multiple, placeholder });
+  const compact = variant === "compact";
   const isFormField = variant === "form";
 
   useEffect(() => {
@@ -72,23 +75,27 @@ export default function FilterPopover({
     <div className={`relative min-w-0 ${isFormField ? "admin-form-field" : ""} ${className}`} ref={containerRef}>
       {label ? <div className={isFormField ? "admin-form-field-label" : "mb-1 text-[11px] font-bold uppercase tracking-wide text-text-muted"}>{label}</div> : null}
       <button
-        className={`filter-popover-trigger flex ${isFormField ? "h-10 text-[14px] font-medium" : "h-9 min-w-36 text-sm font-semibold"} w-full items-center justify-between gap-2 rounded-xl border bg-white px-3 text-left transition focus:outline-none focus:ring-2 focus:ring-primary/15 ${
-          isOpen ? "border-primary/50 shadow-sm" : "border-border hover:border-slate-300 hover:bg-slate-50"
-        }`}
+        className={compact
+          ? "control flex min-h-9 w-full items-center justify-between gap-2 px-2 py-1.5 text-left type-body-sm"
+          : `filter-popover-trigger flex ${isFormField ? "h-10 text-[14px] font-medium" : "h-9 min-w-36 text-sm font-semibold"} w-full items-center justify-between gap-2 rounded-xl border bg-white px-3 text-left transition focus:outline-none focus:ring-2 focus:ring-primary/15 ${
+              isOpen ? "border-primary/50 shadow-sm" : "border-border hover:border-slate-300 hover:bg-slate-50"
+            }`}
         type="button"
-        aria-expanded={isOpen}
+        aria-label={ariaLabel ? `${ariaLabel}: ${displayText}` : undefined}
+        aria-expanded={isOpen && !disabled}
+        disabled={disabled}
         onClick={() => setIsOpen((current) => !current)}
       >
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className={`truncate ${hasSelection ? "text-text-primary" : "text-text-secondary"}`}>{displayText}</span>
-          {hasSelection ? <span className="hidden rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary sm:inline">Active</span> : null}
+          <span className={`${compact ? "break-words" : "truncate"} ${hasSelection ? "text-text-primary" : "text-text-secondary"}`}>{displayText}</span>
+          {hasSelection && !compact ? <span className="hidden rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary sm:inline">Active</span> : null}
         </span>
         <ChevronDown className={`shrink-0 text-text-muted transition ${isOpen ? "rotate-180" : ""}`} size={15} />
       </button>
       {helper ? <div className="admin-form-field-message">{helper}</div> : null}
 
       <FloatingLayer
-        open={isOpen}
+        open={isOpen && !disabled}
         onOpenChange={setIsOpen}
         anchorRef={containerRef}
         align="start"
@@ -102,10 +109,10 @@ export default function FilterPopover({
       >
         <div className="mb-2 flex items-center justify-between px-1 sm:hidden">
           <div>
-            <div className="text-sm font-bold text-text-primary">{label}</div>
-            <div className="text-xs text-text-secondary">{placeholder}</div>
+            <div className="text-sm font-bold text-text-primary">{label || ariaLabel}</div>
+            <div className="text-xs text-text-secondary">{compact ? null : placeholder}</div>
           </div>
-          <button className="icon-btn" type="button" onClick={() => setIsOpen(false)} aria-label="Close filter">
+          <button className="icon-btn" type="button" onClick={() => setIsOpen(false)} aria-label={compact ? "Close options" : "Close filter"}>
             <X size={15} />
           </button>
         </div>
@@ -119,6 +126,7 @@ export default function FilterPopover({
                   checked ? "bg-primary/10 text-primary" : "text-text-secondary hover:bg-slate-50 hover:text-text-primary"
                 }`}
                 type="button"
+                aria-pressed={checked}
                 onClick={() => toggleOption(option.value)}
               >
                 <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${

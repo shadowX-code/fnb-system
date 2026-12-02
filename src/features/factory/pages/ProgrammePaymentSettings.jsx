@@ -1,7 +1,8 @@
 import { useState } from "react";
 import Field from "../../../components/forms/AdminFormField.jsx";
 import Drawer from "../../../components/ui/Drawer.jsx";
-import DashboardSection from "../../../components/layout/DashboardSection.jsx";
+import AdminSettingsSection, { AdminDetailGrid } from "../../../components/layout/AdminSettingsSection.jsx";
+import Badge from "../../../components/ui/Badge.jsx";
 import { factoryService } from "../../../services/factoryService.js";
 import useResource from "../hooks/useAgentshipResource.js";
 
@@ -24,14 +25,21 @@ export default function ProgrammePaymentSettings({ programme, manage }) {
     } catch (cause) { setError(cause.message); }
     finally { setBusy(false); }
   }
-  return <DashboardSection density="compact" title="Payment Instructions">
-    {settings.loading && <p role="status">Loading payment settings…</p>}
-    {settings.error && <p role="alert">{settings.error} <button className="btn-secondary" onClick={() => refresh((n) => n + 1)}>Reload</button></p>}
-    {settings.data && <div className="flex flex-wrap items-start justify-between gap-3">
-      <p className="min-w-0 whitespace-pre-line break-words type-body-sm">{fields.map(([key]) => settings.data[key]).filter(Boolean).join("\n") || "No payment instructions configured."}</p>
-      {manage && <button className="btn-secondary" onClick={() => { edit(settings.data); setError(""); }}>Edit payment instructions</button>}
-    </div>}
-    {draft && <Drawer width="md" title="Payment instructions" description="Applies immediately to new orders and statements."
+  const saved = settings.data;
+  const structured = Boolean(saved?.bank_name && saved.account_holder && saved.account_number);
+  const configured = structured || Boolean(saved?.instructions?.trim());
+  return <AdminSettingsSection title="Bank Transfer" status={saved &&
+    <Badge tone={configured ? "success" : "neutral"}>{configured ? "Configured" : "Setup required"}</Badge>}
+    action={manage && saved && <button type="button" className="btn-secondary btn-sm" aria-label="Edit payment instructions"
+      onClick={() => { edit(saved); setError(""); }}>Edit</button>}>
+    {settings.loading && <p role="status" className="type-body-sm">Loading payment settings…</p>}
+    {settings.error && <p role="alert" className="type-body-sm">{settings.error} <button type="button" className="btn-secondary btn-sm"
+      onClick={() => refresh(n => n + 1)}>Retry</button></p>}
+    {saved && <AdminDetailGrid items={[
+      ...fields.filter(([key]) => key !== "instructions" || saved.instructions).map(([key, label]) => [label, saved[key]?.trim() || null]),
+      ["Verification method", "Manual evidence review"],
+    ]} />}
+    {draft && <Drawer width="md" title="Bank Transfer" description="Applies immediately to new orders and statements."
       onClose={busy ? undefined : () => edit(null)} footer={<button type="submit" form="agent-bank-settings" className="btn-primary" disabled={busy}>Save</button>}>
       <form id="agent-bank-settings" onSubmit={save} className="space-y-3">
         {fields.map(([key, label, maxLength]) => <Field label={label} key={key}>{key === "instructions"
@@ -42,5 +50,5 @@ export default function ProgrammePaymentSettings({ programme, manage }) {
         {error && <p role="alert" className="text-danger">{error}</p>}
       </form>
     </Drawer>}
-  </DashboardSection>;
+  </AdminSettingsSection>;
 }

@@ -33,6 +33,7 @@ const passwordPurposes = new Set(["register", "setup", "reset"]);
 const checkoutActions = new Set(["checkout_quote", "order_submit", "consignment_request", "storefront_submit", "storefront_quote"]);
 const checkoutErrors = {
   storefront_setup_required: [409, "This shop is not accepting orders yet. Contact Idamans for help."],
+  checkout_payment_unavailable: [409, "A payment method for this channel is unavailable. Contact the programme operator."],
   checkout_customer_required: [409, "Your account needs an active Factory Customer link. Contact the programme operator to complete your setup."],
   checkout_quote_changed: [409, "The price, product or programme terms changed. Review your refreshed cart before submitting."],
   checkout_consignment_overdue: [409, "Settle overdue consignment balances in Payments before requesting more stock."],

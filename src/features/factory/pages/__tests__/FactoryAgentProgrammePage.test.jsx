@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import * as payments from "../../../../services/paymentIntegrationService.js";
 import { factoryService } from "../../../../services/factoryService.js";
 import { FactoryPermissionsProvider } from "../../context/FactoryPermissionsContext.jsx";
 import FactoryAgentProgrammePage from "../FactoryAgentProgrammePage.jsx";
@@ -19,9 +20,12 @@ const draft = {
   },
 };
 
+const supported = { wholesale: ["bank_transfer"], consignment: ["bank_transfer"], referral: ["online", "bank_transfer"], dropshipping: ["bank_transfer", "online"] };
+const proposed = { ...supported, referral: ["online"] };
+
 function read(policy) {
   return {
-    today: "2026-11-29", programmes: [{ id: "programme-1", slug: "idamans", policies: [policy] }],
+    today: "2026-11-29", payment_method_policy: { inherited: supported, proposed }, programmes: [{ id: "programme-1", slug: "idamans", policies: [policy] }],
     operators: [{ id: "legal-entity-1", name: "QA Operator", active: true }],
     skus: [{ id: "sku-1", name: "QA Pack", code: "PACK", active: true },
       { id: "sku-2", name: "Bulk sambal", code: "BULK", inventory_packaging_type: "Bag", net_quantity: 1, net_uom: "kg", active: true }],
@@ -29,8 +33,16 @@ function read(policy) {
 }
 
 function renderPage(canManage, can = () => canManage) {
-  vi.spyOn(factoryService, "agentFulfilmentSettings").mockResolvedValue({ revision: 0, pickup_enabled: false });
-  vi.spyOn(factoryService, "agentPaymentSettings").mockResolvedValue({ instructions: "Quote order number" });
+  vi.spyOn(factoryService, "agentFulfilmentSettings").mockResolvedValue({
+    revision: 0, delivery_rule: "fixed", fixed_fee: 6, pickup_enabled: true,
+    pickup_name: "QA Pickup", pickup_address: "QA address", pickup_hours: "9 am–5 pm", pickup_contact: "QA contact",
+  });
+  vi.spyOn(factoryService, "agentPaymentSettings").mockResolvedValue({
+    bank_name: "QA Bank", account_holder: "QA Operator", account_number: "1234", instructions: "Quote order number",
+  });
+  vi.spyOn(payments, "readPaymentIntegrationSettings").mockResolvedValue({
+    provider: "billplz", environment: "staging", status: "enabled", hosted_payment: true, available_groups: ["fpx"],
+  });
   render(<FactoryPermissionsProvider permissionSet={[]} can={can}>
     <FactoryAgentProgrammePage />
   </FactoryPermissionsProvider>);
@@ -297,8 +309,13 @@ it("preserves independent channel rules when saving from another policy tab and 
   expect(within(agentReferral).getByLabelText("Monthly personal sales qualification (qualifying packs)").value).toBe("10");
 
   fireEvent.click(screen.getByRole("tab", { name: "Operations" }));
-  await screen.findByRole("heading", { name: "Delivery & Pickup Settings" });
+  await screen.findByRole("heading", { name: "Delivery & Pickup" });
   expect(await screen.findByText("Quote order number")).toBeTruthy();
+  expect(screen.getByText("QA address")).toBeTruthy();
+  expect(screen.getByText("QA Bank")).toBeTruthy();
+  expect(await screen.findByText("Billplz")).toBeTruthy();
+  expect(screen.getByText("FPX · Online banking")).toBeTruthy();
+  expect(payments.readPaymentIntegrationSettings).toHaveBeenCalledWith("summary", { legal_entity_id: draft.legal_entity_id });
   expect(screen.getByRole("link", { name: "Payment Integrations" }).getAttribute("href")).toBe("/system/settings/payment-integrations");
   expect(screen.queryByRole("button", { name: /Save Draft|Publish Policy|Policy version/ })).toBeNull();
   expect(factoryService.agentFulfilmentSettings).toHaveBeenCalledWith("programme-1");
@@ -332,5 +349,31 @@ it("leaves published policy read-only and retains independent Operations editing
   expect(await screen.findByRole("button", { name: "Edit delivery and pickup settings" })).toBeTruthy();
   expect(await screen.findByRole("button", { name: "Edit payment instructions" })).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Payment Integrations" })).toBeNull();
+  expect(payments.readPaymentIntegrationSettings).not.toHaveBeenCalled();
   expect(screen.queryByRole("tab", { name: "Agreements" })).toBeNull();
+});
+
+
+it("edits channel methods in the policy draft and limits menu choices to supported routes", async () => {
+  vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue(read(draft));
+  const save = vi.spyOn(factoryService, "saveAgentProgrammePolicy").mockResolvedValue(draft.id);
+  renderPage(true);
+  fireEvent.click(await screen.findByRole("tab", { name: "Sales Policy" }));
+  const wholesale = screen.getByRole("button", { name: "Wholesale payment methods: Bank Transfer" });
+  fireEvent.click(wholesale);
+  expect(screen.queryByRole("button", { name: "Online Payment", exact: true })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  expect(screen.getByRole("button", { name: "Save Draft" }).disabled).toBe(true);
+  expect(screen.getByRole("button", { name: "Customer Referral payment methods: Online Payment + Bank Transfer" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Use proposed payment methods" }));
+  const referral = screen.getByRole("button", { name: "Customer Referral payment methods: Online Payment" });
+  fireEvent.click(referral);
+  expect(screen.getByRole("button", { name: "Bank Transfer", exact: true }).getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(screen.getByRole("button", { name: "Clear", exact: true }));
+  expect(screen.getByRole("button", { name: "Customer Referral payment methods: None" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith("save", "programme-1", draft, {
+    name: draft.name, legal_entity_id: draft.legal_entity_id, effective_from: draft.effective_from,
+    settings: { ...draft.settings, payment_methods: { ...proposed, referral: [] } },
+  }));
 });

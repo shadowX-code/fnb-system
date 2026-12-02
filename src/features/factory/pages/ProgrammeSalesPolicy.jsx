@@ -1,5 +1,5 @@
-import { ChevronRight } from "lucide-react";
-import Field from "../../../components/forms/AdminFormField.jsx";
+import MultiSelectField from "../../../components/forms/MultiSelectField.jsx";
+import AdminSettingsSection, { AdminSettingRow } from "../../../components/layout/AdminSettingsSection.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
 import ToggleField from "../../../components/forms/ToggleField.jsx";
 import Badge from "../../../components/ui/Badge.jsx";
@@ -24,26 +24,25 @@ function EligibilityToggle({ label, checked, onChange, disabled }) {
     checked={Boolean(checked)} disabled={disabled} onChange={onChange} />;
 }
 
-function PolicyMatrix({ title, columns, rows }) {
-  return <section className="space-y-2" aria-label={title}>
-    <h2 className="type-section-title font-bold">{title}</h2>
-    <FactoryDataSurface>
+function PolicyMatrix({ columns, rows }) {
+  return <FactoryDataSurface>
       <FactoryTable mobileLayout="stack" rowKey={row => row.channel} rows={rows} columns={[
         { key: "channel", label: "Sales channel", className: "font-semibold" },
         ...columns,
       ]} />
-    </FactoryDataSurface>
-  </section>;
+  </FactoryDataSurface>;
 }
 
-export default function ProgrammeSalesPolicy({ settings, referralActive, disabled, update }) {
+const paymentLabels = { bank_transfer: "Bank Transfer", online: "Online Payment" };
+
+export default function ProgrammeSalesPolicy({ settings, paymentPolicy, referralActive, disabled, update }) {
   const { dropshipping } = settings;
   const consignmentDisabled = settings.consignment_eligibility === "disabled";
   const dropshippingDisabled = !dropshipping || dropshipping.eligibility === "disabled";
   const updateDropshipping = (patch) => update({ dropshipping: { ...dropshipping, ...patch } });
   const salesRows = [
     {
-      channel: "Wholesale", eligibility: "Active agents",
+      mode: "wholesale", channel: "Wholesale", eligibility: "Active agents",
       minimum: <NumberField label="Minimum wholesale order (sale units)" value={settings.minimum_wholesale_packs}
         onChange={minimum_wholesale_packs => update({ minimum_wholesale_packs })} />,
       deadline: <NumberField label="Wholesale payment deadline (hours)" max={168} describedBy="programme-payment-window"
@@ -51,7 +50,7 @@ export default function ProgrammeSalesPolicy({ settings, referralActive, disable
         onChange={wholesale_payment_deadline_hours => update({ wholesale_payment_deadline_hours })} />,
     },
     {
-      channel: "Consignment",
+      mode: "consignment", channel: "Consignment",
       eligibility: <MatrixSelect label="Consignment eligibility" disabled={disabled} value={settings.consignment_eligibility}
         options={[["approved_only", "Approved agents only"], ["disabled", "Disabled"]]}
         onChange={consignment_eligibility => update({ consignment_eligibility })} />,
@@ -60,14 +59,14 @@ export default function ProgrammeSalesPolicy({ settings, referralActive, disable
         onChange={settlement_cycle => update({ settlement_cycle })} />,
     },
     {
-      channel: "Customer Referral", eligibility: "Attributed customer orders", minimum: "1",
+      mode: "referral", channel: "Customer Referral", eligibility: "Attributed customer orders", minimum: "1",
       deadline: <NumberField label="Customer Referral payment deadline (hours)" max={168} describedBy="programme-payment-window"
         value={settings.referral_payment_deadline_hours ?? 24}
         onChange={referral_payment_deadline_hours => update({ referral_payment_deadline_hours })} />,
       settlement: "Monthly rewards",
     },
     {
-      channel: "Dropshipping",
+      mode: "dropshipping", channel: "Dropshipping",
       eligibility: dropshipping ? <MatrixSelect label="Dropshipping eligibility" disabled={disabled} value={dropshipping.eligibility}
         options={[["all_active", "All active agents"], ["disabled", "Disabled"]]}
         onChange={eligibility => updateDropshipping({ eligibility })} /> : <div className="flex flex-wrap items-center gap-2">
@@ -103,45 +102,67 @@ export default function ProgrammeSalesPolicy({ settings, referralActive, disable
       basis: dropshippingDisabled ? "Channel disabled" : "Delivered and paid by the agent" },
   ];
 
-  return <fieldset disabled={disabled} className="min-w-0 space-y-4">
-    <div className="space-y-2">
-      <PolicyMatrix title="Sales Channels" rows={salesRows} columns={[
+  function paymentCell({ mode, channel }) {
+    if (mode === "dropshipping" && !dropshipping) return notApplicable;
+    const supported = paymentPolicy?.inherited?.[mode];
+    if (!supported) return notApplicable;
+    const configured = settings.payment_methods?.[mode];
+    const methods = configured ?? supported;
+    if (disabled) return methods.length ? methods.map(method => paymentLabels[method]).join(" + ") : "None";
+    return <MultiSelectField variant="compact" ariaLabel={`${channel} payment methods`} placeholder="None"
+      value={methods} options={supported.map(value => ({ value, label: paymentLabels[value] }))}
+      onApply={next => {
+        if (next.length === methods.length && next.every(method => methods.includes(method))) return;
+        update({ payment_methods: { ...settings.payment_methods, [mode]: supported.filter(method => next.includes(method)) } });
+      }} />;
+  }
+
+  return <fieldset disabled={disabled} className="min-w-0 space-y-3">
+    <AdminSettingsSection title="Sales Channels" action={!disabled && paymentPolicy?.proposed &&
+      <button className="btn-secondary btn-sm" type="button" onClick={() => update({ payment_methods: paymentPolicy.proposed })}>
+        Use proposed payment methods
+      </button>}>
+      <PolicyMatrix rows={salesRows} columns={[
         { key: "eligibility", label: "Eligibility", className: "max-[700px]:basis-full" },
         { key: "minimum", label: "Minimum order (sale units)", render: row => row.minimum ?? notApplicable },
         { key: "deadline", label: "Payment deadline (hours)", render: row => row.deadline ?? notApplicable },
         { key: "settlement", label: "Settlement rule", render: row => row.settlement ?? notApplicable },
+        { key: "payment", label: "Payment methods", className: "max-[700px]:basis-full", render: paymentCell },
       ]} />
-      <p id="programme-payment-window" className="type-caption text-text-secondary">The deadline starts when payment opens. A rejected slip restarts the window.</p>
-    </div>
-    <div className="space-y-2">
-      <PolicyMatrix title="Rank & Rebate Eligibility" rows={eligibilityRows} columns={[
+      <div className="space-y-1 type-caption text-text-secondary">
+        <p id="programme-payment-window">The deadline starts when payment opens. A rejected slip restarts the window.</p>
+        <p>Bank Transfer requires manual evidence verification. Online Payment is verified by the provider. Checkout also requires a configured payment method.</p>
+        <p>Consignment uses Bank Transfer on issued settlements. Public Shop uses Online Payment. Customer Referral Bank Transfer applies to supported assisted or legacy checkout.</p>
+      </div>
+    </AdminSettingsSection>
+    <AdminSettingsSection title="Rank & Rebate Eligibility">
+      <PolicyMatrix rows={eligibilityRows} columns={[
         { key: "rank", label: "Rank qualification" },
         { key: "rebate", label: "Monthly Rebate" },
         { key: "basis", label: "Qualifying event", className: "max-[700px]:basis-full" },
       ]} />
-      <p className="type-caption text-text-secondary">Rank volume uses each product’s qualifying packs per sale unit. Rebates use eligible net product amounts after returns and cancellations, excluding shipping.</p>
-      <div className="max-w-sm">
-        <SelectField label="Monthly rebate rank calculation" buttonClassName="admin-select-wrap" disabled={disabled} value={settings.rebate_tier_basis || "monthly_volume"}
+      <AdminSettingRow label="Monthly rebate rank calculation"
+        helper="Rank volume uses each product’s qualifying packs per sale unit. Rebates exclude shipping, returns and cancellations.">
+        <SelectField ariaLabel="Monthly rebate rank calculation" buttonClassName="admin-select-wrap" disabled={disabled}
+          value={settings.rebate_tier_basis || "monthly_volume"}
           options={[
             { value: "monthly_volume", label: "Qualifying rank volume in the month" },
             { value: "transaction_tier", label: "Rank recorded on each transaction" },
           ]}
           onChange={rebate_tier_basis => update({ rebate_tier_basis })} />
-      </div>
-    </div>
-    <details className="group rounded-control border border-border bg-surface" open={referralActive || undefined}>
-      <summary className="flex cursor-pointer flex-wrap items-center gap-2 rounded-control px-3 py-2 type-body-sm font-semibold focus-visible:outline-2 focus-visible:outline-primary-ink [&::-webkit-details-marker]:hidden">
-        <ChevronRight size={16} aria-hidden="true" className="shrink-0 group-open:rotate-90" />
-        <span>Agent Referral</span>
-        <Badge tone={referralActive ? "success" : "warning"}>{referralActive ? "Compliance clearance recorded" : "Inactive pending compliance clearance"}</Badge>
-      </summary>
-      <div className="space-y-2 border-t border-border p-3">
-        {settings.agent_referral ? <Field label="Monthly personal sales qualification (qualifying packs)" className="max-w-sm">
+      </AdminSettingRow>
+    </AdminSettingsSection>
+    <AdminSettingsSection title="Agent Referral" collapsible
+      status={<Badge tone={referralActive ? "success" : "warning"}>{referralActive ? "Compliance clearance recorded" : "Inactive pending compliance clearance"}</Badge>}>
+      {settings.agent_referral ? <>
+        <AdminSettingRow label="Monthly personal sales qualification (qualifying packs)">
           <NumberField label="Monthly personal sales qualification (qualifying packs)" value={settings.agent_referral.minimum_personal_packs}
             onChange={minimum_personal_packs => update({ agent_referral: { ...settings.agent_referral, minimum_personal_packs } })} />
-        </Field> : <p className="type-body-sm text-text-secondary">No Agent Referral terms in this version.</p>}
-        {settings.agent_referral?.wholesale_sell_through && <p className="type-caption text-text-secondary">Wholesale purchases qualify only through verified retail sales.</p>}
-      </div>
-    </details>
+        </AdminSettingRow>
+        {settings.agent_referral.wholesale_sell_through && <AdminSettingRow label="Wholesale qualification">
+          Verified retail sales
+        </AdminSettingRow>}
+      </> : <p className="py-3 type-body-sm text-text-secondary">No Agent Referral terms in this version.</p>}
+    </AdminSettingsSection>
   </fieldset>;
 }

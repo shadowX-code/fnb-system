@@ -8,20 +8,14 @@ import Badge from "../../components/ui/Badge.jsx";
 import ConfirmDialog from "../../components/feedback/ConfirmDialog.jsx";
 import { formatOperationalMoment } from "../../lib/dateTime.js";
 import { supabase } from "../../lib/supabase";
+import { paymentGatewayGroups, readPaymentIntegrationSettings as readSettings } from "../../services/paymentIntegrationService.js";
 
 const money = new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" });
-const groups = { fpx: "FPX · Online banking", card: "Credit / Debit Card", e_wallet: "E-Wallet", duitnow_qr: "DuitNow QR", simulator: "Sandbox Simulator" };
 const states = {
   creating: ["Creating bill", "neutral"], pending: ["Pending", "warning"], failed: ["Payment failed", "danger"],
   retryable: ["Could not create bill", "danger"], uncertain: ["Bill lookup required", "warning"],
   paid: ["Paid", "success"], closed: ["Closed", "neutral"], review: ["Payment exception", "danger"],
 };
-async function readSettings(action, data = {}) {
-  const { data: result, error } = await supabase.rpc("feedx_payment_admin", { p_action: action, p_data: data });
-  if (error) throw new Error(action === "save" && error.code !== "40001"
-    ? "Check the sandbox keys and collection ID. A collection can belong to only one Legal Entity." : error.message);
-  return result;
-}
 async function callProvider(action, body) {
   const { error } = await supabase.functions.invoke("payment-integrations/admin/" + action, { body });
   if (error) throw new Error("Billplz could not verify the connection or transaction. Check the sandbox collection and bill reference.");
@@ -46,7 +40,7 @@ function PaymentMethods({ configured, canManage, busy, perform }) {
         </Badge></li>)}
       </ul>}
       {!catalog && <p className="text-sm text-text-secondary">Refresh to see the methods provisioned for this Sandbox collection.</p>}
-      {catalog && Object.entries(groups).map(([key, label]) => {
+      {catalog && Object.entries(paymentGatewayGroups).map(([key, label]) => {
         const options = choices.filter(option => option.group === key);
         return <fieldset key={key} className="grid gap-2 border-t border-border py-2" disabled={busy || stale || !canManage}>
           <legend className="text-sm font-semibold">{label}</legend>

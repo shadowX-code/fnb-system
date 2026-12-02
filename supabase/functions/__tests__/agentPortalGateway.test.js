@@ -31,6 +31,7 @@ describe("Agent Portal gateway", () => {
       for (const [action, hint] of [
         ["checkout_quote", "checkout_customer_required"],
         ["order_submit", "checkout_quote_changed"],
+        ["checkout_quote", "checkout_payment_unavailable"],
         ["consignment_request", "checkout_quote_changed"],
       ]) {
         commerce.mockResolvedValueOnce({ error: { code: "PT409", hint, message: "Internal database detail" } });

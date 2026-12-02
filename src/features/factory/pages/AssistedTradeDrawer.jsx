@@ -23,6 +23,7 @@ function catalogueMessage(list, agent, context, consignment, search) {
   }
   if (context.loading) return "Loading eligible products and rank pricing…";
   if (context.error) return context.error;
+  if (context.data?.state === "payment_unavailable") return context.data.message;
   if (context.data?.state === "membership_required") return "An active membership and current agreement acceptance are required.";
   if (consignment && context.data?.limit === 0) return context.data.approval !== "approved"
     ? "Consignment approval is required for this agent." : "This agent has no approved consignment allowance.";
