@@ -49,3 +49,19 @@ describe("Multi-brand mail",()=>{
   await expect(unavailable({brand:"feedx"},"qa")).rejects.toThrow();
  });
 });
+
+it("uses the authenticated, guest and delivery-only destinations for the right audiences", () => {
+  const order = {brand:"idamans",email:"qa@example.test",order_id:"00000000-0000-4000-8000-000000000040",
+    order_number:"AG-D-40",tracking_token:"c".repeat(64),delivery_method:"delivery"};
+  const recipient = workflowMessage({...order,audience:"delivery",mode:"dropshipping",topic:"shipment",state:"dispatched",
+    amount:"MYR 200",margin:"private-margin",payment_evidence:"private-slip"});
+  expect(recipient.text).toContain("/delivery#" + order.order_id + "." + order.tracking_token);
+  expect(recipient.html).not.toMatch(/MYR 200|private-margin|private-slip|portal\/orders/);
+  expect(() => workflowMessage({...order,audience:"delivery",mode:"dropshipping",topic:"payment_result",state:"verified"})).toThrow();
+  const buyer = workflowMessage({...order,order_number:"AG-W-40",audience:"guest",mode:"referral",topic:"order_confirmed",state:"approved",
+    referral:"a".repeat(32)});
+  expect(buyer.text).toContain("https://idamans-staging.vercel.app/track?ref=" + "a".repeat(32) + "#receipt=" + order.order_id);
+  const financial = workflowMessage({...order,audience:"agent",mode:"dropshipping",topic:"payment_result",state:"verified"});
+  expect(financial.text).toContain("https://idamans-agent.vercel.app/portal/orders?id=" + order.order_id);
+  expect(financial.text).not.toContain(order.tracking_token);
+});

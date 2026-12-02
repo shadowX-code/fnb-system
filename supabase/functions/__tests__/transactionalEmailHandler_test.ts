@@ -32,6 +32,7 @@ function fixture(overrides: Record<string, string> = {}, staffAuthority: true | 
     MAIL_WORKER_SECRET: "test-worker",
     MAIL_RESEND_FEEDX_KEY: "test-staff",
     MAIL_RESEND_IDAMANS_KEY: "test-agent",
+    MAIL_OPERATIONAL_QA_RECIPIENT_HASHES: [agent.email].map(hash).join(","),
     MAIL_QA_RECIPIENT_HASHES: [staff.email, agent.email].map(hash).join(","),
     ...overrides,
   };

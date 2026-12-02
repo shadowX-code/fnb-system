@@ -28,7 +28,8 @@ Base URL is `https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/transactional
 | MAIL_RESEND_FEEDX_KEY, MAIL_RESEND_IDAMANS_KEY | Separate verified-domain sending keys |
 | MAIL_AUTH_HOOK_SECRET, MAIL_RESEND_WEBHOOK_SECRET | Distinct signing secrets for Auth and provider delivery events |
 | MAIL_WORKER_SECRET | Dedicated scheduler credential held in approved secrets storage |
-| MAIL_QA_RECIPIENT_HASHES | Exact approved recipient hashes for Agent Auth, operational messages and synthetic QA. Native staff Auth can also qualify through its server-side identity authority. |
+| MAIL_QA_RECIPIENT_HASHES | Exact approved Agent Auth recipient hashes. Native staff Auth can also qualify through its server-side identity authority. |
+| MAIL_OPERATIONAL_QA_RECIPIENT_HASHES | Separate exact SHA-256 hashes for approved operational Staging inboxes. An empty list sends no workflow messages. |
 | MAIL_FEEDX_EXTRA_ORIGINS | Comma-separated, exact, owner-verified Admin or Crew Staging origins used for callbacks |
 | MAIL_AUTH_ENABLED, MAIL_OPERATIONAL_ENABLED | Both default off in code. Staging enables Auth delivery permanently. Operational delivery and capture stay off. |
 | SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY | Server-provided project identity and restricted delivery ledger RPC access |
@@ -151,4 +152,22 @@ One post-cutover Agent password setup request produced one Idamans message. Rese
 
 **Monitor the shared hook.** Record the cutover time in UTC. Run the read-only health query against FeedX Staging with that time in its `settings` CTE. It counts accepted messages, signed deliveries, delays, bounces, complaints, suppressions, failures and receipts still waiting for a terminal event after five minutes. It also surfaces adverse events for older messages. For failures before Resend accepts a message, inspect Staging Auth and `transactional-email` function logs for hook errors, timeouts and rate limits over the same interval. Investigate a missing delivery via its provider ID. Roll back for systemic delivery failures or brand misrouting. Keep operational delivery and capture separate from this Auth cutover. [Read-only delivery health query](../../qa/staging/transactionalEmailAuthHealth.sql)
 
-**Operational messages have a separate switch.** After operational UAT is authorized, verify the private Idamans channel’s issuer is the exact Staging issuer, enable capture only for the controlled window, and configure `MAIL_WORKER_SECRET` and `MAIL_OPERATIONAL_ENABLED`. Use the existing approved scheduler to POST to `/dispatch` each minute with the dedicated Bearer token from secret storage. Claims use leases, bounded retries and idempotent provider submissions. The ledger records a suppressed outcome for non-allowlisted recipients. Disable capture, the scheduler and the operational switch at the end of the window. Review queue age, failed outcomes, suppressions, hard bounces, complaints and provider retention before authorizing broader use.
+## Idamans operational lifecycle
+
+The current channel must match the authoritative Idamans legal entity and exact Staging Auth issuer. Order-linked messages resolve the entity through the order's policy snapshot. The worker also checks the confirmed Agent identity or the canonical buyer/recipient snapshot. Neither a brand field nor an email in an incoming request can select a sender.
+
+| Audience | Canonical milestones and destinations |
+|---|---|
+| Direct and Affiliate buyer | Order received during review, order confirmed, verified or rejected payment, one pre-deadline reminder, cancellation/rejection/expiry, dispatch or ready for collection, delivery or collection, recorded refund. Private Corporate `/track` includes order-specific attribution for Affiliate orders. |
+| Wholesale and Dropshipping Agent | Status, confirmation, verified or rejected agent payment, one pre-deadline reminder, cancellation/expiry and logistics or recorded refund. The Agent Portal link requires a valid session. |
+| Dropshipping recipient | Delivery-only dispatch and delivery when the Agent supplied a consented recipient address. The private `/delivery` link and message have no pricing, payment, margin, or evidence. The financial buyer and recipient are separate. |
+| Consignment Agent | Request, review and stock activity. Only an issued confirmed-sales statement asks the Agent to inspect a payable balance. Settlement is reflected once the statement is settled. |
+| Agent membership and payouts | Application status, membership changes, and recorded Affiliate Commission or Monthly Rebate payouts. Draft statements and Agent Referral generate no messages. |
+
+Capture records semantic events with unique keys in the same transaction as FeedX evidence. A received-in-review message is suppressed if the order has already left that stage before claim. Reminders are eligible in the last four hours before payment expiry and are checked again on claim. Pending slip review and uncertain, creating, reviewed or paid provider attempts suppress reminders. Accepted messages are never automatically resent on bounce, complaint or webhook replay. Tracking grants remain separate from the original checkout and agent-generated delivery tokens. No raw bearer, address or rendered content is saved in the outbox. Keep provider link rewriting disabled for private tracking mail.
+
+Keep `MAIL_OPERATIONAL_ENABLED` off and the Idamans channel capture closed outside authorized Staging testing. The scheduled tick is inert with no current capture window or missing `feedx_staging_transactional_email_worker` Vault credential. For a controlled window configure the channel's active Legal Entity and end time, use a distinct `MAIL_WORKER_SECRET` and the exact operational QA hashes, and dispatch through the existing scheduler or a trusted manual worker. Restore the previous channel and temporary worker settings when done. The Auth Hook and its allowlist are independent.
+
+Read [operational email health](../../qa/staging/idamansOperationalEmailHealth.sql) for pending, retry, accepted, delivered, suppression and adverse provider outcomes. Investigate terminal failures via the diagnostic code and provider ID. Transient sends keep the same idempotency key and are bounded by the original retry window. An unresolved provider attempt cannot be safely reset after that window. Reconcile against the provider before any separately authorized resend.
+
+Run [the rollback-only event fixture](../../qa/staging/idamansOperationalEmail.rollback.sql) on FeedX Staging after any change affecting operational email.

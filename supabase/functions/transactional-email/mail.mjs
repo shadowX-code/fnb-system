@@ -22,10 +22,11 @@ const topics = {
   agent_referral: ["Agent Referral statement", "/portal/earnings"],
 };
 function escape(value) { return String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
-export function render(brand, title, body, {code, url, action} = {}) {
-  const { name, accent } = brands[brand];
+export function render(brand, title, body, {code, url, action, operational = false} = {}) {
+  const { name } = brands[brand];
+  const accent = operational && brand === "idamans" ? "#9c2423" : brands[brand].accent;
   const subject = name + " · " + title;
-  const html = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;background:#f4f4ef;color:#1d2723;font:16px/1.55 Arial,sans-serif"><main style="margin:32px auto;max-width:520px;background:white;border-top:6px solid ${accent};padding:32px"><header style="font-size:23px;font-weight:700;color:${accent}">${name}</header><h1 style="font-size:26px;line-height:1.18;margin-top:36px">${escape(title)}</h1><p>${escape(body)}</p>${code ? `<p style="font:700 30px monospace;letter-spacing:3px">${escape(code)}</p>` : ""}${url ? `<a style="display:inline-block;padding:12px 18px;background:${accent};color:white;border-radius:6px" href="${escape(url)}">${escape(action)}</a>` : ""}<footer style="margin-top:40px;border-top:1px solid #ddd;padding-top:12px;font-size:13px">${name} account communications</footer></main></body></html>`;
+  const html = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;background:#f4f4ef;color:#1d2723;font:16px/1.55 Arial,sans-serif"><main style="margin:32px auto;max-width:520px;background:white;border-top:6px solid ${accent};padding:${operational ? "24px" : "32px"}"><header style="font-size:23px;font-weight:700;color:${accent}">${name}</header><h1 style="font-size:26px;line-height:1.18;margin-top:36px">${escape(title)}</h1><p>${escape(body)}</p>${code ? `<p style="font:700 30px monospace;letter-spacing:3px">${escape(code)}</p>` : ""}${url ? `<a style="display:inline-block;padding:12px 18px;background:${accent};color:white;border-radius:6px" href="${escape(url)}">${escape(action)}</a>` : ""}<footer style="margin-top:40px;border-top:1px solid #ddd;padding-top:12px;font-size:13px">${name} ${operational ? "order and account updates" : "account communications"}</footer></main></body></html>`;
   return {subject,html,text:[title,body,code,url && action+" "+url].filter(Boolean).join("\n\n")};
 }
 export function authBrand(user) {
@@ -61,7 +62,98 @@ export function authMessages({user,email_data:d}, {supabaseUrl, origins, agentPu
   }
   return [message(type==="email_changed_notification" ? (d.old_email || user.email) : user.email,d.token,d.token_hash)];
 }
-export function workflowMessage({brand,email,topic,state,order_number,delivery_method},origin) {
+const milestones = {
+  order_received: { submitted: ["We received your order", "We're reviewing your order. Check its status for the next step."] },
+  order_confirmed: { approved: ["Your order is confirmed", "Open your order to see the confirmed details and next action."] },
+  order_closed: {
+    cancelled: ["Your order was cancelled", "Check your order for any payment or refund updates."],
+    rejected: ["We could not confirm your order", "Open your order or contact Idamans to check what happened."],
+    expired: ["Your payment deadline passed", "Your unpaid order expired. Open the order to check its final status."],
+  },
+  payment_result: {
+    verified: ["Payment confirmed", "Idamans verified your payment. Follow the order to see the next fulfilment update."],
+    rejected: ["Payment evidence needs attention", "Open the order to see what’s needed and whether you can resubmit."],
+  },
+  payment_reminder: { due: ["Payment is due soon", "Open your order to check the deadline and current payment status. If you already paid, check the status before trying again."] },
+  refund: { approved: ["Refund recorded", "Idamans recorded a refund for this order. Open the order for the details."] },
+  consignment_stock: {
+    dispatched: ["Consignment stock dispatched", "Open your consignment to review the stock and confirm receipt when it arrives."],
+    received: ["Consignment receipt recorded", "Open your consignment to review the received stock and record confirmed sales."],
+  },
+  consignment_statement: {
+    outstanding: ["Consignment statement issued", "Sign in to review confirmed sales, the statement balance and the available payment action."],
+    settled: ["Consignment statement settled", "The issued statement is settled. Sign in to see the recorded payment."],
+  },
+  reward_paid: {
+    commission: ["Affiliate Commission payout recorded", "Sign in to Earnings to view your paid Affiliate Commission statement."],
+    rebate: ["Monthly Rebate payout recorded", "Sign in to Earnings to view your paid Monthly Rebate statement."],
+  },
+  application: {
+    submitted: ["Agent application received", "Sign in to view your application status. We’ll let you know if we need more information."],
+    information_requested: ["More information needed", "Sign in to read the request and continue your application."],
+    approved: ["Agent application approved", "Sign in to see your membership status and any remaining steps."],
+    rejected: ["Agent application decision", "Sign in to view the outcome of your application."],
+  },
+  membership: {
+    active: ["Your Agentship membership is active", "Sign in to open your Agent Portal and check the sales channels available to you."],
+    suspended: ["Agentship membership paused", "Sign in to review your current membership status and available next steps."],
+    terminated: ["Agentship membership closed", "Sign in to review your membership status or contact Idamans for help."],
+  },
+};
+const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const tokenPattern = /^[0-9a-f]{64}$/;
+const agentOrigin = "https://idamans-agent.vercel.app";
+const shopOrigin = "https://idamans-staging.vercel.app";
+
+function idamansWorkflow({ brand,email,topic,state,audience,order_id,order_number,mode,delivery_method,related_id,tracking_token,referral }) {
+  if (brand !== "idamans" || !["agent","guest","delivery"].includes(audience)) throw Error("Invalid notification audience");
+  const isGuest = audience === "guest", isDelivery = audience === "delivery";
+  const hasOrder = idPattern.test(order_id ?? "") && /^(ID|AG-[WCD])-[0-9]+$/.test(order_number ?? "");
+  if ((isGuest || isDelivery) && (!hasOrder || !tokenPattern.test(tracking_token ?? ""))) throw Error("Invalid tracking grant");
+  if (isGuest && (!["direct","referral"].includes(mode) || !["order_received","order_confirmed","payment_result","payment_reminder","shipment","order_closed","refund"].includes(topic))) throw Error("Invalid guest event");
+  if (isDelivery && (mode !== "dropshipping" || topic !== "shipment" || delivery_method !== "delivery")) throw Error("Invalid delivery event");
+  if (audience === "agent" && ["direct","referral"].includes(mode)) throw Error("Invalid Agent event");
+
+  let copy = Object.hasOwn(milestones,topic) && Object.hasOwn(milestones[topic],state) ? milestones[topic][state] : null;
+  if (topic === "shipment" && state === "dispatched") {
+    copy = delivery_method === "pickup" ? ["Ready for collection", "Your order is ready. Open the order for the collection point, hours and instructions."]
+      : ["Your order has shipped", "Open the tracking details for the latest delivery status."];
+  }
+  if (topic === "shipment" && state === "delivered") {
+    copy = delivery_method === "pickup" ? ["Your order was collected", "Collection has been recorded for this order."]
+      : ["Delivery recorded", "Delivery has been recorded. Open the tracking details for the latest status."];
+  }
+  if (!copy) throw Error("Invalid Idamans event");
+
+  let link, action;
+  if (isDelivery) {
+    link = new URL("/delivery",agentOrigin);
+    link.hash = order_id + "." + tracking_token;
+    action = "Track delivery";
+  } else if (isGuest) {
+    link = new URL("/track",shopOrigin);
+    if (mode === "referral") {
+      if (!/^[0-9a-f]{32}$/.test(referral ?? "")) throw Error("Invalid Affiliate order link");
+      link.searchParams.set("ref",referral);
+    }
+    link.hash = new URLSearchParams({receipt:order_id + "." + tracking_token}).toString();
+    action = "View order";
+  } else {
+    const path = topic === "reward_paid" ? "/portal/earnings" : topic === "consignment_statement" ? "/portal/payments"
+      : hasOrder ? mode === "consignment" ? "/portal/consignment" : "/portal/orders" : "/";
+    link = new URL(path,agentOrigin);
+    if (hasOrder) link.searchParams.set("id",order_id);
+    if (["reward_paid","consignment_statement"].includes(topic) && idPattern.test(related_id ?? "")) link.searchParams.set("id",related_id);
+    if (topic === "consignment_statement") link.searchParams.set("transaction","consignment");
+    action = "Open Agent Portal";
+  }
+  return {brand,to:email,...render(brand,copy[0],(hasOrder ? "Order " + order_number + ". " : "") + copy[1],
+    {url:link.href,action,operational:true})};
+}
+
+export function workflowMessage(job,origin) {
+  if (job.audience) return idamansWorkflow(job);
+  const {brand,email,topic,state,order_number,delivery_method} = job;
   if (["shop_order", "shop_payment", "shop_dispatch"].includes(topic)) {
     if (brand !== "idamans" || !/^(ID|AG-W)-[0-9]+$/.test(order_number ?? "") ||
         typeof email !== "string" || !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(email)) {
@@ -84,7 +176,7 @@ export function resendProvider(keyForBrand,fetcher=fetch) {
   return async function deliver({brand,to,subject,html,text},key,signal=AbortSignal.timeout(4500)) {
     if (!Object.hasOwn(brands,brand)) throw Error("Unrecognized sender");
     const token = keyForBrand(brand);
-    if (!token) throw Error("Provider unavailable");
+    if (!token) throw Object.assign(Error("Provider unavailable"),{diagnostic:"provider_unavailable"});
     const sender = brands[brand];
     const response = await fetcher("https://api.resend.com/emails", {
       method: "POST", signal, redirect: "error",
@@ -99,6 +191,10 @@ export function resendProvider(keyForBrand,fetcher=fetch) {
       let name;
       if (response.status === 409) name = (await response.json().catch(()=>null))?.name;
       error.permanent = [400,422].includes(response.status) || name === "invalid_idempotent_request";
+      error.diagnostic = response.status === 429 ? "provider_rate_limit"
+        : response.status === 409 ? "provider_conflict"
+        : [401,403].includes(response.status) ? "provider_unauthorized"
+        : error.permanent ? "provider_rejected" : "provider_unavailable";
       throw error;
     }
     const {id} = await response.json();

@@ -38,6 +38,7 @@ export function createMailHandler(env: (key: string) => string, rpc: Rpc, fetche
     idamans: ["https://idamans-agent.vercel.app"],
   };
   const allowed = new Set(env("MAIL_QA_RECIPIENT_HASHES").split(",").map((x) => x.trim()).filter(Boolean));
+  const operationalAllowed = new Set(env("MAIL_OPERATIONAL_QA_RECIPIENT_HASHES").split(",").map((x) => x.trim()).filter(Boolean));
   const send = resendProvider((brand: string) => env("MAIL_RESEND_" + brand.toUpperCase() + "_KEY"), fetcher);
   return async function handle(req: Request) {
     if (req.method !== "POST" || base !== "https://ujkzdaaadnvcfayuldmh.supabase.co") return reply(404);
@@ -51,15 +52,30 @@ export function createMailHandler(env: (key: string) => string, rpc: Rpc, fetche
         const jobs = await rpc("transactional_email_claim");
         await Promise.all(jobs.map(async (job: any) => {
           let outcome = "suppressed", provider = null;
-          if (job.email && allowed.has(await digest(job.email.trim().toLowerCase()))) {
-            try {
-              provider = await send(
-                workflowMessage(job, origins[job.brand as keyof typeof origins][0]),
-                "workflow/" + job.id,
-              );
-              outcome = "accepted";
-            } catch (error) {
-              outcome = (error as { permanent?: boolean }).permanent ? "failed" : "retry";
+          let diagnostic: string | null = "invalid_recipient";
+          if (job.obsolete) diagnostic = "event_obsolete";
+          else if (singleMailbox(job.email)) {
+            if (!operationalAllowed.has(await digest(job.email.trim().toLowerCase()))) {
+              diagnostic = "not_approved";
+            } else {
+              let message;
+              try {
+                message = workflowMessage(job, origins[job.brand as keyof typeof origins][0]);
+              } catch {
+                outcome = "failed";
+                diagnostic = "invalid_template";
+              }
+              if (message) {
+                try {
+                  provider = await send(message, "workflow/" + job.id);
+                  outcome = "accepted";
+                  diagnostic = null;
+                } catch (error) {
+                  const failure = error as { permanent?: boolean; diagnostic?: string };
+                  outcome = failure.permanent ? "failed" : "retry";
+                  diagnostic = failure.diagnostic ?? "provider_network";
+                }
+              }
             }
           }
           await rpc("transactional_email_ack", {
@@ -67,6 +83,7 @@ export function createMailHandler(env: (key: string) => string, rpc: Rpc, fetche
             p_lease: job.lease,
             p_outcome: outcome,
             p_provider: provider,
+            p_diagnostic: diagnostic,
           });
         }));
         return reply(200);
