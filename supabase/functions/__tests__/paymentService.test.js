@@ -20,10 +20,10 @@ function service(send, input = terms) {
     describeOrder: number => "Test order " + number,
   }) };
 }
-async function callback(fields, changed = {}) {
+async function callback(fields, changed = {}, signedMessage) {
   const encoder = new TextEncoder();
   const hmac = await crypto.subtle.importKey("raw", encoder.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const message = Object.entries(fields).sort(([a], [b]) => a < b ? -1 : 1).map(([k,v]) => k + v).join("|");
+  const message = signedMessage ?? Object.entries(fields).map(([k,v]) => k + v).sort().join("|");
   const signature = Buffer.from(await crypto.subtle.sign("HMAC", hmac, encoder.encode(message))).toString("hex");
   return new Request("https://staging.example.test", { method: "POST", body: new URLSearchParams({ ...fields, ...changed, x_signature: signature }) });
 }
@@ -56,9 +56,14 @@ describe("Billplz sandbox payment authority", () => {
 
   it("verifies the documented form encoding and rejects modified inputs", async () => {
     const fields = { id: "zq0tm2wc", collection_id: "yhx5t1pp", paid: "true", state: "paid", amount: "100", paid_amount: "100",
-      due_at: "2018-9-27", email: "[email protected]", mobile: "", name: "TESTER",
+      due_at: "2018-9-27", reference_1: attempt, email: "[email protected]", mobile: "", name: "TESTER",
       url: "http://www.billplz-sandbox.com/bills/zq0tm2wc", paid_at: "2018-09-27 15:15:09 +0800" };
-    expect(await billplzCallback(await callback(fields), key)).toEqual(fields);
+    const source = "amount100|collection_idyhx5t1pp|due_at2018-9-27|email[email protected]|idzq0tm2wc|mobile|nameTESTER|" +
+      "paid_amount100|paid_at2018-09-27 15:15:09 +0800|paidtrue|reference_1" + attempt +
+      "|statepaid|urlhttp://www.billplz-sandbox.com/bills/zq0tm2wc";
+    expect(await billplzCallback(await callback(fields, {}, source), key)).toEqual(fields);
+    const wrongOrder = source.replace(/paid_amount100\|([^|]+)\|paidtrue/, "paidtrue|paid_amount100|$1");
+    expect(await billplzCallback(await callback(fields, {}, wrongOrder), key)).toBeNull();
     expect(await billplzCallback(await callback(fields, { paid_amount: "999" }), key)).toBeNull();
   });
 

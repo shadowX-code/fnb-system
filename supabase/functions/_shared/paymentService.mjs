@@ -3,14 +3,14 @@ import { billplzAdapter } from "./billplzAdapter.mjs";
 export const paymentId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 const adapters = { billplz: billplzAdapter };
-function getAdapter(terms, send) {
+function getAdapter(terms, send, report) {
   if (!Object.hasOwn(adapters, terms.provider)) throw Error("Unknown payment provider");
-  return adapters[terms.provider](terms, send);
+  return adapters[terms.provider](terms, send, report);
 }
 
-/** @param {{callbackBase?: string, makeReturnUrl?: (code: string) => string, describeOrder?: (orderNumber: string) => string, send?: typeof fetch}} [options] */
+/** @param {{callbackBase?: string, makeReturnUrl?: (code: string) => string, describeOrder?: (orderNumber: string) => string, send?: typeof fetch, reportCallbackRejection?: (attemptId: string, reason: string) => void}} [options] */
 export function paymentService(rpc, options = {}) {
-  const { callbackBase, makeReturnUrl, describeOrder, send = fetch } = options;
+  const { callbackBase, makeReturnUrl, describeOrder, send = fetch, reportCallbackRejection } = options;
   async function worker(action, data) {
     const { data: result, error } = await rpc(action, data);
     if (error) throw Object.assign(Error("Payment authority rejected the request"), { code: error.code });
@@ -59,7 +59,7 @@ export function paymentService(rpc, options = {}) {
     },
     async callback(request, attempt_id) {
       const terms = await worker("inspect", { attempt_id });
-      const event = await getAdapter(terms, send).authenticateCallback(request);
+      const event = await getAdapter(terms, send, reason => reportCallbackRejection?.(attempt_id, reason)).authenticateCallback(request);
       if (!event) return false;
       if (terms.state === "paid" || terms.state === "review") return true;
       await reconcile(terms, event.providerId, { failed: event.failed });
