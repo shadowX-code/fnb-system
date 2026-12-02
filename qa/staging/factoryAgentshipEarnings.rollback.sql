@@ -187,11 +187,12 @@ begin
   assert not has_function_privilege('authenticated','factory_agent_programme.generate_scheduled_statement_drafts(timestamptz,date)','execute');
   assert not has_table_privilege('authenticated','factory_agent_programme.consignment_statement_drafts','SELECT');
   assert not has_function_privilege('service_role','public.factory_agentship_settlement_admin(uuid,text,jsonb)','execute');
+  assert not has_function_privilege('service_role','factory_agent_programme.agent_dashboard_activity(uuid,uuid,date)','execute');
   execute 'set local role service_role';
   v_ref_code := (public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','referral_link'))->>'code';
   v_two_code := (public.factory_agentship_portal(v_slug,v_issuer,v_subject_two,'qa2@example.test','earnings','referral_link'))->>'code';
   assert v_ref_code<>v_two_code and v_ref_code=(public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','referral_link'))->>'code';
-  v_details := public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','earnings_dashboard',jsonb_build_object('month',v_month_label,'workspace',true));
+  v_details := public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','earnings_dashboard',jsonb_build_object('month',v_month_label,'workspace',true,'dashboard',true));
   assert (v_details#>>'{workspace,margins,wholesale,estimate}')::numeric=210;
   assert (v_details#>>'{workspace,margins,consignment,estimate}')::numeric=60;
   assert v_details#>'{workspace,margins,wholesale,verified_actual}'='null'::jsonb;
@@ -202,8 +203,19 @@ begin
   assert (v_details#>>'{workspace,payout_received}')::numeric=41.25;
   assert (v_details#>>'{workspace,estimated_total}')::numeric=326.05;
   assert jsonb_array_length(v_details->'statements')=2 and jsonb_array_length(v_details#>'{workspace,trend}')=6;
+  assert (v_details#>>'{dashboard,channels,wholesale,completed_packs}')::numeric=35
+    and (v_details#>>'{dashboard,channels,wholesale,product_sales}')::numeric=490;
+  assert (v_details#>>'{dashboard,channels,consignment,completed_packs}')::numeric=12
+    and (v_details#>>'{dashboard,channels,referral,product_sales}')::numeric=200
+    and (v_details#>>'{dashboard,channels,dropshipping,completed_packs}')::numeric=0;
+  assert (v_details#>>'{dashboard,product_sales}')::numeric=870
+    and (v_details#>>'{dashboard,completed_orders}')::integer=2
+    and jsonb_array_length(v_details#>'{dashboard,trend}')=6
+    and (v_details#>>'{dashboard,trend,5,packs}')::numeric=57;
+  assert not (public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','earnings_dashboard',
+    jsonb_build_object('month',v_month_label,'workspace',true)) ? 'dashboard');
   assert (public.factory_agentship_portal(v_slug,v_issuer,v_subject_two,'qa2@example.test','earnings','earnings_dashboard',
-    jsonb_build_object('month',v_month_label,'workspace',true))#>>'{workspace,estimated_total}')::numeric=0;
+    jsonb_build_object('month',v_month_label,'workspace',true,'dashboard',true))#>>'{dashboard,product_sales}')::numeric=0;
   v_args:=public.factory_agentship_portal(v_slug,v_issuer,v_subject,'qa1@example.test','earnings','earnings_dashboard',
     jsonb_build_object('month',v_next_label,'workspace',true));
   assert (v_args#>>'{workspace,payout_received}')::numeric=0 and (v_args#>>'{workspace,company_rewards}')::numeric=-1.40

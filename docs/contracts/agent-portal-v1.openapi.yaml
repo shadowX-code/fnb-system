@@ -563,6 +563,46 @@ components:
               created_at: { type: string, format: date-time }
               quantity: { type: number }
               amount: { type: number }
+    AgentDashboardActivity:
+      type: object
+      description: Available as dashboard on earnings_dashboard when data.dashboard is true. Sales are net completed activity in the selected Malaysia month, independent of qualification rules.
+      required: [channels, product_sales, completed_orders, trend, trade, actionable_payment_amount]
+      properties:
+        channels:
+          type: object
+          required: [wholesale, consignment, dropshipping, referral]
+          properties:
+            wholesale: { $ref: '#/components/schemas/AgentDashboardChannel' }
+            consignment: { $ref: '#/components/schemas/AgentDashboardChannel' }
+            dropshipping: { $ref: '#/components/schemas/AgentDashboardChannel' }
+            referral: { $ref: '#/components/schemas/AgentDashboardChannel' }
+        product_sales: { type: number, description: Total eligible net product value across the four sales channels. }
+        completed_orders: { type: integer, description: Distinct non-consignment orders contributing to the month's net completed packs. }
+        trend:
+          type: array
+          items:
+            type: object
+            required: [month, packs]
+            properties:
+              month: { type: string }
+              packs: { type: number }
+        trade:
+          type: object
+          required: [pending_orders, pending_consignment_requests, consignment_exposure_packs, overdue_settlements, outstanding_settlement_amount]
+          properties:
+            pending_orders: { type: integer }
+            pending_consignment_requests: { type: integer }
+            consignment_exposure_packs: { type: number }
+            overdue_settlements: { type: integer }
+            outstanding_settlement_amount: { type: number }
+          additionalProperties: true
+        actionable_payment_amount: { type: number, description: Current amount ready for the Agent to pay or resubmit across the payments workspace. }
+    AgentDashboardChannel:
+      type: object
+      required: [completed_packs, product_sales]
+      properties:
+        completed_packs: { type: number, description: Completed sale units net of approved returns. }
+        product_sales: { type: number, description: Eligible net product value, excluding shipping and unpaid activity. }
     AgentEarningsWorkspace:
       type: object
       description: Available from earnings_dashboard when data.workspace is true. Monthly financial estimates and statement stages are scoped to the Agent and Malaysia business month.
@@ -759,7 +799,7 @@ components:
           type: array
           items: { $ref: '#/components/schemas/DeliveryAddress' }
     EarningsIntent:
-      description: agent_invitation accepts empty data and returns the member's persistent invitation code after clearance. simulate accepts SimulatorInput and returns SimulatorResult without recording activity. earnings_dashboard returns separate customer and agent commissions, verified personal packs, direct application statuses and monthly history. Set data.workspace to true to include AgentEarningsWorkspace. Set data.referral_workspace to true for CustomerReferralPerformance.
+      description: agent_invitation accepts empty data and returns the member's persistent invitation code after clearance. simulate accepts SimulatorInput and returns SimulatorResult without recording activity. earnings_dashboard returns separate customer and agent commissions, verified personal packs, direct application statuses and monthly history. Set data.workspace to true to include AgentEarningsWorkspace. Set data.referral_workspace to true for CustomerReferralPerformance. Set data.dashboard to true for AgentDashboardActivity.
       type: object
       additionalProperties: false
       required: [action, data]
