@@ -22,3 +22,23 @@ it('includes native disclosure summaries in the drawer tab order', () => {
     rects.mockRestore();
   }
 });
+
+it("does not focus the Close button on pointer open and keeps it in the keyboard tab order", () => {
+  const rects = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}]);
+  try {
+    const { rerender } = render(<><button>Open</button><Drawer title="Task" open={false} /></>);
+    const trigger = screen.getByRole("button", { name: "Open" });
+    trigger.focus();
+    const matches = vi.spyOn(trigger, "matches").mockReturnValue(false);
+    rerender(<><button>Open</button><Drawer title="Task" onClose={() => {}} /></>);
+    const panel = screen.getByRole("dialog", { name: "Task" });
+    expect(document.activeElement).toBe(panel);
+    fireEvent.keyDown(panel, { key: "Tab" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close drawer", exact: true }));
+    rerender(<><button>Open</button><Drawer title="Task" open={false} /></>);
+    expect(document.activeElement).toBe(trigger);
+    matches.mockRestore();
+  } finally {
+    rects.mockRestore();
+  }
+});

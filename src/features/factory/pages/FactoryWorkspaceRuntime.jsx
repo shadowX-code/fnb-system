@@ -10,6 +10,7 @@ import AdminUnderlineTabs from "../../../components/navigation/AdminUnderlineTab
 import AdminSummaryGrid from "../../../components/ui/AdminSummaryGrid.jsx";
 import OrderFulfilmentQueue from "../components/dispatch/OrderFulfilmentQueue.jsx";
 import OrderFulfilmentDrawer from "../components/dispatch/OrderFulfilmentDrawer.jsx";
+import { FulfilmentMethodBadge } from "../components/dispatch/fulfilmentPresentation.jsx";
 import FactoryPagination, { FactoryTableLoadState, useFactoryClientPagination, useFactoryPagedQuery } from "../components/FactoryPagination.jsx";
 import JobOrderModal from "../components/JobOrderModal.jsx";
 import { createJobOrdersListingBridge } from "../hooks/jobOrdersListingBridge.js";
@@ -3419,6 +3420,7 @@ export default function FactoryWorkspaceRuntime({ initialTab = "dashboard", ui, 
       { key: "dispatch_date", label: "Date", render: (row) => formatFactoryDate(row.dispatch_date) },
       { key: "dispatch_no", label: "Dispatch No.", render: (row) => <div className="font-bold text-text-primary">{row.dispatch_no}</div> },
       { key: "customer_name", label: "Customer", render: (row) => <div><div className="font-semibold text-text-primary">{row.customer_name || "—"}</div><div className="text-xs text-text-secondary">{row.customer_code || row.customer_type || "Dispatch destination"}</div></div> },
+      { key: "method", label: "Delivery Method", render: row => <FulfilmentMethodBadge method={row.fulfilment_method} fallback={row.fulfilment_method_unavailable ? "Unavailable" : "—"} /> },
       { key: "items_count", label: "Items", render: (row) => Number(row.items_count || 0).toLocaleString("en-MY") },
       { key: "total_qty", label: "Dispatched Quantity", render: (row) => dispatchTotalLabel(row) },
       { key: "created_by", label: "Created By", render: (row) => row.created_by_name || row.created_by || "—" },

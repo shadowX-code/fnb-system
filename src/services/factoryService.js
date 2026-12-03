@@ -2729,10 +2729,16 @@ const factoryServiceDefinition = {
     }
     let rows = mapper(pageResult.data || []);
     if (listing === "dispatch-history" && rows.length) {
-      const { data: allocationData, error: allocationError } = await supabase.rpc("factory_get_finished_good_dispatch_allocation_details", {
-        p_dispatch_ids: rows.map((row) => row.id),
-      });
+      const ids = { p_dispatch_ids: rows.map(row => row.id) };
+      const [
+        { data: allocationData, error: allocationError },
+        { data: methodData, error: methodError },
+      ] = await Promise.all([
+        supabase.rpc("factory_get_finished_good_dispatch_allocation_details", ids),
+        supabase.rpc("factory_finished_good_dispatch_methods", ids),
+      ]);
       throwSupabaseError("factory.finished_good_dispatch.allocations", allocationError);
+      const methodByDispatch = new Map((methodData || []).map(row => [row.dispatch_id, row.method]));
       const allocationsByItem = (Array.isArray(allocationData) ? allocationData : []).reduce((groups, allocation) => {
         const list = groups.get(allocation.dispatch_item_id) || [];
         list.push({
@@ -2757,6 +2763,8 @@ const factoryServiceDefinition = {
       }, new Map());
       rows = rows.map((dispatch) => ({
         ...dispatch,
+        fulfilment_method: methodByDispatch.get(dispatch.id),
+        fulfilment_method_unavailable: Boolean(methodError),
         items: dispatch.items.map((item) => ({ ...item, allocations: allocationsByItem.get(item.id) || [] })),
       }));
     }

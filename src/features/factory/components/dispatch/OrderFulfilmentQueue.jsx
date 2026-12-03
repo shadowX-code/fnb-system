@@ -9,7 +9,7 @@ import { salesModes } from "../../utils/agentshipLabels.js";
 import useResource from "../../hooks/useAgentshipResource.js";
 import { FactoryDataSurface, FactoryTable } from "../FactoryDataDisplay.jsx";
 import FactoryRowActions from "../FactoryRowActions.jsx";
-import { dispatchScope, FulfilmentStatus, fulfilmentActionLabel, methodLabel, modeLabel, stageLabel } from "./fulfilmentPresentation.jsx";
+import { dispatchScope, FulfilmentMethodBadge, FulfilmentStatus, fulfilmentActionLabel, methodLabel, modeLabel, stageLabel } from "./fulfilmentPresentation.jsx";
 
 export { fulfilmentActionLabel, stageLabel };
 
@@ -38,7 +38,7 @@ export default function OrderFulfilmentQueue({ can, onOpen, revision }) {
     { key: "number", label: "Order Reference", className: "font-semibold" },
     { key: "buyer", label: "Buyer", className: "break-words" },
     { key: "mode", label: "Sales Channel", render: row => modeLabel(row.mode) },
-    { key: "method", label: "Delivery Method", render: row => methodLabel(row.method) },
+    { key: "method", label: "Delivery Method", render: row => <FulfilmentMethodBadge method={row.method} /> },
     { key: "quantity", label: "Packs", align: "right" },
     { key: "progress", label: "Fulfilment Status", render: row => <FulfilmentStatus value={row.progress} /> },
     { key: "actions", label: "Actions", align: "right", render: row => {

@@ -1,4 +1,4 @@
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Layers } from "lucide-react";
 import Modal from "../../../../components/feedback/Modal.jsx";
 import { FactoryDataSurface, FactoryTable } from "../FactoryDataDisplay.jsx";
 import { formatFactoryDate } from "../../utils/factoryDates.js";
@@ -12,10 +12,22 @@ function batchTypeLabel(value) {
   return "Production";
 }
 
-export function DispatchAllocationSummary({ item, sku, onEdit }) {
+export function DispatchAllocationSummary({ item, sku, onEdit, compact = false }) {
   const allocations = item.allocations || [];
   const total = dispatchAllocationTotal(allocations);
   const needsUpdate = Boolean(item.allocation_required) || total !== Number(item.quantity || 0);
+  if (compact) {
+    const count = allocations.length;
+    return <div className="grid min-w-0 justify-items-start gap-1">
+      <span className="type-caption text-text-secondary break-words">
+        {count === 1 ? allocations[0].batch_no || "1 batch" : count > 1 ? `${count} batches` : item.batch_no || "Not allocated"}
+      </span>
+      {onEdit && validDispatchPackQty(item.quantity) && <button className="btn-secondary whitespace-nowrap" type="button" onClick={onEdit}>
+        <Layers size={14} aria-hidden="true" />
+        {item.read_only ? "View Batches" : needsUpdate ? "Allocate Batches" : "Edit Batches"}
+      </button>}
+    </div>;
+  }
   const singleAllocationLabel = allocations.length === 1 && ["adjustment", "legacy_unallocated"].includes(allocations[0].batch_type)
     ? batchTypeLabel(allocations[0].batch_type)
     : allocations[0]?.batch_no || "Batch";

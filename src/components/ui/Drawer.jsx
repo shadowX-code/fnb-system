@@ -35,7 +35,9 @@ export default function Drawer({
     if (!open) return;
     const panel=panelRef.current, previous=document.activeElement;
     const initialFocus = panel?.querySelector('[data-drawer-close]:not(:disabled)');
-    (initialFocus || panel)?.focus();
+    // Pointer openings focus the panel. Keyboard openings retain a visible close target.
+    const keyboardTrigger = previous && previous !== document.body && previous.matches(":focus-visible");
+    (keyboardTrigger && initialFocus ? initialFocus : panel)?.focus({ preventScroll: true });
     const key=event=>{
       if(event.defaultPrevented || event.target.closest('[role="dialog"]')!==panel)return;
       if(event.key==='Escape'&&panel.querySelector('[data-floating-ancestors]'))return;
@@ -57,6 +59,7 @@ export default function Drawer({
       <button
         className="flex-1 cursor-default"
         type="button"
+        tabIndex={-1}
         aria-label="Close drawer backdrop"
         onClick={closeOnOverlay ? onClose : undefined}
       />
@@ -78,7 +81,7 @@ export default function Drawer({
                 </div> : title ? <h2 className="mt-0.5 truncate type-section-title font-bold text-text-primary">{title}</h2> : null}
                 {description ? <p className="mt-1 type-body-sm text-text-secondary">{description}</p> : null}
               </div>
-              <button className="icon-btn" type="button" onClick={onClose} aria-label="Close drawer" data-drawer-close disabled={!onClose}>
+              <button className="icon-btn shrink-0" type="button" onClick={onClose} aria-label="Close drawer" data-drawer-close disabled={!onClose}>
                 <X size={17} />
               </button>
             </div>

@@ -1,4 +1,4 @@
-import { fulfilmentActionLabel, stageLabel } from "../components/dispatch/OrderFulfilmentQueue.jsx";
+import { FulfilmentMethodBadge, fulfilmentActionLabel, methodLabel, stageLabel } from "../components/dispatch/fulfilmentPresentation.jsx";
 import { fulfilmentSlipLines } from "../components/dispatch/fulfilmentSlip.js";
 import AgentshipAuditHistory from "../components/AgentshipAuditHistory.jsx";
 import { useRef, useState } from "react";
@@ -60,7 +60,7 @@ const date = (value) => value ? formatOperationalMoment(value) : "—";
 const number = (row) => row.number || row.order_no || row.statement_no || row.month || row.reference || row.title || "Record";
 const agent = (row) => row.agent_name || row.customer_name || row.customer_snapshot?.name || row.buyer?.name || "—";
 const errorClass = "type-body-sm font-semibold text-danger";
-const deliveryLabel = (value) => ({ delivery: "Delivery", pickup: "Self Pickup" })[value] || "Not recorded";
+const deliveryLabel = value => methodLabel(value, "Not recorded");
 const paymentLabel = (value) => ({ unsubmitted: "No evidence", submitted: "Under review", verified: "Verified", rejected: "Rejected" })[value] || label(value);
 const queues = [
   ["order_review", "Order review"], ["shipping_quote", "Shipping quote"], ["pending_payment", "Pending Payment"],
@@ -330,7 +330,7 @@ function OrderDetailSections({ row, programme }) {
     <DashboardSection title="Shipping & Collection"
       action={row.mode === "dropshipping" && address && row.items?.length > 0 && ["approved","dispatched","delivered"].includes(row.status) &&
         row.payment_status === "verified" && <button className="btn-secondary" type="button" onClick={() => downloadPackingSlip(row)}>Download packing slip</button>}><OrderFacts values={[
-      ["Delivery method", deliveryLabel(row.fulfilment?.method)], ["Agent",row.agent_name], [row.mode === "dropshipping" ? "Purchasing Factory Customer" : "Customer",row.customer_snapshot?.name || row.customer_name],
+      ["Delivery method", <FulfilmentMethodBadge method={row.fulfilment?.method} fallback="Not recorded" />], ["Agent",row.agent_name], [row.mode === "dropshipping" ? "Purchasing Factory Customer" : "Customer",row.customer_snapshot?.name || row.customer_name],
       ["Recipient",address?.recipient], ["Phone",address?.phone || row.customer_snapshot?.phone], ["Email",row.customer_snapshot?.email],
       ["Address",address ? [address.line1,address.line2,[address.postcode,address.city].filter(Boolean).join(" "),address.state].filter(Boolean).join(", ") : row.customer_snapshot?.address],
       ["Pickup point",pickup && [pickup.name,pickup.address].filter(Boolean).join(" · ")], ["Collection hours",pickup?.hours],
@@ -630,7 +630,7 @@ function TradeWorkspace({ view }) {
         { key: "quantity", label: "Packs", align: "right" },
         ...(view === "orders" ? [
           { key: "sales_source", label: "Sales Source", render: (row) => label(row.mode) },
-          { key: "delivery", label: "Delivery Method", render: (row) => deliveryLabel(row.delivery_method) },
+          { key: "delivery", label: "Delivery Method", render: (row) => <FulfilmentMethodBadge method={row.delivery_method} fallback="Not recorded" /> },
           { key: "amount", label: "Total Payable", align: "right", render: (row) => row.payable_total == null ? "Shipping fee unconfirmed" : money(row.payable_total) },
         ] : []),
         { key: "status", label: view === "orders" ? "Order Status" : "Status", render: (row) => view === "orders" ? <OrderBadge row={row} /> : <StatusBadge status={tradeStatus(row)} /> },

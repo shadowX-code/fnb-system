@@ -72,7 +72,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); window.history.replaceState(n
 describe("Factory Finished Goods Dispatch mounted lifecycle", () => {
   it("uses the order-driven queue and moves a packed pickup to ready without dispatching", async () => {
     const order = { id: "order-1", number: "ID-1", mode: "direct", buyer: "Guest buyer", progress: "pending",
-      fulfilment: { method: "pickup", pickup: { name: "Collection point", address: "Factory Road" } },
+      fulfilment: { method: "pickup", pickup: { name: "Collection point", address: "Factory Road", hours: "9 am–5 pm", contact: "+60 3 1234 5678", instructions: "Use the side entrance" } },
       items: [{ sku_id: "sku-1", name: "Sambal", code: "SKU", quantity: 2, committed: 2 }] };
     const packed = { ...order, progress: "packed", dispatch: { ...dispatch, updated_at: "saved", packing_verified_at: "2026-12-02T17:50:00Z" } };
     const commands = vi.spyOn(factoryService, "factoryAgentshipFulfilment").mockImplementation(async (action) => {
@@ -84,10 +84,18 @@ describe("Factory Finished Goods Dispatch mounted lifecycle", () => {
     });
     mount({ dispatchView: "pending" });
     fireEvent.click(await screen.findByRole("button", { name: "Prepare Shipment" }));
-    expect(await screen.findByText("Factory Road")).toBeTruthy();
+    const destination = within(await screen.findByRole("region", { name: "Fulfilment destination" }));
+    expect(destination.getByRole("heading", { name: "Self Pickup" })).toBeTruthy();
+    expect(destination.getByText("Factory Road")).toBeTruthy();
+    expect(destination.getByText("Pickup-point contact")).toBeTruthy();
+    expect(destination.getByText("Use the side entrance")).toBeTruthy();
+    expect(destination.queryByText("Recipient phone")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Start Preparation" }));
     fireEvent.click(await screen.findByRole("button", { name: "Mark Ready for Collection" }));
     expect(await screen.findByRole("button", { name: "Confirm Collection" })).toBeTruthy();
+    const progress = within(screen.getByRole("list", { name: "Fulfilment progress" }));
+    expect(progress.getByText("Ready for Collection").getAttribute("aria-current")).toBe("step");
+    expect(progress.queryByText("Dispatch")).toBeNull();
     expect(commands).toHaveBeenCalledWith("ready", order.id, { updated_at: "saved" });
     expect(commands.mock.calls.some(([action]) => action === "complete")).toBe(false);
   });
@@ -113,7 +121,7 @@ describe("Factory Finished Goods Dispatch mounted lifecycle", () => {
       items: dispatch.items.map(item => ({ ...item, allocations: [] })) };
     const order = { id: "order-1", number: "AG-W-1", mode: "wholesale", buyer: "Fixture buyer",
       method: "delivery", quantity: 2, progress: "preparing", dispatch_id: prepared.id, dispatch: prepared,
-      fulfilment: { method: "delivery", address: { recipient: "Recipient", line1: "QA street" } },
+      fulfilment: { method: "delivery", address: { recipient: "Recipient", phone: "0161234567", line1: "QA street", postcode: "50450", city: "Kuala Lumpur" } },
       items: [{ sku_id: "sku-1", name: "Sambal", code: "SKU", quantity: 2, committed: 2 }] };
     const commands = vi.spyOn(factoryService, "factoryAgentshipFulfilment").mockImplementation(async action => {
       if (action === "queue") return { items: [order], has_more: false };
@@ -126,9 +134,29 @@ describe("Factory Finished Goods Dispatch mounted lifecycle", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Resume Fulfilment" }));
     const drawer = await screen.findByRole("dialog", { name: "AG-W-1" });
     expect(within(drawer).getAllByRole("table")).toHaveLength(1);
-    expect(within(drawer).getByRole("button", { name: "Verify Packing" }).disabled).toBe(true);
+    expect(within(drawer).getByRole("heading", { name: "Delivery" })).toBeTruthy();
+    expect(within(drawer).getByText("Planned Stock-out Date")).toBeTruthy();
+    expect(within(drawer).queryByText("Actual Stock-out")).toBeNull();
+    expect(within(drawer).getByRole("columnheader", { name: "Reserved" })).toBeTruthy();
+    expect(within(drawer).getByRole("columnheader", { name: "Allocated" })).toBeTruthy();
+    expect(within(drawer).getByRole("button", { name: "Print Packing Slip" }).closest("section").textContent).toContain("Dispatch Items");
+    const writeText = vi.fn().mockResolvedValue();
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      fireEvent.click(within(drawer).getByRole("button", { name: "Copy delivery address" }));
+      expect(await within(drawer).findByText("Delivery address copied.")).toBeTruthy();
+      expect(writeText).toHaveBeenCalledWith("QA street\n50450 Kuala Lumpur");
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+      else delete navigator.clipboard;
+    }
+    const verify = within(drawer).getByRole("button", { name: "Verify Packing" });
+    expect(verify.disabled).toBe(true);
+    expect(document.getElementById(verify.getAttribute("aria-describedby")).textContent)
+      .toBe("Allocate the required quantity for every item before verifying packing.");
     fireEvent.change(within(drawer).getByRole("textbox", { name: "Picking note for SKU" }), { target: { value: "Ready at station 1" } });
-    fireEvent.click(within(drawer).getByRole("button", { name: "Allocate batches" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Allocate Batches" }));
     const apply = await screen.findByRole("button", { name: "Apply Allocation" });
     await waitFor(() => expect(apply.disabled).toBe(false));
     fireEvent.click(apply);
@@ -140,7 +168,32 @@ describe("Factory Finished Goods Dispatch mounted lifecycle", () => {
         allocations: [{ batch_balance_id: "batch-1", quantity: 2 }],
       }],
     });
-    expect(within(drawer).getByRole("button", { name: "Confirm Dispatch" }).disabled).toBe(true);
+    const confirm = within(drawer).getByRole("button", { name: "Confirm Dispatch" });
+    expect(confirm.disabled).toBe(true);
+    expect(document.getElementById(confirm.getAttribute("aria-describedby")).textContent)
+      .toBe("Enter the courier before confirming dispatch.");
+    fireEvent.change(within(drawer).getByRole("textbox", { name: "Courier *" }), { target: { value: "QA Courier" } });
+    expect(confirm.disabled).toBe(false);
+  });
+
+  it("shows the History method and actual stock-out in the same read-only linked drawer", async () => {
+    const completed = { ...dispatch, status: "completed", agentship_order_id: "order-1", fulfilment_method: "delivery",
+      created_at: "2026-08-09T08:00:00+08:00", completed_at: "2026-08-09T10:00:00+08:00" };
+    vi.spyOn(factoryService, "factoryAgentshipFulfilment").mockResolvedValue({
+      id: "order-1", number: "ID-1", mode: "direct", progress: "dispatched", dispatch: completed,
+      fulfilment: { method: "delivery", address: { recipient: "Guest", line1: "QA street" } },
+      items: [{ sku_id: "sku-1", name: "Sambal", code: "SKU", quantity: 2, committed: 0 }],
+    });
+    mount({ record: completed });
+    await screen.findByText("D-1");
+    expect(within(historyRow()).getByText("Delivery").closest(".badge-info")).toBeTruthy();
+    fireEvent.click(within(historyRow()).getByRole("button", { name: "View details" }));
+    const drawer = within(await screen.findByRole("dialog", { name: "ID-1" }));
+    expect(drawer.getByText("Preparation Started")).toBeTruthy();
+    expect(drawer.getByText("Actual Stock-out")).toBeTruthy();
+    expect(drawer.queryByText("Planned Stock-out Date")).toBeNull();
+    expect(drawer.queryByRole("button", { name: "Confirm Dispatch" })).toBeNull();
+    expect(drawer.getByRole("button", { name: "View Batches" })).toBeTruthy();
   });
 
   it("keeps buyer identity and financial fields off a recipient packing slip", () => {

@@ -45,6 +45,20 @@ begin
   end loop;
   assert operator is not null,'No authorized Warehouse test operator exists.';
   assert not has_function_privilege('anon','public.factory_agentship_fulfilment(text,uuid,jsonb)','execute');
+  assert not has_function_privilege('anon','public.factory_finished_good_dispatch_methods(uuid[])','execute');
+  assert not has_function_privilege('service_role','public.factory_finished_good_dispatch_methods(uuid[])','execute');
+  perform set_config('request.jwt.claim.sub',gen_random_uuid()::text,true);
+  begin
+    perform public.factory_finished_good_dispatch_methods(array[]::uuid[]);
+    raise exception 'Non-staff access was unexpectedly allowed.';
+  exception when insufficient_privilege then null;
+  end;
+  perform set_config('request.jwt.claim.sub',operator_auth::text,true);
+  begin
+    perform public.factory_finished_good_dispatch_methods(array_fill(gen_random_uuid(), array[101]));
+    raise exception 'Unbounded method request was unexpectedly allowed.';
+  exception when invalid_parameter_value then null;
+  end;
   insert into public.factory_finished_good_batch_balances(finished_good_id,storage_location_id,source_type,
     opening_qty,current_balance,batch_no,manufacturing_date,expiry_date)
   select sku,g.storage_location_id,'adjustment',12,12,label,day,day+1 from public.factory_finished_goods g where id=sku;
@@ -153,6 +167,8 @@ begin
     end if;
     response:=public.factory_agentship_fulfilment('complete',source,carrier_data||jsonb_build_object('updated_at',detail#>>'{dispatch,updated_at}'));
     assert response#>>'{dispatch,id}'=draft::text and response#>>'{dispatch,status}'='completed';
+    assert (select method from public.factory_finished_good_dispatch_methods(array[draft, gen_random_uuid()]))=shipping_method,
+      'History did not return the linked method, or exposed an unrelated row';
     assert (select current_balance from public.factory_finished_goods where id=sku)=prior_stock-1;
     assert (select count(*) from public.factory_product_stock_movements where reference_id=draft and quantity=-1)=1;
     assert (public.factory_finished_good_stock_capacity(sku,null,day,source)->>'own_reserved_quantity')::numeric=0;

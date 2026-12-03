@@ -150,7 +150,7 @@ describe("Staff trade catalogue states", () => {
     const items = within(screen.getByRole("region", { name: "Order Items" }));
     await items.findByText(/No published policy is currently effective/);
     expect(items.getByRole("button", { name: "Add Product" }).disabled).toBe(true);
-    expect(screen.getByRole("button", { name: "Close drawer", exact: true })).toBe(document.activeElement);
+    expect(screen.getByRole("dialog", { name: "Create Order" })).toBe(document.activeElement);
   });
 
   it("distinguishes an agent prerequisite, a pending read, a failed read and a successful empty catalogue", async () => {
