@@ -379,3 +379,26 @@ Deno.test("scheduler signatures are short lived, bound to their route, and accep
   assert.deepEqual(f.calls, []);
   assert.deepEqual(f.sent, []);
 });
+
+Deno.test("Agent email change requires a pair of signed six-digit codes and both approved recipients", async () => {
+  const next = "next-agent@example.test";
+  const pair = { user: { ...agent, new_email: next }, email_data: {
+    email_action_type: "email_change", token: "123456", token_new: "654321",
+    token_hash: "new-hash", token_hash_new: "current-hash",
+    redirect_to: "https://idamans-agent.vercel.app/portal/profile",
+  } };
+  const restricted = fixture();
+  assert.equal((await restricted.handle(restricted.request("auth", pair))).status, 403);
+  assert.equal(restricted.sent.length, 0);
+
+  const allowed = fixture({ MAIL_QA_RECIPIENT_HASHES: [agent.email, next].map(hash).join(",") });
+  const single = { ...pair, email_data: { ...pair.email_data, token: "", token_hash_new: "" } };
+  assert.equal((await allowed.handle(allowed.request("auth", single))).status, 403);
+  assert.equal(allowed.sent.length, 0);
+  assert.equal((await allowed.handle(allowed.request("auth", pair))).status, 200);
+  assert.equal(allowed.sent.length, 2);
+  assert.ok(allowed.sent.every(message => message.body.from === sender.idamans));
+  assert.match(allowed.sent.find(message => message.body.to[0] === agent.email)?.body.text, /123456/);
+  assert.match(allowed.sent.find(message => message.body.to[0] === next)?.body.text, /654321/);
+  assert.ok(allowed.sent.every(message => !message.body.html.includes("/auth/v1/verify")));
+});

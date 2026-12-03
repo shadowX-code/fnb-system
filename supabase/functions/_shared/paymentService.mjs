@@ -59,6 +59,7 @@ export function paymentService(rpc, options = {}) {
     }
   }
   return {
+    /** @param {{ id: string, agent_id: string }} [agentOrder] */
     async start(programme, code, lookup, publicShop = false, gatewayCode = null, corporate = false, agentOrder = undefined) {
       if (!callbackBase || !makeReturnUrl || !describeOrder) throw Error("Hosted checkout is not configured");
       const terms = await worker("start", { programme, code, lookup, gateway_code: publicShop ? gatewayCode : null, ...(agentOrder && { agent_order: agentOrder }) });

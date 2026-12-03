@@ -1,3 +1,4 @@
+import { AccountChangeBadge, AgentAccountHistory, MembershipChangeReview, accountChangeType } from "../components/AgentAccountGovernance.jsx";
 import AgentshipAuditHistory from "../components/AgentshipAuditHistory.jsx";
 import { useEffect, useState } from "react";
 import Drawer from "../../../components/ui/Drawer.jsx";
@@ -25,6 +26,7 @@ import { formatOperationalMoment } from "../../../lib/dateTime.js";
 const tabs = [
   { value: "applications", label: "Applications" },
   { value: "agents", label: "Registered Agents" },
+  { value: "changes", label: "Change Requests" },
 ];
 const labels = {
   information_requested: "Information requested", submitted: "Submitted", approved: "Approved", rejected: "Rejected", pending_activation: "Pending activation",
@@ -385,6 +387,7 @@ function AgentDetails({ record, programme, manage, busy, error, onClose, onSave,
             {detail.trade_blocker && <p className="type-body-sm text-text-secondary">{detail.trade_blocker}</p>}
           </div>}
       </FactoryEvidenceSection>
+      <AgentAccountHistory programme={programme} agent={record.id} manage={manage} refresh={refresh} />
       <FactoryEvidenceSection title="Agreement History" headingAs="h3">
         {detail && (
           <div className="space-y-2">
@@ -470,7 +473,15 @@ export default function FactoryAgentsPage() {
     }
   }
 
-  const columns = [
+  const columns = tab === "changes" ? [
+    { key: "name", label: "Agent", render: row => row.name || "Agent" },
+    { key: "kind", label: "Request", render: row => accountChangeType(row.kind) },
+    { key: "status", label: "Status", render: row => <AccountChangeBadge status={row.status} /> },
+    { key: "requested_at", label: "Requested", render: row => formatOperationalMoment(row.requested_at) },
+    { key: "actions", label: "Actions", align: "right", render: row => <FactoryRowActions
+      onView={() => show("account_change", row)}
+      primaryAction={manage && row.status === "pending" ? { label: "Review", onClick: () => show("account_change", row) } : null} /> },
+  ] : [
     { key: "profile", label: "Agent", render: (row) => <div>
       <div className="font-semibold">{row.profile?.business_name || row.profile?.contact_name || "Agent"}</div>
       <div className="type-caption text-text-secondary">{row.profile?.email}</div>
@@ -498,7 +509,7 @@ export default function FactoryAgentsPage() {
     <AdminUnderlineTabs tabs={tabs} value={tab} ariaLabel="Agents sections"
       onChange={(value) => { setTab(value); setPage(1); setSearch(""); setNotice(""); }} />
     <AdminFilterToolbar compact
-      search={<AdminSearchField label="Find an agent" placeholder="Name or email" maxLength={120} value={search}
+      search={<AdminSearchField label="Search" placeholder={tab === "changes" ? "Agent, request type or status" : "Name or email"} maxLength={120} value={search}
         onChange={(value) => { setPage(1); setSearch(value); }} />}
       filters={<SelectField label="Programme" value={programmeId || ""}
         options={(result?.data?.programmes || []).map((item) => ({ value: item.id, label: item.name }))}
@@ -506,15 +517,22 @@ export default function FactoryAgentsPage() {
     {notice && <p role="status" className="type-body-sm font-semibold">{notice}</p>}
     {readError ? <div role="alert" className={errorClass}>{readError} <button className="btn-secondary" type="button"
       onClick={() => setRefresh((current) => current + 1)}>Retry</button></div> : <FactoryDataSurface>
-        <FactoryTable mobileLayout="stack" loading={loading} rows={rows} columns={columns} emptyDescription={search.trim() ? "Try another name or email." : null} emptyTitle={search.trim() ? "No matching agents" : tab === "agents" ? "No registered agents" : "No applications"} />
+        <FactoryTable mobileLayout="stack" loading={loading} rows={rows} columns={columns} emptyDescription={search.trim() ? "Try another search." : null} emptyTitle={search.trim() ? "No matching records" : tab === "changes" ? "No change requests" : tab === "agents" ? "No registered agents" : "No applications"} />
         <FactoryPagination compact page={page} total={data?.total} loading={loading} onPageChange={setPage} />
     </FactoryDataSurface>}
+    {modal?.action === "account_change" && <MembershipChangeReview key={modal.record.id} programme={modal.programme}
+      record={modal.record} today={data?.today} manage={manage} onClose={() => setModal(null)}
+      onReviewed={action => {
+        setModal(null);
+        setNotice(action === "approve" ? "Account change approved." : "Account change rejected.");
+        setRefresh(current => current + 1);
+      }} />}
     {modal?.action === "review" && <ApplicationReview record={modal.record} programme={modal.programme} manage={manage}
       busy={busy} error={error} onClose={()=>setModal(null)} onSave={save} />}
     {modal?.action === "view" && <AgentDetails record={modal.record} programme={modal.programme} manage={manage} busy={busy} error={error}
       onClose={() => setModal(null)} onSave={save} onIssueAgreement={() => show("issue_agreement", modal.record)} />}
     {modal?.action === "issue_agreement" && <AgreementModal individual={modal.record} onClose={()=>setModal(null)} onSave={save} busy={busy} error={error}/>}
-    {modal && !["view", "review", "issue_agreement"].includes(modal.action) &&
+    {modal && !["view", "review", "issue_agreement", "account_change"].includes(modal.action) &&
       <DecisionModal record={modal.record} tiers={data?.tiers || []} action={modal.action}
         onClose={() => setModal(null)} onSave={save} busy={busy} error={error} />}
   </div>;

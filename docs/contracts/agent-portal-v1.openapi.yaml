@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.25.0
+  version: 1.26.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -215,7 +215,7 @@ paths:
         default: { $ref: '#/components/responses/Error' }
     patch:
       operationId: updateOwnAgentProfile
-      summary: Replace editable profile fields with optimistic revision checking. Email is the verified token claim.
+      summary: Update contact fields with optimistic revision checking. Email derives from the verified Auth user.
       requestBody:
         required: true
         content:
@@ -226,10 +226,119 @@ paths:
               required: [revision, profile]
               properties:
                 revision: { type: integer, minimum: 1 }
-                profile: { $ref: '#/components/schemas/ProfileInput' }
-            example: { revision: 2, profile: { kind: individual, contact_name: Example Contact, sales_channels: [Online] } }
+                profile:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    contact_name: { type: string, maxLength: 120 }
+                    phone: { type: [string, 'null'], maxLength: 32 }
+                    sales_channels: { type: array, maxItems: 12, items: { type: string, maxLength: 80 } }
+            example: { revision: 2, profile: { contact_name: Example Contact, sales_channels: [Online] } }
       responses:
         '200': { $ref: '#/components/responses/Profile' }
+        default: { $ref: '#/components/responses/Error' }
+  /account:
+    get:
+      operationId: readOwnAgentAccount
+      summary: Read effective membership identity, masked payout destination and account change history.
+      responses:
+        '200':
+          description: Agent account or submitted application account
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MembershipAccount' }
+        default: { $ref: '#/components/responses/Error' }
+  /account/change:
+    post:
+      operationId: requestOwnAgentAccountChange
+      summary: Submit same-party membership identity or payout bank evidence for Admin review.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, kind, proposed, evidence, evidence_mime]
+              properties:
+                id: { $ref: '#/components/schemas/Id' }
+                kind: { enum: [identity, bank] }
+                proposed:
+                  oneOf:
+                    - type: object
+                      additionalProperties: false
+                      required: [legal_name]
+                      properties:
+                        legal_name: { type: string, maxLength: 160 }
+                        business_name: { type: [string, 'null'], maxLength: 160 }
+                        registration_number: { type: [string, 'null'], maxLength: 80 }
+                    - type: object
+                      additionalProperties: false
+                      required: [bank_name, account_holder, account_number]
+                      properties:
+                        bank_name: { type: string }
+                        account_holder: { type: string, maxLength: 160 }
+                        account_number: { type: string, writeOnly: true }
+                evidence: { type: string, format: byte, maxLength: 1000000, writeOnly: true }
+                evidence_mime: { enum: [application/pdf, image/jpeg, image/png] }
+      responses:
+        '200':
+          description: Masked account change record
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountChange' }
+        default: { $ref: '#/components/responses/Error' }
+  /account/email:
+    post:
+      operationId: requestVerifiedAgentEmailChange
+      summary: Request native six-digit email change codes at both eligible addresses.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '200':
+          description: Generic acknowledgment. Does not confirm delivery or whether the destination can be used.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state]
+                properties:
+                  state: { const: requested }
+        default: { $ref: '#/components/responses/Error' }
+  /account/email/verify:
+    post:
+      operationId: verifyAgentEmailChange
+      summary: Verify the code from one inbox. The address changes after both inboxes have been verified.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, address, code]
+              properties:
+                email: { type: string, format: email }
+                address: { enum: [current, new] }
+                code: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
+      responses:
+        '200':
+          description: One address verified or the change completed. Never contains Auth tokens.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state]
+                properties:
+                  state: { enum: [partial, verified] }
         default: { $ref: '#/components/responses/Error' }
   /policy:
     get:
@@ -979,6 +1088,47 @@ components:
         application_revision: { type: integer, minimum: 1, description: Required when responding to an information request. }
         invitation_code: { type: string, pattern: '^a-[a-f0-9]{32}$' }
       unevaluatedProperties: false
+    MembershipIdentity:
+      type: object
+      required: [kind, legal_name, version_id]
+      properties:
+        kind: { enum: [individual, business] }
+        legal_name: { type: string }
+        business_name: { type: [string, 'null'] }
+        registration_number: { type: [string, 'null'] }
+        version_id: { $ref: '#/components/schemas/Id' }
+        effective_from: { type: string, format: date }
+    PayoutDestination:
+      type: object
+      required: [version_id, bank_name, account_holder, account_last4, approved_at]
+      properties:
+        version_id: { $ref: '#/components/schemas/Id' }
+        bank_name: { type: string }
+        account_holder: { type: string }
+        account_last4: { type: string, pattern: '^[0-9]{4}$' }
+        approved_at: { type: string, format: date-time }
+    AccountChange:
+      type: object
+      required: [id, kind, status, proposed, requested_at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        kind: { enum: [identity, bank] }
+        status: { enum: [pending, approved, rejected] }
+        proposed: { type: object, additionalProperties: { type: [string, 'null'] } }
+        requested_at: { type: string, format: date-time }
+        reviewed_at: { type: [string, 'null'], format: date-time }
+        effective_from: { type: [string, 'null'], format: date }
+        decision_note: { type: [string, 'null'] }
+    MembershipAccount:
+      type: object
+      required: [identity, bank, banks, history]
+      properties:
+        identity:
+          oneOf: [{ $ref: '#/components/schemas/MembershipIdentity' }, { type: 'null' }]
+        bank:
+          oneOf: [{ $ref: '#/components/schemas/PayoutDestination' }, { type: 'null' }]
+        banks: { type: array, items: { type: string } }
+        history: { type: array, items: { $ref: '#/components/schemas/AccountChange' } }
     ProfileInput:
       allOf:
         - $ref: '#/components/schemas/ProfileFields'

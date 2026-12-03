@@ -155,6 +155,11 @@ export function createMailHandler(env: (key: string) => string, rpc: Rpc, fetche
       } catch {
         return reply(400);
       }
+      if (brand === "idamans" && payload.email_data.email_action_type === "email_change"
+        && (messages.length !== 2 || !payload.email_data.token_hash || !payload.email_data.token_hash_new)) {
+        // Agent email changes require verification of both the existing and new mailbox.
+        return reply(403);
+      }
       const destinations = messages.map((message) => message.to);
       if (!destinations.every(singleMailbox)) return reply(400);
       const hashes = await Promise.all(destinations.map((address) => digest(address.toLowerCase())));

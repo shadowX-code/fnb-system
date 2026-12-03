@@ -11,6 +11,10 @@ const routes = {
   "GET session": "session",
   "GET profile": "profile",
   "PATCH profile": "update_profile",
+  "GET account": "account",
+  "POST account/change": "account_change",
+  "POST account/email": "account_email",
+  "POST account/email/verify": "account_email_verify",
   "GET agreement": "agreement",
   "POST agreement/accept": "accept_agreement",
   "GET policy": "policy",
@@ -73,7 +77,7 @@ function readPasswordAuth(action, data, minimumPasswordLength) {
   return { ...data, email: normalizedEmail(data.email) };
 }
 
-async function readJson(request, trade = false) {
+async function readJson(request, payload = "") {
   if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json" || !request.body) throw Error();
   const reader = request.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -83,7 +87,7 @@ async function readJson(request, trade = false) {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > (trade ? 1405000 : 8192)) {
+    if (size > (payload ? 1405000 : 8192)) {
       await reader.cancel();
       throw Error();
     }
@@ -91,13 +95,13 @@ async function readJson(request, trade = false) {
   }
   const data = JSON.parse(source + decoder.decode());
   if (!data || typeof data !== "object" || Array.isArray(data)) throw Error();
-  if (size > 8192 && (!["order_payment", "consignment_settlement_payment", "storefront_payment"].includes(data.action) || !data.data?.slip)) throw Error();
+  if (size > 8192 && payload !== "account" && (!["order_payment", "consignment_settlement_payment", "storefront_payment"].includes(data.action) || !data.data?.slip)) throw Error();
   return data;
 }
 
 export function createPortalHandler({
   programmes, authenticate, startAuth, verifyAuth, signInPassword, startPassword, completePassword,
-  command, commerce, verifyStorefront, storefront, startStorefrontPayment, startDropshippingPayment, verifyRecipientDelivery, recipientDelivery,
+  command, commerce, changeEmail, verifyEmailChange, verifyStorefront, storefront, startStorefrontPayment, startDropshippingPayment, verifyRecipientDelivery, recipientDelivery,
 }) {
   return async (request) => {
     const request_id = crypto.randomUUID();
@@ -298,7 +302,7 @@ export function createPortalHandler({
       let intent;
       try {
         if (url.search) throw Error();
-        intent = action === "workspace" ? { action: "overview", data: {} } : readCommerceCommand(action, await readJson(request, action === "trade"));
+        intent = action === "workspace" ? { action: "overview", data: {} } : readCommerceCommand(action, await readJson(request, action === "trade" ? "trade" : ""));
       } catch {
         return error(400, "invalid_request", "Check the request fields.");
       }
@@ -314,6 +318,35 @@ export function createPortalHandler({
         }, intent.action);
       }
       return reply(() => commerce({ ...actor, p_scope: action, p_action: intent.action, p_data: intent.data }), intent.action);
+    }
+
+    if (action === "account_email" || action === "account_email_verify") {
+      const verifying = action === "account_email_verify";
+      if (verifying ? !verifyEmailChange : !changeEmail) return unavailable();
+      let email, address, code;
+      try {
+        const body = await readJson(request);
+        if (verifying) {
+          if (Object.keys(body).length !== 3 || !["current", "new"].includes(body.address)
+            || typeof body.code !== "string" || !/^\d{6}$/.test(body.code)) throw Error();
+          ({ address, code } = body);
+        } else if (Object.keys(body).length !== 1) throw Error();
+        email = normalizedEmail(body.email);
+      } catch {
+        return error(400, "invalid_request", "Check the new email address and verification details.");
+      }
+      try {
+        const state = verifying
+          ? await verifyEmailChange(programme, identity, email, address, code)
+          : await changeEmail(programme, identity, email, authorization.slice(7));
+        if (state === "limited") return error(429, "rate_limited", "Wait a moment before requesting another email change.");
+        if (verifying && state !== "partial" && state !== "verified") {
+          return error(400, "invalid_request", "That email change code is invalid or expired.");
+        }
+        return json(200, { state: verifying ? state : "requested" });
+      } catch {
+        return unavailable();
+      }
     }
 
     const data = {};
@@ -333,7 +366,7 @@ export function createPortalHandler({
       } else if (hasQuery.length) throw Error();
 
       if (request.method !== "GET") {
-        const body = await readJson(request);
+        const body = await readJson(request, action === "account_change" ? "account" : "");
         if (action === "accept_agreement" && (Object.keys(body).length !== 2 || body.accepted !== true
           || typeof body.agreement_id !== "string" || !uuid.test(body.agreement_id))) throw Error();
         if (action === "update_profile" && (Object.keys(body).length !== 2 || !Number.isSafeInteger(body.revision)

@@ -85,6 +85,65 @@ async function verifyStagingWorkload(token: string) {
 Deno.serve(createPortalHandler({
   programmes,
   ...identity,
+  async changeEmail(programme: string, actor: { issuer: string; subject: string; email: string }, email: string, token: string) {
+    const attempt = await service!.rpc("factory_agent_portal_password_attempt", {
+      p_slug: programme, p_email: actor.email, p_operation: "start",
+    });
+    if (attempt.error) throw Error("Agent email rate check unavailable");
+    if (attempt.data !== true) return "limited";
+    if (!staging || !await testEmailAccess.allows(email) || email === actor.email.toLowerCase()) return;
+    const access = await service!.rpc("factory_agent_email_change_allowed", {
+      p_slug: programme, p_issuer: actor.issuer, p_subject: actor.subject, p_email: email,
+    });
+    if (access.error) throw Error("Agent email eligibility unavailable");
+    if (access.data !== true) return;
+    const endpoint = new URL("/auth/v1/user", url);
+    const response = await fetch(endpoint, {
+      method: "PUT",
+      headers: { apikey: publicKey, Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+      redirect: "error",
+      signal: AbortSignal.timeout(6500),
+    });
+    if (response.status === 429) return "limited";
+    if (response.status >= 500) throw Error("Agent email send unavailable");
+    // A generic acknowledgment does not disclose whether the destination already exists.
+  },
+  async verifyEmailChange(programme: string, actor: { subject: string; email: string }, email: string, address: string, code: string) {
+    if (!staging || !await testEmailAccess.allows(email)) return;
+    const attempt = await service!.rpc("factory_agent_portal_password_attempt", {
+      p_slug: programme, p_email: actor.email, p_operation: "complete",
+    });
+    if (attempt.error) throw Error("Agent email verification rate check unavailable");
+    if (attempt.data !== true) return "limited";
+    const pending = await service!.rpc("factory_agent_pending_email_change", {
+      p_slug: programme, p_subject: actor.subject, p_current_email: actor.email, p_new_email: email,
+    });
+    if (pending.error) throw Error("Agent email verification unavailable");
+    if (pending.data !== true) return;
+    const response = await fetch(new URL("/auth/v1/verify", url), {
+      method: "POST",
+      headers: { apikey: publicKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "email_change", token: code, email: address === "current" ? actor.email : email }),
+      redirect: "error",
+      signal: AbortSignal.timeout(6500),
+    });
+    if (response.status === 429) return "limited";
+    if (!response.ok) return;
+    const result = await response.json();
+    if (result.user?.id === actor.subject && result.user.email?.toLowerCase() === email) {
+      // Native OTP verification can create a session. The Agent continues to
+      // use its existing password session. Revoke this unused OTP session.
+      if (typeof result.access_token === "string") {
+        await fetch(new URL("/auth/v1/logout?scope=local", url), {
+          method: "POST", headers: { apikey: publicKey, Authorization: "Bearer " + result.access_token },
+          redirect: "error", signal: AbortSignal.timeout(2500),
+        }).catch(() => undefined);
+      }
+      return "verified";
+    }
+    if (String(result.code) === "200") return "partial";
+  },
   command: (parameters: Record<string, unknown>) => service!.rpc("factory_agent_portal_v1", parameters),
   commerce: (parameters: Record<string, unknown>) => service!.rpc("factory_agentship_portal", parameters),
   verifyStorefront: verifyStagingWorkload,

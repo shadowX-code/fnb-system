@@ -1,3 +1,4 @@
+import { bankFields } from "../components/AgentAccountGovernance.jsx";
 import AgentshipAuditHistory from "../components/AgentshipAuditHistory.jsx";
 import { useState } from "react";
 import { affiliateCommission, salesChannels } from "../utils/agentshipLabels.js";
@@ -118,7 +119,8 @@ function RecordDrawer({ detail, programme, rewards, close, rowAction, adjust, Do
           ]} />
         </DashboardSection>}
         <DashboardSection title={Number(row.amount) > 0 || row.payout_id ? "Payout record" : "Reconciliation"}>
-          {row.settlement_reference ? <Facts values={[["Reference",row.settlement_reference],["Recorded",formatDate(row.settled_at)],["Amount",money(row.amount)]]} /> :
+          {row.settlement_reference ? <Facts values={[["Reference",row.settlement_reference],["Recorded",formatDate(row.settled_at)],["Amount",money(row.amount)],
+              ...(row.payout_destination ? bankFields(row.payout_destination).map(field => [field.label,field.value]) : [])]} /> :
             <p className="type-body-sm text-text-secondary">No payout or reconciliation has been recorded.</p>}
         </DashboardSection>
       </> : row.number && <PaymentHistory items={row.payment_history || []} programme={programme} DownloadPaymentSlip={DownloadPaymentSlip} />}
@@ -235,12 +237,21 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
     if (!manage || row.status === "settled") return null;
     const parts = row.components || [];
     if (row.status === "draft") return { label:"Approve",onClick:() => ask("approve",parts.filter(part => part.status === "draft")) };
-    const title = Number(row.awaiting_payout)>0 ? "Record Payout" : "Record Reconciliation";
-    return { label:title,onClick:() => {
-      setError("");
-      setCommand({ family:"settlements",action:"record_reward_transfer",title,
+    const isTransfer = Number(row.awaiting_payout) > 0;
+    if (isTransfer && row.payout_destination_ready === false) return null;
+    const title = isTransfer ? "Record Payout" : "Record Reconciliation";
+    return { label:title,disabled:busy,onClick:() => {
+      const open = bank => setCommand({ family:"settlements",action:"record_reward_transfer",title,bank,
         record:{ amount:row.awaiting_payout },payload:{ family:"rewards",agent_id:row.agent_id,month:row.period.slice(0,7),
-          amount:row.awaiting_payout,ids:parts.filter(part=>part.status==="approved").map(part=>part.id) } });
+          amount:row.awaiting_payout,ids:parts.filter(part=>part.status==="approved").map(part=>part.id),
+          ...(bank && {bank_version_id:bank.version_id}) } });
+      setError("");
+      if (!isTransfer) { open(null); return; }
+      void run(async () => {
+        const result = await factoryService.factoryAgentshipSettlements(programme,"payout_destination",{ family:"rewards",agent_id:row.agent_id });
+        if (!result.destination) throw Error("This agent needs an approved payout bank account for the current membership identity.");
+        return result.destination;
+      }, open);
     } };
   }
   return <div className="space-y-4">
@@ -313,7 +324,8 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
             </button>)}</div> },
           { key:"amount",label:"Monthly total",align:"right",render:r => <><strong>{money(r.amount)}</strong>
             {r.status === "approved" && <small className="block text-text-secondary">{money(r.awaiting_payout)} pending</small>}</> },
-          { key:"status",label:"Status",render:r => <StatementBadge row={r} rewards /> },
+          { key:"status",label:"Status",render:r => <><StatementBadge row={r} rewards />
+            {r.payout_destination_ready === false && <small className="block text-text-secondary">Bank approval required</small>}</> },
           { key:"actions",label:"Actions",render:r => <FactoryRowActions onView={() => setDetailId(r.components[0].id)}
             primaryAction={payoutAction(r)} /> },
         ] : [

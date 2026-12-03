@@ -42,8 +42,13 @@ export function authMessages({user,email_data:d}, {supabaseUrl, origins, agentPu
     let template;
     if (!to || /[\r\n,;]/.test(to)) throw Error("Invalid recipient");
     if (type.endsWith("_notification")) template=render(brand,title,"If you did not make this change, contact your account administrator.");
-    else if ((brand==="idamans" && ["magiclink","signup","email","recovery"].includes(type)) || type==="reauthentication") {
+    else if ((brand==="idamans" && ["magiclink","signup","email","recovery","email_change"].includes(type)) || type==="reauthentication") {
       if (!(brand==="idamans" ? /^\d{6}$/ : /^\d{6,10}$/).test(token)) throw Error("Missing verification code");
+      if (brand==="idamans" && type==="email_change") {
+        const inbox = to===user.email ? "current" : "new";
+        template=render(brand,title,"Enter this six-digit code for your "+inbox+" email address in Agent Portal. Never share it with anyone.",{code:token});
+        return {brand,to,...template};
+      }
       const agentTitle={register:"Verify your Agent registration",setup:"Set your Agent password",reset:"Reset your Agent password"};
       const heading=brand==="idamans" ? (agentTitle[agentPurpose] || (type==="recovery" ? agentTitle.reset : "Your Agent verification code")) : title;
       template=render(brand,heading,agentTitle[agentPurpose] && brand==="idamans" ? "Enter this six-digit code within five minutes on the screen where you started. Never share it with anyone." : "Enter this one-time code in the screen where you started. Never share it with anyone.",{code:token});

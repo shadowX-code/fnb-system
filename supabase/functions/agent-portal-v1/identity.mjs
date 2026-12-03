@@ -46,7 +46,7 @@ export function stagingAgentEmailAccess(raw = "") {
 }
 
 export function createPortalIdentity({
-  issuer, authClient, createUser, lookup, allowsEmail = async () => true, passwordAuth, reportOtpFailure = () => {},
+  issuer, authClient, createUser, lookup, allowsEmail = async () => true, passwordAuth, reportOtpFailure = (/** @type {{programme: string, purpose: string, code: string, status: number | null}} */ _details) => {},
 }) {
   async function verifiedAccount(token, programme) {
     const payload = claims(token);

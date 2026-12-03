@@ -1,3 +1,4 @@
+import { PayoutDestinationDetails } from "../components/AgentAccountGovernance.jsx";
 import { Boxes, CheckCircle2, ClipboardList, PackageCheck, PackageMinus, Store, TriangleAlert, Truck, Wallet } from "lucide-react";
 import { FulfilmentMethodBadge, FulfilmentStatus, fulfilmentActionLabel, methodLabel, stageLabel } from "../components/dispatch/fulfilmentPresentation.jsx";
 import { fulfilmentSlipLines } from "../components/dispatch/fulfilmentSlip.js";
@@ -124,6 +125,7 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
   const definition = (command.family === "earnings" ? earningsActions : command.family === "settlements" ? settlementActions : tradeActions)[command.action];
   const [form, setForm] = useState({ ...definition.defaults, ...command.initial });
   const receipt = useRef(null);
+  const [destinationConfirmed, setDestinationConfirmed] = useState(false);
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   const isMissing = (field) => field.required && (field.type === "courier"
     ? Boolean(courierSelectionIssue(form[field.name])) : !String(form[field.name] ?? "").trim());
@@ -131,7 +133,7 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
   function onSubmit(event) {
     event.preventDefault();
     const fields = definition.fields || [];
-    if (fields.some(isMissing)) return;
+    if (fields.some(isMissing) || (command.bank && !destinationConfirmed)) return;
     const { courier, ...values } = form;
     const body = { ...command.payload, ...values, ...(courier && courierPayload(courier)) };
     if (body.decision === "reject" && !body.reason?.trim()) return;
@@ -150,7 +152,7 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
   const actionTitle = command.title || (command.record ? actionLabel(command.action, command.record) || definition.label : definition.label);
   return <Modal title={actionTitle} description={command.record && number(command.record)} onClose={busy ? undefined : close}
     footer={<><button type="button" className="btn-secondary" disabled={busy} onClick={close}>Cancel</button>
-      <button type="submit" form="agentship-command" className="btn-primary" disabled={busy || fields?.some(isMissing)}>{busy ? "Saving…" : definition.submitLabel || actionTitle}</button></>}>
+      <button type="submit" form="agentship-command" className="btn-primary" disabled={busy || fields?.some(isMissing) || Boolean(command.bank && !destinationConfirmed)}>{busy ? "Saving…" : definition.submitLabel || actionTitle}</button></>}>
     <form id="agentship-command" onSubmit={onSubmit} className="space-y-4">
       {command.action === "order_approve" && command.record?.mode === "wholesale" &&
         <p className="type-body-sm">FeedX will recheck the customer, shipping, payment instructions and available stock before releasing this order for payment.</p>}
@@ -166,6 +168,13 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
       {["earnings_settle","record_reward_transfer"].includes(command.action) && <p className="type-body-sm">
         {Number(command.record?.amount) > 0 ? "Record the reference for the external payout of " + money(command.record.amount) + "." :
           "Record the reference for this reconciliation."}</p>}
+      {command.bank && <>
+        <PayoutDestinationDetails programme={programme} bank={command.bank} version={command.bank.version_id} />
+        <label className="flex items-start gap-2 type-body-sm">
+          <input type="checkbox" checked={destinationConfirmed} onChange={event => setDestinationConfirmed(event.target.checked)} disabled={busy} />
+          I verified the external transfer went to this approved account.
+        </label>
+      </>}
       {(fields || []).map((field) => {
         const value = form[field.name];
         const change = (next) => set(field.name, next);
@@ -602,8 +611,18 @@ function TradeWorkspace({ view, onNotify }) {
     programme && retailOrders ? JSON.stringify([programme, refresh]) : null);
   const channelReadiness = storefront.data?.channels?.[selectedTab];
 
-  function open(entry) {
+  async function open(entry) {
     setMutationError("");
+    if (entry.action === "earnings_settle" && Number(entry.record.amount) > 0) {
+      try {
+        const { destination } = await factoryService.factoryAgentshipSettlements(programme,"payout_destination",{
+          family:"rewards",agent_id:entry.record.agent_id,
+        });
+        if (!destination) throw Error("This agent needs an approved payout bank account for the current membership identity.");
+        setCommand({ ...entry,bank:destination,payload:{ ...entry.payload,bank_version_id:destination.version_id } });
+      } catch (cause) { setMutationError(cause.message); }
+      return;
+    }
     setCommand(entry);
   }
 
