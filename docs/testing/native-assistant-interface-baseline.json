@@ -261,7 +261,7 @@
     "docs/domains/crew-performance-and-reward.md": "14ca78a162d9bb3efbeac99365de513d98ea463f3b7ca777018a8f8f33bd7839",
     "docs/domains/crew-team-review.md": "9b89b2518dc50391b4cae037f8ab23dca00f8b837483ba95d01a6ec4b719ae3e",
     "docs/domains/crew-workforce.md": "8672d46276bb2ca2a3b03be2c85c148bba9f00efeb93e678a0ec348314cc9610",
-    "docs/domains/factory-agent-programme.md": "ca8013732d3f87eacfce81ea4ec2e777f31bf1a69dd97e56255450d4dfe7525e",
+    "docs/domains/factory-agent-programme.md": "f63838ce6a4bcf65fbbf3ebb393c1edbb57341e5deae06d645881009cf5aa6e3",
     "docs/domains/factory-master-data.md": "58cacfc41f573c23b0f0678224b3d519aa2b334e0c461ae77b26e32b2927d85d",
     "docs/domains/factory-product-feedback.md": "60f3a22efdb4087b8fc788e6609fdd73079a9536d40642a72f558882d330fcff",
     "docs/domains/factory-production.md": "4bdc1c7d9ca855dd2599b77a02669f745f4c64a0ce4b5992b3a840d3e5087ccc",
@@ -1159,6 +1159,7 @@
     "supabase/migrations/20261203093144_agentship_consignment_return_receipts.sql": "f9573eb15e62c17764c782603ed5673182ab3db0f0ee122e712a69b63aef1105",
     "supabase/migrations/20261203105105_agentship_order_operational_buckets.sql": "00a5596d41f782fb2d76c249b341b63fe72e420af64431169c4e7d000540be75",
     "supabase/migrations/20261203115432_agentship_membership_identity_and_payout_destinations.sql": "a903b5ffa0af843ab31fba3ed80515ec783df54705ebd67a8a7c6cd1f55777d5",
-    "supabase/migrations/20261203122426_agentship_effective_membership.sql": "d868c1a7d95688e8b8e42bf4feffc396745525df0f1f27e9b36f72bb4140d5df"
+    "supabase/migrations/20261203122426_agentship_effective_membership.sql": "d868c1a7d95688e8b8e42bf4feffc396745525df0f1f27e9b36f72bb4140d5df",
+    "supabase/migrations/20261203144850_agentship_account_simplification.sql": "776639e5175e21dfd47aa63ff7ef45fcfbd87050567c030f4d5d5f99aa3894e4"
   }
 }

@@ -53,20 +53,16 @@ begin
     values(programme,issuer,subject_id::text,jsonb_build_object('kind','individual','contact_name','QA Legal Name',
       'phone','0123456789','email',mailbox,'sales_channels','[]'::jsonb),clock_timestamp()) returning id,applications.profile into application,profile;
 
-  bank_request:=jsonb_build_object('id',bank_id,'kind','bank','evidence',document,'evidence_mime','application/pdf',
+  bank_request:=jsonb_build_object('id',bank_id,'kind','bank',
     'proposed',jsonb_build_object('bank_name','Maybank','account_holder','QA Legal Name','account_number','888888000123'));
   written:=public.factory_agent_portal_v1(slug,issuer,subject_id::text,mailbox,'account_change',bank_request);
-  assert written->>'status'='pending' and written#>>'{proposed,account_last4}'='0123';
+  assert written->>'status'='approved' and (written->>'saved_directly')::boolean and written#>>'{proposed,account_last4}'='0123';
+  assert written->>'ownership_verified_at' is null;
   assert not (written::text like '%888888000123%' or written ? 'evidence'), 'Sensitive evidence leaked into the Agent read model';
   assert public.factory_agent_portal_v1(slug,issuer,subject_id::text,mailbox,'account_change',bank_request)=written,
     'Retry created a new bank request';
   assert public.factory_agents_admin_read(programme,'changes',1,'bank')->>'total'='1';
-  review:=jsonb_build_object('id',bank_id,'evidence_verified',true);
-  begin
-    perform public.factory_agentship_membership_admin(programme,'approve',review);
-    raise exception 'Bank request approved before activation';
-  exception when sqlstate 'PT409' then null;
-  end;
+  assert public.factory_agent_portal_v1(slug,issuer,subject_id::text,mailbox,'account')#>>'{bank,version_id}'=bank_id::text;
 
   insert into public.factory_customers(customer_name,email,status)
     values('QA Legal Name',mailbox,'active') returning id into customer;
@@ -79,7 +75,8 @@ begin
   insert into factory_agent_programme.portal_members(programme_id,agent_id,issuer,subject,enabled)
     values(programme,other_agent,issuer,'isolated-other-subject',true);
   assert jsonb_array_length(public.factory_agent_portal_v1(slug,issuer,'isolated-other-subject','other@example.test','account')->'history')=0;
-  assert factory_agent_programme.payout_destination(programme,agent,clock_timestamp()) is null;
+  assert factory_agent_programme.payout_destination(programme,agent,clock_timestamp())->>'version_id'=bank_id::text;
+  assert factory_agent_programme.payout_destination(programme,other_agent,clock_timestamp()) is null;
   assert (select status from factory_agent_programme.agents where id=agent)='active';
 
   begin
@@ -113,14 +110,14 @@ begin
   payout:=jsonb_build_object('family','rewards','agent_id',agent,'month',to_char(period,'YYYY-MM'),'reference','QA '||order_suffix,
     'amount',17,'ids',jsonb_build_array(commission,rebate));
   begin
-    perform public.factory_agentship_settlement_admin(programme,'record_reward_transfer',payout);
-    raise exception 'Grouped payout bypassed missing bank';
-  exception when sqlstate 'PT409' then assert sqlerrm like '%approved payout bank account%';
+    perform public.factory_agentship_settlement_admin(programme,'record_reward_transfer',payout||jsonb_build_object('bank_version_id',bank_id));
+    raise exception 'Grouped payout bypassed recipient reconciliation';
+  exception when invalid_parameter_value then assert sqlerrm like '%Reconcile the bank recipient%';
   end;
   begin
-    perform public.factory_agentship_earnings_admin(programme,'earnings_settle',jsonb_build_object('id',commission,'reference','QA'));
-    raise exception 'Direct payout bypassed missing bank';
-  exception when sqlstate 'PT409' then assert sqlerrm like '%approved payout bank account%';
+    perform public.factory_agentship_earnings_admin(programme,'earnings_settle',jsonb_build_object('id',commission,'reference','QA','bank_version_id',bank_id));
+    raise exception 'Direct payout bypassed recipient reconciliation';
+  exception when invalid_parameter_value then assert sqlerrm like '%Reconcile the bank recipient%';
   end;
 
   perform set_config('request.jwt.claims',jsonb_build_object('sub',gen_random_uuid(),'role','authenticated')::text,true);
@@ -137,11 +134,7 @@ begin
   end;
   execute 'reset role';
   perform set_config('request.jwt.claims',jsonb_build_object('sub',admin_auth,'role','authenticated')::text,true);
-  approved:=public.factory_agentship_membership_admin(programme,'approve',review);
-  assert approved->>'status'='approved' and approved->>'agent_id'=agent::text;
-  assert public.factory_agentship_membership_admin(programme,'approve',review)=approved;
   assert public.factory_agentship_membership_admin(programme,'bank_number',jsonb_build_object('id',bank_id))->>'account_number'='888888000123';
-  assert public.factory_agentship_membership_admin(programme,'evidence',jsonb_build_object('id',bank_id))->>'data'=document;
   expected_version:=factory_agent_programme.payout_destination(programme,agent,clock_timestamp());
   assert expected_version->>'version_id'=bank_id::text;
   begin
@@ -149,23 +142,44 @@ begin
     raise exception 'Payout accepted stale bank approval';
   exception when sqlstate 'PT409' then assert sqlerrm like '%current approved payout destination%';
   end;
-  payout:=payout||jsonb_build_object('bank_version_id',bank_id);
+  bank_request:=jsonb_set(bank_request,'{id}',to_jsonb(bank_update));
+  approved:=public.factory_agent_portal_v1(slug,issuer,subject_id::text,mailbox,'account_change',bank_request);
+  assert approved->>'status'='pending';
+  assert factory_agent_programme.payout_bank_change_pending(programme,agent);
+  begin
+    perform public.factory_agentship_settlement_admin(programme,'record_reward_transfer',
+      payout||jsonb_build_object('bank_version_id',bank_id,'recipient_reconciled',true));
+    raise exception 'Pending bank change did not block the payout';
+  exception when sqlstate 'PT409' then assert sqlerrm like '%pending bank account change%';
+  end;
+  approved:=public.factory_agentship_membership_admin(programme,'reject',jsonb_build_object('id',bank_update,'reason','QA replacement rejected'));
+  assert approved->>'status'='rejected' and not factory_agent_programme.payout_bank_change_pending(programme,agent);
+  payout:=payout||jsonb_build_object('bank_version_id',bank_id,'recipient_reconciled',true);
   written:=public.factory_agentship_settlement_admin(programme,'record_reward_transfer',payout);
   assert written->>'status'='settled' and (written->>'amount')::numeric=17;
   assert (select count(*)=2 and count(settlement_reference)=1 and
     bool_and(payout_destination_snapshot->>'version_id'=bank_id::text)
     from factory_agent_programme.earnings_statements where id in (commission,rebate));
 
-  bank_request:=jsonb_set(bank_request,'{id}',to_jsonb(bank_update));
-  perform public.factory_agent_portal_v1(slug,issuer,subject_id::text,mailbox,'account_change',bank_request);
-  assert factory_agent_programme.payout_destination(programme,agent,clock_timestamp())->>'version_id'=bank_id::text;
-  approved:=public.factory_agentship_membership_admin(programme,'reject',jsonb_build_object('id',bank_update,'reason','QA test rejection'));
-  assert approved->>'status'='rejected';
-  assert factory_agent_programme.payout_destination(programme,agent,clock_timestamp())->>'version_id'=bank_id::text;
-
+  begin
+    perform public.factory_agent_portal_v1(slug,issuer,subject_id::text,mailbox,'account_change',
+      jsonb_build_object('id',gen_random_uuid(),'kind','identity','proposed','{"kind":"business","legal_name":"QA Separate Party"}'::jsonb));
+    raise exception 'A different legal party replaced this membership';
+  exception when sqlstate 'PT409' then assert sqlerrm like '%separate Agent application%';
+  end;
   perform public.factory_agent_portal_v1(slug,issuer,subject_id::text,mailbox,'account_change',
-    jsonb_build_object('id',identity_id,'kind','identity','evidence',document,'evidence_mime','application/pdf',
+    jsonb_build_object('id',identity_id,'kind','identity',
       'proposed',jsonb_build_object('legal_name','QA Corrected Legal Name')));
+  perform public.factory_agentship_membership_admin(programme,'request_evidence',jsonb_build_object('id',identity_id,'reason','Confirm spelling'));
+  begin
+    perform public.factory_agentship_membership_admin(programme,'approve',jsonb_build_object('id',identity_id,'same_party',true,'effective_from',business_day));
+    raise exception 'Requested evidence was bypassed';
+  exception when invalid_parameter_value then null;
+  end;
+  approved:=public.factory_agent_portal_v1(slug,issuer,subject_id::text,mailbox,'account_change',
+    jsonb_build_object('id',identity_id,'kind','identity','provide_evidence',true,'evidence',document,'evidence_mime','application/pdf'));
+  assert approved->>'has_evidence'='true';
+  assert public.factory_agentship_membership_admin(programme,'evidence',jsonb_build_object('id',identity_id))->>'data'=document;
   review:=jsonb_build_object('id',identity_id,'evidence_verified',true,'effective_from',business_day);
   begin
     perform public.factory_agentship_membership_admin(programme,'approve',review);

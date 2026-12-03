@@ -136,6 +136,7 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
     if (fields.some(isMissing) || (command.bank && !destinationConfirmed)) return;
     const { courier, ...values } = form;
     const body = { ...command.payload, ...values, ...(courier && courierPayload(courier)) };
+    if (command.bank) body.recipient_reconciled = destinationConfirmed;
     if (body.decision === "reject" && !body.reason?.trim()) return;
     if (body.decision) {
       body.approve = body.decision === "verify";
@@ -172,7 +173,7 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
         <PayoutDestinationDetails programme={programme} bank={command.bank} version={command.bank.version_id} />
         <label className="flex items-start gap-2 type-body-sm">
           <input type="checkbox" checked={destinationConfirmed} onChange={event => setDestinationConfirmed(event.target.checked)} disabled={busy} />
-          I verified the external transfer went to this approved account.
+          I reconciled the recipient and verified the external transfer went to this account.
         </label>
       </>}
       {(fields || []).map((field) => {
@@ -617,10 +618,11 @@ function TradeWorkspace({ view, onNotify }) {
     setMutationError("");
     if (entry.action === "earnings_settle" && Number(entry.record.amount) > 0) {
       try {
-        const { destination } = await factoryService.factoryAgentshipSettlements(programme,"payout_destination",{
+        const result = await factoryService.factoryAgentshipSettlements(programme,"payout_destination",{
           family:"rewards",agent_id:entry.record.agent_id,
         });
-        if (!destination) throw Error("This agent needs an approved payout bank account for the current membership identity.");
+        const { destination } = result;
+        if (!destination) throw Error(result.bank_change_pending ? "A bank account change is pending review." : "This Agent needs a bank account for the current profile.");
         setCommand({ ...entry,bank:destination,payload:{ ...entry.payload,bank_version_id:destination.version_id } });
       } catch (cause) { setMutationError(cause.message); }
       return;

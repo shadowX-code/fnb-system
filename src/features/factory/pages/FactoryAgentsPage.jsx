@@ -363,8 +363,6 @@ function AgentDetails({ record, programme, manage, busy, error, onClose, onSave,
           onClick:()=>onDecision(action,{ ...record,...detail }) }))} /> : undefined}>
       <FactoryEvidenceSection title="Membership and Rank" headingAs="h3">
         <FactoryEvidenceGrid items={[
-          { label:"Agent ID", value:<span className="break-all">{record.id}</span> },
-          { label:"Agent ID",value:detail?.reference_code || record.reference_code },
           { label:"Effective Rank",value:detail?.rank },
           { label:"Rank Effective From",value:detail?.effective_rank?.rank_effective_from && formatDateDisplay(detail.effective_rank.rank_effective_from,"—") },
           { label:"Monthly Qualifying Packs",value:detail?.rank_progress ? `${detail.rank_progress.qualifying_packs} packs` : null },
@@ -434,7 +432,7 @@ function AgentDetails({ record, programme, manage, busy, error, onClose, onSave,
             {detail.trade_blocker && <p className="type-body-sm text-text-secondary">{detail.trade_blocker}</p>}
           </div>}
       </FactoryEvidenceSection>
-      <AgentAccountHistory programme={programme} agent={record.id} manage={manage} refresh={refresh} />
+      <AgentAccountHistory programme={programme} agent={record.id} agentCode={detail?.reference_code || record.reference_code} manage={manage} refresh={refresh} />
       <FactoryEvidenceSection title="Agreement History" headingAs="h3">
         {detail && (
           <div className="space-y-2">
@@ -528,7 +526,7 @@ export default function FactoryAgentsPage() {
   const columns = tab === "changes" ? [
     { key: "name", label: "Agent", render: row => row.name || "Agent" },
     { key: "kind", label: "Request", render: row => <>{accountChangeType(row.kind)}{row.reference_code && <small className="block text-text-secondary">{row.reference_code}</small>}</> },
-    { key: "status", label: "Status", render: row => <AccountChangeBadge status={row.status} /> },
+    { key: "status", label: "Status", render: row => <AccountChangeBadge status={row.status} savedDirectly={row.saved_directly} /> },
     { key: "requested_at", label: "Requested", render: row => formatOperationalMoment(row.requested_at) },
     { key: "actions", label: "Actions", align: "right", render: row => <FactoryRowActions
       onView={() => show("account_change", row)}
@@ -604,7 +602,7 @@ export default function FactoryAgentsPage() {
       record={modal.record} today={data?.today} manage={manage} onClose={() => setModal(null)}
       onReviewed={action => {
         setModal(null);
-        setNotice(action === "approve" ? "Account change approved." : "Account change rejected.");
+        setNotice(action === "approve" ? "Account change approved." : action === "request_evidence" ? "Evidence requested." : "Account change rejected.");
         setRefresh(current => current + 1);
       }} />}
     {modal?.action === "review" && <ApplicationReview record={modal.record} programme={modal.programme} manage={manage}
