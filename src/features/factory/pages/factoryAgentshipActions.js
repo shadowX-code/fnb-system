@@ -12,7 +12,7 @@ const paymentFields = [
   { name: "evidence", label: "Payment evidence or receipt reference", type: "textarea", required: true },
   { name: "notes", label: "Notes (optional)", type: "textarea" },
 ];
-const deliveryFee = { label: "Confirm Delivery Fee", fields: [{ name: "delivery_fee", label: "Delivery fee (RM)", type: "number", required: true }] };
+const deliveryFee = { label: "Confirm Delivery Fee", fields: [{ name: "delivery_fee", label: "Base delivery fee (RM)", type: "number", required: true }] };
 const paymentReview = (action) => ({ label: "Review Payment", submitLabel: "Confirm review", action, fields: [
   { name: "decision", label: "Decision", type: "choice", required: true, options: [["verify", "Verify payment"], ["reject", "Reject payment"]] },
 ] });

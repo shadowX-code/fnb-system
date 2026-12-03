@@ -1084,12 +1084,36 @@ components:
         hours: { type: string }
         contact: { type: string }
         instructions: { type: [string, 'null'] }
+    ShippingOffer:
+      type: object
+      required: [basis, threshold, regions]
+      properties:
+        basis: { enum: [subtotal, packs] }
+        threshold: { type: number }
+        regions:
+          type: array
+          items: { enum: [west_malaysia, sabah, sarawak, labuan] }
+        max_subsidy: { type: [number, 'null'] }
+    ShippingQuoteProgress:
+      type: object
+      required: [basis, threshold, remaining, qualified]
+      properties:
+        basis: { enum: [subtotal, packs] }
+        threshold: { type: number }
+        remaining: { type: number }
+        qualified: { type: boolean }
+        max_subsidy: { type: [number, 'null'] }
+        discount: { type: [number, 'null'] }
     FulfilmentSnapshot:
       type: [object, 'null']
       required: [method, delivery_fee]
       properties:
         method: { enum: [delivery, pickup] }
-        delivery_rule: { enum: [free, fixed, manual] }
+        delivery_rule: { enum: [free, fixed, quantity, weight, manual] }
+        shipping_region: { enum: [west_malaysia, sabah, sarawak, labuan] }
+        shipping_base: { type: [number, 'null'] }
+        shipping_weight_grams: { type: number }
+        free_shipping: { $ref: '#/components/schemas/ShippingQuoteProgress' }
         delivery_fee: { type: [number, 'null'], description: Null denotes charges awaiting confirmation. }
         address: { $ref: '#/components/schemas/DeliveryAddress' }
         pickup: { $ref: '#/components/schemas/PickupLocation' }
@@ -1099,10 +1123,11 @@ components:
       properties:
         delivery:
           type: [object, 'null']
-          required: [rule, fixed_fee]
+          required: [rule]
           properties:
-            rule: { enum: [free, fixed, manual] }
-            fixed_fee: { type: [number, 'null'] }
+            rule: { enum: [free, fixed, quantity, weight, manual] }
+            fixed_fee: { type: [number, 'null'], description: Legacy flat fee. Obtain the authoritative checkout quote for the destination. }
+            free_shipping: { $ref: '#/components/schemas/ShippingOffer' }
         pickup:
           anyOf:
             - { $ref: '#/components/schemas/PickupLocation' }

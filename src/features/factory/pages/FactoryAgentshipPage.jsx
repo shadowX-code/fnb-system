@@ -159,6 +159,8 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
         <p className="type-body-sm">FeedX will recheck the customer, shipping, payment instructions and available stock before releasing this order for payment.</p>}
       {command.action === "order_confirm_delivery_fee" && command.record?.confirmation_review_reason === "shipping_quote_required" &&
         <p className="type-body-sm">A confirmed shipping fee releases the order for payment when the remaining checks pass.</p>}
+      {["order_confirm_delivery_fee","consignment_confirm_delivery_fee"].includes(command.action) &&
+        <p className="type-body-sm">Enter the fee before any subsidy. FeedX applies the shipping offer saved with the order.</p>}
       {command.action.startsWith("review_") && <div className="type-body-sm space-y-1">
         <p className="font-semibold">{money(command.record.payment?.amount ?? command.record.amount)} · {command.record.payment?.reference}</p>
         <p className="whitespace-pre-wrap break-words">{command.record.payment?.evidence}</p>
