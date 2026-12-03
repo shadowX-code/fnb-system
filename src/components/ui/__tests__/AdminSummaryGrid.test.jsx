@@ -15,7 +15,8 @@ describe("AdminSummaryGrid", () => {
     const grid = container.querySelector('[data-admin-summary-grid="standard"]');
     const warningCard = screen.getByText("Trust Review").closest("[data-admin-summary-card]");
     expect(grid.className).toContain("xl:grid-cols-4");
-    expect(warningCard.className).toContain("bg-white");
+    expect(warningCard.className).toContain("bg-surface");
+    expect(warningCard.querySelector(".badge-warning")).toBeTruthy();
     expect(warningCard.className).not.toContain("bg-amber-50/20");
   });
 

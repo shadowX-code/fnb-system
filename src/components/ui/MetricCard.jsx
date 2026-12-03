@@ -1,4 +1,8 @@
 import AdminSparkline from './AdminSparkline.jsx';
+
+const summaryIconTones = {
+  danger: "badge-danger", warning: "badge-warning", success: "badge-success", info: "badge-info",
+};
 export default function MetricCard({
   label,
   wrapLabel = false,
@@ -42,7 +46,8 @@ export default function MetricCard({
   const resolvedEmphasis = variant === "primary" ? "primary" : variant === "danger" ? "urgent" : emphasis;
   const resolvedTone = variant && !["primary", "compact"].includes(variant) ? variant : tone;
   const emphasisClass = isSummary
-    ? resolvedEmphasis === "primary" ? "border-primary/30 bg-white shadow-none" : "border-border bg-white shadow-none"
+    ? active ? "border-primary bg-primary-soft shadow-none"
+      : resolvedEmphasis === "primary" ? "border-primary/30 bg-surface shadow-none" : "border-border bg-surface shadow-none"
     : resolvedEmphasis === "primary"
     ? "metric-card-primary border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/45 shadow-[0_14px_34px_rgba(22,163,74,0.08)]"
     : resolvedEmphasis === "urgent"
@@ -53,14 +58,11 @@ export default function MetricCard({
   const sizeClass = isSummary
     ? size === "compact" ? "min-h-[86px] p-3" : "min-h-[108px] p-4"
     : compactVariant ? "min-h-[70px] p-2.5" : size === "compact" ? "min-h-[70px] p-3" : "min-h-[82px] p-3.5";
-  const hoverClass = onClick ? "cursor-pointer hover:border-primary/30 hover:bg-primary/5 hover:shadow-card focus:outline-none focus:ring-2 focus:ring-primary/15" : "hover:border-primary/20 hover:shadow-card";
-  const iconToneClass = tone === "danger"
-    ? "bg-rose-50 text-rose-700"
-    : tone === "warning"
-      ? "bg-amber-50 text-amber-700"
-      : tone === "success"
-        ? "bg-emerald-50 text-emerald-700"
-        : "bg-primary/8 text-primary/80";
+  const hoverClass = onClick
+    ? isSummary ? "cursor-pointer hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-ink"
+      : "cursor-pointer hover:border-primary/30 hover:bg-primary/5 hover:shadow-card focus:outline-none focus:ring-2 focus:ring-primary/15"
+    : "hover:border-primary/20 hover:shadow-card";
+  const iconToneClass = summaryIconTones[resolvedTone] || "bg-primary-soft text-primary-ink";
   const deltaColor = deltaTone === "positive" ? "text-emerald-700" : deltaTone === "negative" ? "text-rose-700" : "text-text-secondary";
   // Only dated, explicitly labeled evidence can become a miniature trend.
   const points = state === "ready" && sparklineLabel && Array.isArray(sparklineData) && sparklineData.length > 1 && sparklineData.every(point => point?.label && Number.isFinite(point.value)) ? sparklineData : null;
@@ -68,7 +70,7 @@ export default function MetricCard({
 
   return (
     <Component
-      className={`card flex w-full flex-col justify-between gap-1.5 text-left transition-colors duration-150 ${sizeClass} ${hoverClass} ${emphasisClass} ${active ? "ring-2 ring-primary/20" : ""} ${!isSummary && resolvedTone === "warning" && resolvedEmphasis === "normal" ? "bg-amber-50/20" : !isSummary && resolvedTone === "danger" && resolvedEmphasis === "normal" ? "bg-rose-50/20" : ""} ${className}`}
+      className={`card flex w-full flex-col justify-between gap-1.5 text-left transition-colors duration-150 ${sizeClass} ${hoverClass} ${emphasisClass} ${active && !isSummary ? "ring-2 ring-primary/20" : ""} ${!isSummary && resolvedTone === "warning" && resolvedEmphasis === "normal" ? "bg-amber-50/20" : !isSummary && resolvedTone === "danger" && resolvedEmphasis === "normal" ? "bg-rose-50/20" : ""} ${className}`}
       type={onClick ? "button" : undefined}
       title={title}
       onClick={onClick}
@@ -82,7 +84,7 @@ export default function MetricCard({
         <div className="flex min-w-0 items-center gap-1.5">
           {Icon ? (
             <span className={`${compactVariant ? "h-5 w-5 rounded-md" : isSummary ? "h-7 w-7 rounded-lg" : "h-5 w-5 rounded-md"} flex shrink-0 items-center justify-center ${iconClassName || (isSummary ? iconToneClass : "bg-primary/8 text-primary/80")}`}>
-              <Icon size={compactVariant ? 12 : isSummary ? 14 : 12} />
+              <Icon size={compactVariant ? 12 : isSummary ? 14 : 12} aria-hidden="true" />
             </span>
           ) : null}
           <div className={`${compactVariant || isSummary ? "text-[11px]" : "text-xs"} ${wrapLabel ? "whitespace-normal" : "truncate"} font-medium ${isSummary ? "tracking-normal" : "uppercase tracking-[0.06em]"} text-text-secondary`}>{label || title}</div>

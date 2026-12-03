@@ -2,6 +2,7 @@
 -- All records, movements and audit evidence roll back.
 -- Set feedx.qa_scope to consignment_reconciliation to stop after the consignment lifecycle.
 -- Use consignment_batch_provenance for the same lifecycle via order-driven Warehouse fulfilment.
+-- Use order_operational_buckets for the Orders summary and filter checks.
 begin;
 do $$
 declare
@@ -891,6 +892,7 @@ begin
   begin
     assert public.factory_agentship_fulfilment_settings(programme)->>'revision'='0';
     assert public.factory_agentship_fulfilment_settings(programme,prov)->>'revision'='1';
+    if current_setting('feedx.qa_scope',true) is distinct from 'order_operational_buckets' then
     declare
       merchant uuid;
       order_ref uuid;
@@ -1120,6 +1122,7 @@ begin
       raise sqlstate 'P9000';
     exception when sqlstate 'P9000' then null;
     end;
+    end if;
     options:=factory_agent_programme.trade_command(programme,agent,'trade_fulfilment_options','{}');
     assert (options#>>'{delivery,fixed_fee}')::numeric=8.50;
     assert options#>>'{pickup,name}'='Staging fixture collection' and not (options->'pickup'?'location_id');
@@ -1152,6 +1155,9 @@ begin
     assert (response#>>'{summary,shipping_quote}')::int=1;
     assert response#>>'{items,0,id}'=fee_order::text and response#>>'{items,0,delivery_method}'='delivery';
     assert response#>'{items,0,payable_total}'='null'::jsonb;
+    response:=public.factory_agentship_trade_admin(programme,'order_list','{"mode":"wholesale","queue":"action_required","limit":1}');
+    assert response#>>'{items,0,id}'=fee_order::text and response#>>'{items,0,operational_bucket}'='action_required';
+    assert (response#>>'{summary,action_required}')::int=1;
     response:=public.factory_agentship_trade_admin(programme,'order_list',jsonb_build_object(
       'mode','wholesale','search','NO SUCH FIXTURE ORDER','limit',1));
     assert response->'items'='[]'::jsonb and (response#>>'{summary,shipping_quote}')::int=1;
@@ -1178,9 +1184,15 @@ begin
     assert exists(select 1 from jsonb_array_elements(factory_agent_programme.trade_command(programme,agent,'order_list','{}')->'items') row_data
       where row_data->>'id'=fee_order::text and row_data->>'payment_readiness'='ready_to_pay' and (row_data->>'payable_total')::numeric=150);
     assert (response->>'payable_total')::numeric=150 and (response->>'outstanding')::numeric=150 and (response->>'amount')::numeric=140;
+    response:=public.factory_agentship_trade_admin(programme,'order_list','{"queue":"pending_payment","limit":1}');
+    assert response#>>'{items,0,id}'=fee_order::text and response#>>'{items,0,operational_bucket}'='pending_payment';
+    portal_row:=public.factory_agentship_trade_admin(programme,'order_list',jsonb_build_object('queue','pending_payment','limit',1,
+      'after',response#>>'{items,0,id}'));
+    assert portal_row->'summary'=response->'summary' and not exists(select from jsonb_array_elements(portal_row->'items') i where i->>'id'=fee_order::text);
     response:=factory_agent_programme.trade_command(programme,agent,'order_payment',submission);
     payment_id:=(response#>>'{payment,id}')::uuid;
     assert (response#>>'{payment,has_slip}')::boolean;
+    assert public.factory_agentship_trade_admin(programme,'order_list','{"mode":"wholesale","queue":"action_required"}')#>>'{items,0,id}'=fee_order::text;
     assert factory_agent_programme.trade_command(programme,agent,'order_payment',submission)#>>'{payment,id}'=payment_id::text;
     assert public.factory_agentship_trade_admin(programme,'trade_payment_slip',jsonb_build_object('id',payment_id))->>'mime'='application/pdf';
     begin
@@ -1203,6 +1215,28 @@ begin
     response:=public.factory_agentship_trade_admin(programme,'order_verify_payment',jsonb_build_object('id',fee_order,
       'payment_id',payment_id,'request_id',gen_random_uuid(),'approve',true));
     assert response->>'outstanding_amount'='0';
+    declare
+      draft jsonb;
+      picked jsonb:=jsonb_build_array(jsonb_build_object('finished_good_id',sku,'quantity',10,'allocations',
+        jsonb_build_array(jsonb_build_object('batch_balance_id',batch,'quantity',10))));
+    begin
+      response:=public.factory_agentship_trade_admin(programme,'order_list','{"mode":"wholesale","queue":"pending_fulfilment"}');
+      assert response#>>'{items,0,id}'=fee_order::text and response#>>'{items,0,fulfilment_status}'='pending';
+      draft:=public.factory_agentship_fulfilment('prepare',fee_order);
+      response:=public.factory_agentship_trade_admin(programme,'order_list','{"mode":"wholesale","queue":"pending_fulfilment"}');
+      assert response#>>'{items,0,id}'=fee_order::text and response#>>'{items,0,fulfilment_status}'='preparing';
+      draft:=public.factory_agentship_fulfilment('pack',fee_order,
+        jsonb_build_object('updated_at',draft#>>'{dispatch,updated_at}','items',picked));
+      response:=public.factory_agentship_trade_admin(programme,'order_list','{"mode":"wholesale","queue":"pending_fulfilment"}');
+      assert response#>>'{items,0,id}'=fee_order::text and response#>>'{items,0,fulfilment_status}'='packed';
+      perform public.factory_agentship_fulfilment('complete',fee_order,jsonb_build_object(
+        'updated_at',draft#>>'{dispatch,updated_at}','carrier','J&T Express','tracking_reference','QA-ORDER-BUCKET'));
+      response:=public.factory_agentship_trade_admin(programme,'order_list','{"mode":"wholesale","queue":"in_transit"}');
+      assert response#>>'{items,0,id}'=fee_order::text and response#>>'{items,0,operational_bucket}'='in_transit';
+      assert (response#>>'{summary,pending_fulfilment}')::int=0;
+      raise sqlstate 'P9004';
+    exception when sqlstate 'P9004' then null;
+    end;
 
     quote:=factory_agent_programme.checkout_quote(programme,slug,agent,jsonb_build_object('mode','wholesale','items',lines,'fulfilment','{"method":"pickup"}'::jsonb));
     pickup_snapshot:=quote->'fulfilment';
@@ -1236,15 +1270,32 @@ begin
       jsonb_build_object('id',pick_order,'request_id',gen_random_uuid(),'reference','QA-TRANSFER-PICKUP','slip',slip));
     perform public.factory_agentship_trade_admin(programme,'order_verify_payment',jsonb_build_object('id',pick_order,
       'payment_id',response#>>'{payment,id}','request_id',gen_random_uuid(),'approve',true));
-    ship:=public.factory_create_finished_good_dispatch(customer,response->>'number',day,'QA ONLY Agentship',admin_id,
-      jsonb_build_array(jsonb_build_object('finished_good_id',sku,'quantity',10,'allocations',
-        jsonb_build_array(jsonb_build_object('batch_balance_id',batch,'quantity',10)))));
-    assert (public.factory_get_finished_good_batch_availability(sku,ship,day)->>'own_reserved_quantity')::numeric=10;
-    perform public.factory_complete_finished_good_dispatch(ship);
-    assert (public.factory_get_finished_good_batch_availability(sku,ship,day)->>'own_reserved_quantity')::numeric=0;
-    assert factory_agent_programme.trade_command(programme,agent,'order_detail',jsonb_build_object('id',pick_order))->>'fulfilment_status'='ready_for_collection';
-    response:=public.factory_agentship_trade_admin(programme,'order_deliver',jsonb_build_object('request_id',gen_random_uuid(),'id',pick_order));
-    assert response->>'fulfilment_status'='collected';
+    declare
+      draft jsonb;
+      picked jsonb:=jsonb_build_array(jsonb_build_object('finished_good_id',sku,'quantity',10,'allocations',
+        jsonb_build_array(jsonb_build_object('batch_balance_id',batch,'quantity',10))));
+    begin
+      draft:=public.factory_agentship_fulfilment('prepare',pick_order);
+      ship:=(draft#>>'{dispatch,id}')::uuid;
+      assert (public.factory_get_finished_good_batch_availability(sku,ship,day)->>'own_reserved_quantity')::numeric=10;
+      draft:=public.factory_agentship_fulfilment('pack',pick_order,jsonb_build_object(
+        'updated_at',draft#>>'{dispatch,updated_at}','items',picked));
+      draft:=public.factory_agentship_fulfilment('ready',pick_order,jsonb_build_object('updated_at',draft#>>'{dispatch,updated_at}'));
+      assert factory_agent_programme.trade_command(programme,agent,'order_detail',jsonb_build_object('id',pick_order))->>'fulfilment_status'='ready_for_collection';
+      response:=public.factory_agentship_trade_admin(programme,'order_list','{"mode":"wholesale","queue":"ready_collection"}');
+      assert response#>>'{items,0,id}'=pick_order::text and response#>>'{items,0,operational_bucket}'='ready_collection';
+      assert not exists(select from jsonb_array_elements(public.factory_agentship_trade_admin(programme,'order_list',
+        '{"mode":"wholesale","queue":"pending_fulfilment"}')->'items') i where i->>'id'=pick_order::text);
+      draft:=public.factory_agentship_fulfilment('complete',pick_order,jsonb_build_object('updated_at',draft#>>'{dispatch,updated_at}'));
+      assert draft->>'progress'='collected';
+      assert (public.factory_get_finished_good_batch_availability(sku,ship,day)->>'own_reserved_quantity')::numeric=0;
+    end;
+    response:=public.factory_agentship_trade_admin(programme,'order_list','{"mode":"wholesale","queue":"completed"}');
+    assert exists(select from jsonb_array_elements(response->'items') i where i->>'id'=pick_order::text and i->>'operational_bucket'='completed');
+    if current_setting('feedx.qa_scope',true)='order_operational_buckets' then
+      raise notice 'Order operational buckets passed with verified payment, dispatch and collection';
+      return;
+    end if;
     assert (select net_product_amount from factory_agent_programme.trade_earnings where source_id in (select id from factory_agent_programme.trade_order_items i where i.order_id=pick_order))=140;
 
     response:=public.factory_agentship_trade_admin(programme,'staff_create_trade',

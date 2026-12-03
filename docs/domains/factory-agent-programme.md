@@ -155,6 +155,8 @@ An approved Malaysian retail legal release is immutable and effective in Malaysi
 
 Idamans guest order, verified-payment and dispatch notifications reuse the transactional outbox, trusted brand selection and delivery controls. Only the worker reads the recipient from the retail snapshot. Outbox and delivery history contain no recipient email or private link. Shop emails reference the order number and direct customers to their saved private link.
 
+Orders summary cards use one exclusive operational bucket per order across All Orders and each sales channel. Counts cover the selected programme and channel before table filters or pagination. Action Required includes order review, unconfirmed shipping charges, payment review and orders blocked by missing payment or fulfilment details. Pending Fulfilment includes eligible orders awaiting preparation, preparing or packed. Pickup-ready orders have their own bucket, dispatched deliveries are In Transit, and delivered or collected orders are Completed. Cancelled, rejected and expired orders stay available through the table status filter. Overview links still open their specific review queues.
+
 ### Online retail payments
 
 Eligible structured guest referral orders use the payment integration configured for the published policy's Legal Entity. FeedX snapshots the connection and the confirmed shipping-inclusive amount when the order is placed. Warehouse, stock commitment, delivery, attribution, return and commission authorities continue reading the same Factory order and verified payment record. See [Shared Payment Service](../architecture/payment-integrations.md) for setup, bill expiry and reconciliation.

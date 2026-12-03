@@ -51,6 +51,33 @@ describe("Factory Agentship operations", () => {
     expect(trade).toHaveBeenCalledWith("programme", "order_list", { mode:"referral",queue:"payment_review" });
   });
 
+  it("uses the six server buckets as toggle filters on mixed and channel tabs", async () => {
+    window.history.replaceState(null, "", "/?mode=all");
+    const statuses = ["Action Required", "Pending Payment", "Pending Fulfilment", "Ready for Collection", "In Transit", "Completed"];
+    vi.spyOn(factoryService, "readFactoryAgents").mockResolvedValue({ programme_id:"programme" });
+    vi.spyOn(factoryService, "readAgentshipStorefront").mockResolvedValue({});
+    const summary = { action_required:8, pending_payment:7, pending_fulfilment:6, ready_collection:5, in_transit:4, completed:3 };
+    const trade = vi.spyOn(factoryService, "factoryAgentshipTrade").mockResolvedValue({ items:[],summary,next_cursor:null });
+    render(<FactoryAgentshipPage view="orders" />);
+    const cards = within(await screen.findByRole("region",{ name:"Order status summary" }));
+    await cards.findByRole("button",{name:"Pending Fulfilment 6"});
+    expect(cards.getAllByRole("button")).toHaveLength(6);
+    statuses.forEach((label,index)=>expect(cards.getByRole("button",{name:`${label} ${8-index}`})).toBeTruthy());
+    const pending = cards.getByRole("button",{name:"Pending Fulfilment 6"});
+    fireEvent.click(pending);
+    await waitFor(()=>expect(trade).toHaveBeenLastCalledWith("programme","order_list",{queue:"pending_fulfilment"}));
+    expect(pending.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(pending);
+    await waitFor(()=>expect(trade).toHaveBeenLastCalledWith("programme","order_list",{}));
+    expect(pending.getAttribute("aria-pressed")).toBe("false");
+
+    for (const [tab,mode] of [["Wholesale","wholesale"],["Dropshipping","dropshipping"],["Online Shop","direct"],["Affiliate Sales","referral"]]) {
+      fireEvent.click(screen.getByRole("tab",{name:tab}));
+      fireEvent.click(await cards.findByRole("button",{name:"In Transit 4"}));
+      await waitFor(()=>expect(trade).toHaveBeenLastCalledWith("programme","order_list",{mode,queue:"in_transit"}));
+    }
+  });
+
   it("only links to Operations for the blocked retail channel", async () => {
     const settings = vi.spyOn(factoryService, "readAgentshipStorefront").mockResolvedValue({
       channels: { direct: { available: true }, referral: { available: false, blocker: "online_payment" } },

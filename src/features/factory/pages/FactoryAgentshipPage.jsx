@@ -1,3 +1,4 @@
+import { CheckCircle2, PackageCheck, Store, TriangleAlert, Truck, Wallet } from "lucide-react";
 import { FulfilmentMethodBadge, FulfilmentStatus, fulfilmentActionLabel, methodLabel, stageLabel } from "../components/dispatch/fulfilmentPresentation.jsx";
 import { fulfilmentSlipLines } from "../components/dispatch/fulfilmentSlip.js";
 import DownloadPaymentSlip from "../components/DownloadPaymentSlip.jsx";
@@ -69,10 +70,16 @@ const agent = (row) => row.agent_name || row.customer_name || row.customer_snaps
 const errorClass = "type-body-sm font-semibold text-danger";
 const deliveryLabel = value => methodLabel(value, "Not recorded");
 const paymentLabel = (value) => ({ unsubmitted: "No evidence", submitted: "Under review", verified: "Verified", rejected: "Rejected" })[value] || label(value);
-const queues = [
-  ["order_review", "Order review"], ["shipping_quote", "Shipping quote"], ["pending_payment", "Pending Payment"],
-  ["payment_review", "Review payment"], ["ready_dispatch", "Ready to dispatch"], ["ready_collection", "Ready for collection"],
+const orderBuckets = [
+  { key:"action_required", label:"Action Required", icon:TriangleAlert, tone:"warning" },
+  { key:"pending_payment", label:"Pending Payment", icon:Wallet, tone:"neutral" },
+  { key:"pending_fulfilment", label:"Pending Fulfilment", icon:PackageCheck, tone:"info" },
+  { key:"ready_collection", label:"Ready for Collection", icon:Store, tone:"success" },
+  { key:"in_transit", label:"In Transit", icon:Truck, tone:"info" },
+  { key:"completed", label:"Completed", icon:CheckCircle2, tone:"success" },
 ];
+const orderQueueKeys = new Set([...orderBuckets.map(({ key }) => key), "order_review", "shipping_quote", "payment_review", "ready_dispatch"]);
+
 function OrderBadge({ row }) {
   const status = tradeStatus(row);
   const semantic = ["ready_to_pay","under_review","awaiting_shipping_quote","payment_instructions_missing"]
@@ -533,7 +540,7 @@ function TradeWorkspace({ view, onNotify }) {
   const [saving, setSaving] = useState(false);
   const [deliveryFilter, setDeliveryFilter] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("");
-  const [queue, setQueue] = useState(() => (view === "orders" ? queues.some(([key]) => key === linkedQueue)
+  const [queue, setQueue] = useState(() => (view === "orders" ? orderQueueKeys.has(linkedQueue)
     : ["sales", "adjustments"].includes(linkedQueue)) ? linkedQueue : "");
   const [actionLoading, setActionLoading] = useState(null);
   const [rowError, setRowError] = useState("");
@@ -566,6 +573,14 @@ function TradeWorkspace({ view, onNotify }) {
   const returnsView = view==="consignment" && consignmentTab==="returns";
   const records = useResource(() => factoryService.factoryAgentshipTrade(programme, currentList.list, listPayload),
     programme && !returnsView ? JSON.stringify([programme, view, listPayload, refresh]) : null);
+
+  const summaryScope = view === "orders" && programme ? `${programme}/${selectedTab}` : null;
+  const [lastOrderSummary, setLastOrderSummary] = useState(null);
+  const loadedOrderSummary = summaryScope && records.data?.summary;
+  useEffect(() => {
+    if (loadedOrderSummary) setLastOrderSummary({ scope: summaryScope, summary: loadedOrderSummary });
+  }, [summaryScope, loadedOrderSummary]);
+  const orderSummary = loadedOrderSummary || (lastOrderSummary?.scope === summaryScope ? lastOrderSummary?.summary : null);
 
   const retailOrders = view === "orders" && ["direct", "referral"].includes(selectedTab);
   const storefront = useResource(() => factoryService.readAgentshipStorefront(programme),
@@ -724,9 +739,13 @@ function TradeWorkspace({ view, onNotify }) {
         </>}</>} />
     <LoadingError error={programmes.error || records.error} retry={programmes.error ? () => setDirectoryAttempt((current) => current + 1) : reload} />
     <LoadingError error={rowError} retry={() => { setRowError(""); reload(); }} />
-    {view === "orders" && records.data?.summary && <AdminSummaryGrid variant="compact" mobileColumns={2} ariaLabel="Programme order queues"
-      items={queues.map(([key, metric]) => ({ key, label:metric, value:records.data.summary[key], active: queue === key,
-        onClick: () => { const next = queue === key ? "" : key; resetOrderFilters(); setQueue(next); } }))} />}
+    {summaryScope && <AdminSummaryGrid variant="compact" mobileColumns={2} ariaLabel="Order status summary"
+      items={orderBuckets.map(bucket => ({
+        ...bucket, wrapLabel:true, value:orderSummary?.[bucket.key],
+        state:orderSummary?.[bucket.key] != null ? "ready" : records.loading ? "loading" : "unavailable",
+        active:queue === bucket.key,
+        onClick:() => { resetOrderFilters(); setQueue(queue === bucket.key ? "" : bucket.key); },
+      }))} />}
     {!programme && !programmes.loading && !programmes.error && <p className="type-body-sm text-text-secondary">Create a programme in Programme Settings to get started.</p>}
     {custodyAgent && <DashboardSection title="Agent custody" presentation="inline"
       action={canRecordSales && <button type="button" className="btn-primary" onClick={() => setSaleDrawer({ agent:custodyAgent })}>Record Sales</button>}>
