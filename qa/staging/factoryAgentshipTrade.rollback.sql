@@ -151,8 +151,7 @@ begin
   perform public.factory_agent_portal_v1(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','accept_agreement',
     jsonb_build_object('agreement_id',agreement,'accepted',true));
   assert (select status='active' from factory_agent_programme.agents where id=agent);
-  perform public.factory_agents_admin_command(programme,'update',agent,2,jsonb_build_object('customer_id',customer,
-    'consignment_approval','approved','consignment_limit_packs',20));
+  perform public.factory_agents_admin_command(programme,'consignment_approve',agent,2);
   application:=(public.factory_agent_portal_v1(slug,issuer,'trade-fixture-b-'||suffix,'trade-b@example.test','register',customer_profile||jsonb_build_object(
     'contact_name','QA new agent '||suffix,'agreement_id',agreement,'accepted',true))->>'application_id')::uuid;
   assert factory_agent_programme.customer_resolution_options(programme,
@@ -267,8 +266,7 @@ begin
       -- The auto-provisioned new Agent uses the same Portal quote and submit path.
       if channel='consignment' then
         assert (select consignment_approval from factory_agent_programme.agents where id=other_agent)='pending';
-        perform public.factory_agents_admin_command(programme,'update',other_agent,2,
-          jsonb_build_object('consignment_approval','approved','consignment_limit_packs',20));
+        perform public.factory_agents_admin_command(programme,'consignment_approve',other_agent,2);
       end if;
       other_quote:=public.factory_agentship_portal(slug,issuer,'trade-fixture-b-'||suffix,'trade-b@example.test','trade','checkout_quote',
         cart||jsonb_build_object('mode',channel));

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.26.0
+  version: 1.27.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -1152,7 +1152,7 @@ components:
         membership_status: { $ref: '#/components/schemas/MembershipStatus' }
         email: { type: string, format: email }
         activation_blocker: { type: [string, 'null'] }
-        state: { enum: [registration_required, submitted, information_requested, rejected, agreement_unavailable, agreement_required, pending_activation, active, suspended] }
+        state: { enum: [registration_required, submitted, information_requested, rejected, agreement_unavailable, agreement_required, pending_activation, active, suspended, terminated] }
     Application:
       type: object
       required: [application_id, status, submitted_at]
@@ -1198,7 +1198,24 @@ components:
           properties:
             name: { type: string }
             rebate_percent: { type: number }
-        consignment_approval: { enum: [pending, approved, declined] }
+            key: { type: string }
+            rank_source: { enum: [transition, monthly] }
+            rank_effective_from: { type: string, format: date }
+            qualification_month: { type: [string, 'null'], format: date }
+            qualification_packs: { type: [number, 'null'] }
+        rank_progress:
+          type: object
+          required: [month, qualifying_packs, next_effective_from]
+          properties:
+            month: { type: string, format: date }
+            qualifying_packs: { type: number }
+            projected_rank:
+              oneOf: [{ $ref: '#/components/schemas/Rank' }, { type: 'null' }]
+            next_rank:
+              oneOf: [{ $ref: '#/components/schemas/Rank' }, { type: 'null' }]
+            packs_to_next_rank: { type: number }
+            next_effective_from: { type: string, format: date }
+        consignment_approval: { enum: [pending, approved, declined, suspended] }
         consignment_limit_packs: { type: integer }
         dropshipping:
           type: [object, 'null']

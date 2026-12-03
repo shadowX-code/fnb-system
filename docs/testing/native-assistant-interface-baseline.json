@@ -261,7 +261,7 @@
     "docs/domains/crew-performance-and-reward.md": "14ca78a162d9bb3efbeac99365de513d98ea463f3b7ca777018a8f8f33bd7839",
     "docs/domains/crew-team-review.md": "9b89b2518dc50391b4cae037f8ab23dca00f8b837483ba95d01a6ec4b719ae3e",
     "docs/domains/crew-workforce.md": "8672d46276bb2ca2a3b03be2c85c148bba9f00efeb93e678a0ec348314cc9610",
-    "docs/domains/factory-agent-programme.md": "2c06c1bf08cc5769f3c0236d7f244a7efba6ca38fd114253013f054bb5d4e297",
+    "docs/domains/factory-agent-programme.md": "a0b789dfdeffa2d4b21413cc6073bcfda3f24bf31f9bc9d8cddf7ed3f4e86fb3",
     "docs/domains/factory-master-data.md": "58cacfc41f573c23b0f0678224b3d519aa2b334e0c461ae77b26e32b2927d85d",
     "docs/domains/factory-product-feedback.md": "60f3a22efdb4087b8fc788e6609fdd73079a9536d40642a72f558882d330fcff",
     "docs/domains/factory-production.md": "4bdc1c7d9ca855dd2599b77a02669f745f4c64a0ce4b5992b3a840d3e5087ccc",
@@ -323,7 +323,7 @@
     "src/features/factory/hooks/useRawMaterialMovementsQuery.js": "4bceb8dcb23597c3430380641dd28b857c46130fd928ea26e87e9944faafffd8",
     "src/features/factory/labels/useLabelManagementQuery.js": "d0a14502c1e71071102454d50678fe64da699da7fa73d361dec05a06c5ea1006",
     "src/features/factory/pages/FactoryAgentProgrammePage.jsx": "950bb2a7a84ac3207c72213c5391180fbf5a6a2318c3eebee3bd5be1e73805ae",
-    "src/features/factory/pages/FactoryAgentsPage.jsx": "a2a8ec504ca435bf8d45ea996968ffe39ef8f1cda85baad5d58c5afa8b58feca",
+    "src/features/factory/pages/FactoryAgentsPage.jsx": "dfc6eeeadb7e22e7f547dcec65804d01848d2443b289519dfcbdf21e2042fcba",
     "src/features/factory/pages/FactoryAuditTrailPage.jsx": "86e781b67966487d74d1ef5f936bcd79699f89eaea2e1d90c10e49ab259a73aa",
     "src/features/factory/pages/FactoryBatchTraceabilityPage.jsx": "a5720ee056b504c3a06d7fe73a02b27eba85756b888e11df391d1f19b6378302",
     "src/features/factory/pages/FactoryCustomersPage.jsx": "f81829fc728789157fd6c712b730c486f333902869dc3643fbac4064aa6fbaae",
@@ -455,7 +455,7 @@
     "src/services/externalAgentService.js": "fc502667858d40c46ed7bda56b3aec84e9b582ccd234207e0038c9e22285981d",
     "src/services/factoryLabelService.js": "33046b7b5034e0e7b19ab53140cd828b7f3997d782ec73e1569452e5ac5df7e1",
     "src/services/factoryRecipeDiagnostics.js": "6e5e0416a9e4fa57314426c2109f03b9f02abb8307384f52571813761bb3c5df",
-    "src/services/factoryService.js": "eec8c41546ddfc3bf95cc647f0c771c4150b469426b3519eaf6159ca0b7bba3a",
+    "src/services/factoryService.js": "92504d625131eea9fa6142823051030e8c6d547493ae211092606a1e2fb73f64",
     "src/services/importService.js": "c5f32b7a070d9ead89de3e08eb5cd2bc8e12d91171b821bee31e7b412faba52b",
     "src/services/inventoryCompleteRead.js": "040185acb230d5eecd1e99e0d090c92ea36964c7813aea5383fdf1cd97c78bda",
     "src/services/inventoryLifecycleService.js": "a50fbd181d6d2738e41a4c7e01c278cc19695f3bd4650e28d97ef18c509b51d3",
@@ -1158,6 +1158,7 @@
     "supabase/migrations/20261203082438_factory_finished_goods_batch_provenance.sql": "5480237d88f38296f57f6adac9c337916139e47df0f566502478b84b5e19ca85",
     "supabase/migrations/20261203093144_agentship_consignment_return_receipts.sql": "f9573eb15e62c17764c782603ed5673182ab3db0f0ee122e712a69b63aef1105",
     "supabase/migrations/20261203105105_agentship_order_operational_buckets.sql": "00a5596d41f782fb2d76c249b341b63fe72e420af64431169c4e7d000540be75",
-    "supabase/migrations/20261203115432_agentship_membership_identity_and_payout_destinations.sql": "a903b5ffa0af843ab31fba3ed80515ec783df54705ebd67a8a7c6cd1f55777d5"
+    "supabase/migrations/20261203115432_agentship_membership_identity_and_payout_destinations.sql": "a903b5ffa0af843ab31fba3ed80515ec783df54705ebd67a8a7c6cd1f55777d5",
+    "supabase/migrations/20261203122426_agentship_effective_membership.sql": "d868c1a7d95688e8b8e42bf4feffc396745525df0f1f27e9b36f72bb4140d5df"
   }
 }

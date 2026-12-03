@@ -1,3 +1,5 @@
+import { Ban, Boxes, CirclePause, Users } from "lucide-react";
+import AdminSummaryGrid from "../../../components/ui/AdminSummaryGrid.jsx";
 import { AccountChangeBadge, AgentAccountHistory, MembershipChangeReview, accountChangeType } from "../components/AgentAccountGovernance.jsx";
 import AgentshipAuditHistory from "../components/AgentshipAuditHistory.jsx";
 import { useEffect, useState } from "react";
@@ -5,7 +7,7 @@ import Drawer from "../../../components/ui/Drawer.jsx";
 import ConfirmDialog from "../../../components/feedback/ConfirmDialog.jsx";
 import { AdminEvidenceDisclosure } from "../../../components/layout/AdminAnalyticalSurface.jsx";
 import { AgreementModal } from "./ProgrammeAgreements.jsx";
-import AdminFilterToolbar from "../../../components/layout/AdminFilterToolbar.jsx";
+import AdminFilterToolbar, { allFilterOption } from "../../../components/layout/AdminFilterToolbar.jsx";
 import AdminSearchField from "../../../components/forms/AdminSearchField.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
 import Modal from "../../../components/feedback/Modal.jsx";
@@ -37,7 +39,29 @@ const membershipActions = {
   pending_activation: ["activate", "terminate"], active: ["suspend", "terminate"],
   suspended: ["reactivate", "terminate"], terminated: [],
 };
-const actionLabels = { approve: "Approve", reject: "Reject", activate: "Activate", suspend: "Suspend", reactivate: "Reactivate", terminate: "Terminate", update: "Save", publish_agreement: "Publish Agreement" };
+const actionLabels = {
+  activate: "Activate Membership", suspend: "Suspend Membership", reactivate: "Reactivate Membership", terminate: "Terminate Membership",
+  consignment_approve: "Approve Consignment", consignment_decline: "Reject Consignment", consignment_suspend: "Suspend Consignment",
+};
+const emptyFilters = { membership: "", rank: "", consignment: "" };
+const summaries = [
+  { key:"active",label:"Active Agents",icon:Users,tone:"success",filters:{ membership:"active" } },
+  { key:"consignment_approved",label:"Consignment Approved",icon:Boxes,tone:"info",filters:{ membership:"active",consignment:"approved" } },
+  { key:"suspended",label:"Suspended",icon:CirclePause,tone:"warning",filters:{ membership:"suspended" } },
+  { key:"terminated",label:"Terminated",icon:Ban,tone:"danger",filters:{ membership:"terminated" } },
+];
+
+function agentName(row) {
+  return row.identity?.business_name || row.identity?.legal_name || row.profile?.business_name || row.profile?.contact_name || "Agent";
+}
+
+function decisions(row) {
+  const primary = row.status === "active" && row.consignment_approval !== "approved" ? "consignment_approve" : null;
+  const other = [...(membershipActions[row.status] || [])];
+  if (row.consignment_approval === "pending" && ["active","pending_activation"].includes(row.status)) other.unshift("consignment_decline");
+  if (row.consignment_approval === "approved" && ["active","suspended"].includes(row.status)) other.unshift("consignment_suspend");
+  return { primary, other };
+}
 const errorClass = "type-body-sm font-semibold text-danger";
 
 function AgentStatus({ state }) {
@@ -157,38 +181,37 @@ function CustomerResolutionPanel({ resolution, customerId, setCustomerId, eviden
   </section>;
 }
 
-function DecisionModal({ record, action, tiers, onSave, onClose, busy, error }) {
+function DecisionModal({ record, action, onSave, onClose, busy, error }) {
   const [reason, setReason] = useState("");
-  const [tier, setTier] = useState(record.tier_key || "");
-  const [consignment, setConsignment] = useState(record.consignment_approval || "pending");
-  const [limit, setLimit] = useState(record.consignment_limit_packs ?? "");
-  const needsReason = ["reject", "suspend", "terminate"].includes(action);
-  const update = action === "update";
-  const tierOptions = tiers.some((item) => item.key === tier) || !tier ? tiers : [...tiers, { key: tier, name: "Previously assigned rank" }];
-  return <Modal title={update ? "Membership settings" : `${actionLabels[action]} ${["approve","reject"].includes(action) ? "application" : "membership"}`}
+  const [confirmed, setConfirmed] = useState(false);
+  const needsReason = ["suspend", "terminate", "consignment_decline", "consignment_suspend"].includes(action);
+  const terminating = action === "terminate";
+  const description = {
+    suspend: "New sales and stock requests will pause. Existing orders, custody and balances remain available for resolution.",
+    reactivate: "Restore commercial access once the agent has accepted the current agreement.",
+    terminate: "This formally ends the membership. Existing custody, balances, earned rewards and history remain available for resolution.",
+    consignment_approve: "Allow requests up to the effective published rank limit and any retained legacy cap.",
+    consignment_decline: "Decline this agent’s consignment approval request.",
+    consignment_suspend: "Pause new consignment activity. The agent’s membership, custody and settlement records remain available.",
+  }[action];
+  return <Modal title={actionLabels[action]} description={agentName(record)}
     onClose={busy ? undefined : onClose} size="md"
     footer={<><button className="btn-secondary" type="button" disabled={busy} onClick={onClose}>Cancel</button>
-      <button className="btn-primary" type="submit" form="factory-agent-decision" disabled={busy}>{actionLabels[action]}</button></>}>
-    <form id="factory-agent-decision" className="space-y-4" onSubmit={(event) => {
+      <button className={terminating ? "btn-danger" : "btn-primary"} type="submit" form="factory-agent-decision"
+        disabled={busy || (needsReason && !reason.trim()) || (terminating && !confirmed)}>{actionLabels[action]}</button></>}>
+    <form id="factory-agent-decision" className="space-y-4" onSubmit={event => {
       event.preventDefault();
-      const payload = update ? { tier_key: tier || null, consignment_approval: consignment,
-        consignment_limit_packs: limit === "" ? null : Number(limit) } : { reason };
-      onSave(action, record, payload);
+      if ((needsReason && !reason.trim()) || (terminating && !confirmed)) return;
+      onSave(action, record, { reason, ...(terminating && { confirmed }) });
     }}>
-      <ProfileDetails profile={record.profile} />
-      {record.review_reason && <p className="type-body-sm text-text-secondary">{record.review_reason}</p>}
-      {update && <div className="grid gap-3 sm:grid-cols-3">
-        <SelectField label="Rank" value={tier} disabled={busy} onChange={setTier}
-          options={[{ value: "", label: "Programme entry rank" }, ...tierOptions.map((item) => ({ value: item.key, label: item.name }))]} />
-        <SelectField label="Consignment decision" value={consignment} disabled={busy} onChange={setConsignment}
-          options={["pending", "approved", "declined"].map((value) => ({ value, label: labels[value] }))} />
-        <Field label="Agent limit (packs)" helper="Blank uses the rank limit.">
-          <input className="control w-full" type="number" min={0} max={2147483647} step={1} value={limit} disabled={busy} onChange={(event) => setLimit(event.target.value)} />
-        </Field>
-      </div>}
+      {description && <p className="type-body-sm">{description}</p>}
       {needsReason && <Field label="Reason">
-        <textarea className="control w-full" required maxLength={1000} rows={3} value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} />
+        <textarea className="control w-full" required maxLength={1000} rows={3} value={reason} disabled={busy} onChange={event => setReason(event.target.value)} />
       </Field>}
+      {terminating && <label className="flex items-start gap-2 type-body-sm">
+        <input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} disabled={busy} />
+        Confirm that this membership is ending permanently.
+      </label>}
       {error && <p role="alert" className={errorClass}>{error}</p>}
     </form>
   </Modal>;
@@ -240,7 +263,7 @@ const customerBadges = {
   unlinked: ["Link required", "amber"],
 };
 
-function AgentDetails({ record, programme, manage, busy, error, onClose, onSave, onIssueAgreement }) {
+function AgentDetails({ record, programme, manage, busy, error, onClose, onSave, onIssueAgreement, onDecision }) {
   const [detail, setDetail] = useState(null);
   const [readError, setReadError] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -250,8 +273,10 @@ function AgentDetails({ record, programme, manage, busy, error, onClose, onSave,
   const [confirm, setConfirm] = useState(null);
   const status = detail?.status ?? record.status;
   const profile = detail?.profile ?? record.profile;
-  const name = profile?.business_name || profile?.contact_name || "Agent";
-  const profileType = profile?.kind === "business" ? "Business" : profile?.kind === "individual" ? "Individual" : "Profile type unavailable";
+  const name = agentName({ ...record, ...detail, profile });
+  const kind = detail?.identity?.kind ?? record.identity?.kind ?? profile?.kind;
+  const profileType = kind === "business" ? "Business" : kind === "individual" ? "Individual" : "Account type unavailable";
+  const { primary, other } = decisions(detail ?? record);
   const canResolve = !!detail && manage && !detail.customer && ["active", "pending_activation"].includes(status);
   const resolution = useCustomerResolution(programme, "member", record.id, canResolve);
 
@@ -321,8 +346,7 @@ function AgentDetails({ record, programme, manage, busy, error, onClose, onSave,
   const contact = [
     { label: "Email", value: profile?.email },
     { label: "Phone", value: profile?.phone },
-    ...(profile?.contact_name && profile.contact_name !== name ? [{ label: "Contact person", value: profile.contact_name }] : []),
-    ...(profile?.registration_number ? [{ label: "Business registration", value: profile.registration_number }] : []),
+    { label: "Contact person", value: profile?.contact_name },
     ...(profile?.sales_channels?.length ? [{ label: "Sales channels", value: profile.sales_channels.join(", "), fullWidth: true }] : []),
   ].map(item => ({ ...item, value: item.value && <span className="break-words">{item.value}</span> }));
 
@@ -332,7 +356,22 @@ function AgentDetails({ record, programme, manage, busy, error, onClose, onSave,
       description={<span className="flex flex-wrap items-center gap-2">
         <span>{profileType}</span><AgentStatus state={status} />
         {detail && <StatusBadge tone="gray" icon={false}>{detail.rank ? `${detail.rank} rank` : "Rank unavailable"}</StatusBadge>}
-      </span>}>
+      </span>}
+      footer={manage && detail && (primary || other.length > 0) ? <FactoryRowActions
+        primaryAction={primary ? { label:actionLabels[primary],onClick:()=>onDecision(primary,{ ...record,...detail }) } : undefined}
+        secondaryActions={other.map(action=>({ label:actionLabels[action],destructive:action==="terminate",
+          onClick:()=>onDecision(action,{ ...record,...detail }) }))} /> : undefined}>
+      <FactoryEvidenceSection title="Membership and Rank" headingAs="h3">
+        <FactoryEvidenceGrid items={[
+          { label:"Agent ID", value:<span className="break-all">{record.id}</span> },
+          { label:"Effective Rank",value:detail?.rank },
+          { label:"Rank Effective From",value:detail?.effective_rank?.rank_effective_from && formatDateDisplay(detail.effective_rank.rank_effective_from,"—") },
+          { label:"Monthly Qualifying Packs",value:detail?.rank_progress ? `${detail.rank_progress.qualifying_packs} packs` : null },
+          { label:"Projected Rank for Next Month",value:detail?.rank_progress?.projected_rank?.name },
+          { label:"Next Qualification Target",value:detail?.rank_progress?.next_rank ?
+            `${detail.rank_progress.next_rank.name} · ${detail.rank_progress.packs_to_next_rank} more packs` : detail?.rank_progress ? "Highest target reached" : null },
+        ]} />
+      </FactoryEvidenceSection>
       <FactoryEvidenceSection title="Contact Information" headingAs="h3">
         <FactoryEvidenceGrid items={contact} />
       </FactoryEvidenceSection>
@@ -379,11 +418,18 @@ function AgentDetails({ record, programme, manage, busy, error, onClose, onSave,
               {error && <p role="alert" className={errorClass}>{error}</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2 type-body-sm">
-              <span className="text-text-secondary">Consignment approval</span><AgentStatus state={detail.consignment_approval} />
-              {detail.consignment_limit_packs > 0 && <span>{detail.consignment_limit_packs} pack limit</span>}
+              <span className="text-text-secondary">Consignment eligibility</span><AgentStatus state={detail.consignment_approval} />
               <a className="font-semibold text-primary-ink underline" href={"/factory/agent-programme/consignment?" +
                 new URLSearchParams({ programme,agent:record.id })}>View Consignment Custody</a>
             </div>
+            <FactoryEvidenceGrid items={[
+              { label:"Published Rank Limit",value:detail.policy_consignment_limit_packs == null ? null : `${detail.policy_consignment_limit_packs} packs` },
+              ...(detail.legacy_consignment_cap_packs == null ? [] : [{ label:"Retained Legacy Cap",value:`${detail.legacy_consignment_cap_packs} packs` }]),
+              { label:"Effective Request Limit",value:`${detail.consignment_limit_packs} packs` },
+              { label:"Current Exposure",value:`${detail.consignment_exposure_packs} packs` },
+            ]} />
+            {detail.consignment_limit_packs < detail.consignment_exposure_packs &&
+              <p className="type-body-sm text-text-secondary">Existing exposure exceeds the request limit. Replenishment is paused.</p>}
             {detail.trade_blocker && <p className="type-body-sm text-text-secondary">{detail.trade_blocker}</p>}
           </div>}
       </FactoryEvidenceSection>
@@ -412,7 +458,7 @@ function AgentDetails({ record, programme, manage, busy, error, onClose, onSave,
           </div>
         )}
       </FactoryEvidenceSection>
-      <AgentshipAuditHistory programme={programme} record={record.id} kind="agent" refresh={refresh} />
+      <AgentshipAuditHistory programme={programme} record={record.id} kind="agent" label="Membership History" refresh={refresh} />
     </Drawer>
     <ConfirmDialog request={confirm} onCancel={() => setConfirm(null)} onConfirm={confirmCustomer} />
   </>;
@@ -425,6 +471,9 @@ export default function FactoryAgentsPage() {
   const [tab, setTab] = useState("applications");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [filters, setFilters] = useState(emptyFilters);
+  const changeFilter = (key,value) => { setFilters(current=>({ ...current,[key]:value })); setPage(1); };
+  const filterActive = Object.values(filters).some(Boolean);
   const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState(null);
   const [modal, setModal] = useState(null);
@@ -432,7 +481,7 @@ export default function FactoryAgentsPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const request = JSON.stringify([programme, tab, page, search, refresh]);
+  const request = JSON.stringify([programme, tab, page, search, refresh, filters]);
   const data = result?.request === request ? result.data : null;
   const readError = result?.request === request ? result.error : null;
   const loading = !data && !readError;
@@ -442,13 +491,15 @@ export default function FactoryAgentsPage() {
   useEffect(() => {
     let active = true;
     const delay = setTimeout(() => {
-      factoryService.readFactoryAgents({ programme, view: tab, page, search }).then(
+      const read = tab === "agents" ? factoryService.readRegisteredFactoryAgents({ programme, page, search, filters })
+        : factoryService.readFactoryAgents({ programme, view: tab, page, search });
+      read.then(
         (payload) => { if (active) setResult({ request, data: payload }); },
         (cause) => { if (active) setResult({ request, error: cause.message }); },
       );
     }, search ? 200 : 0);
     return () => { active = false; clearTimeout(delay); };
-  }, [request, programme, tab, page, search]);
+  }, [request, programme, tab, page, search, filters]);
 
   function show(action, record) {
     setError("");
@@ -483,24 +534,33 @@ export default function FactoryAgentsPage() {
       primaryAction={manage && row.status === "pending" ? { label: "Review", onClick: () => show("account_change", row) } : null} /> },
   ] : [
     { key: "profile", label: "Agent", render: (row) => <div>
-      <div className="font-semibold">{row.profile?.business_name || row.profile?.contact_name || "Agent"}</div>
+      <div className="font-semibold">{agentName(row)}</div>
       <div className="type-caption text-text-secondary">{row.profile?.email}</div>
+      {tab === "agents" && <div className="type-caption text-text-secondary" title={row.id}>{row.id.slice(0,8).toUpperCase()}</div>}
     </div> },
     { key: "status", label: tab === "agents" ? "Membership" : "Application", render: (row) => <AgentStatus state={row.status} /> },
     ...(tab === "agents" ? [
-      { key: "tier_key", label: "Rank", render: (row) => data?.tiers?.find((rank) => rank.key === row.tier_key)?.name || (row.tier_key ? "Previously assigned rank" : "Programme entry") },
-      { key: "consignment_approval", label: "Consignment", render: (row) => <AgentStatus state={row.consignment_approval} /> },
+      { key:"account_type",label:"Account Type",render:row => (row.identity?.kind ?? row.profile?.kind) === "business" ? "Business"
+        : (row.identity?.kind ?? row.profile?.kind) === "individual" ? "Individual" : "—" },
+      { key: "tier_key", label: "Effective Rank", render: row => row.effective_rank?.name || "Unavailable" },
+      { key: "consignment_approval", label: "Consignment", render: row => <div className="space-y-1">
+        <AgentStatus state={row.consignment_approval} />
+        {row.policy_consignment_limit_packs != null && <div className="type-caption text-text-secondary">
+          {row.policy_consignment_limit_packs} pack rank limit
+          {row.legacy_consignment_cap_packs != null ? ` · Legacy cap ${row.legacy_consignment_cap_packs}` : ""}
+        </div>}
+      </div> },
       { key: "accepted_agreement_version", label: "Agreement", render: (row) => row.accepted_agreement_version
         ? `Version ${row.accepted_agreement_version}${row.required_version !== row.accepted_agreement_version ? " (earlier)" : ""}` : "Awaiting acceptance" },
       { key: "customer_name", label: "Factory Customer", render: (row) => row.customer_name || "Link required" },
     ] : [{ key: "submitted_at", label: "Submitted", render: (row) => formatOperationalMoment(row.submitted_at) }]),
     { key: "actions", label: "Actions", align: "right", render: (row) => {
-      const actions = tab === "agents" ? membershipActions[row.status] || [] : [];
-      return <FactoryRowActions onView={() => show(tab === "applications" ? "review" : "view", row)} primaryAction={manage && tab === "agents" && row.status !== "terminated"
-        ? { label: "Manage", onClick: () => show("update", row) } : undefined}
-        secondaryActions={manage ? actions.map((action) => ({
-          label: actionLabels[action], destructive: ["reject", "terminate"].includes(action), onClick: () => show(action, row),
-        })) : []} />;
+      const { primary, other } = manage && tab === "agents" ? decisions(row) : { other:[] };
+      return <FactoryRowActions onView={() => show(tab === "applications" ? "review" : "view", row)}
+        primaryAction={primary ? { label:actionLabels[primary],onClick:() => show(primary,row) } : undefined}
+        secondaryActions={other.map(action => ({
+          label:actionLabels[action],destructive:action==="terminate" || action==="consignment_decline",onClick:() => show(action,row),
+        }))} />;
     } },
   ];
 
@@ -511,13 +571,32 @@ export default function FactoryAgentsPage() {
     <AdminFilterToolbar compact
       search={<AdminSearchField label="Search" placeholder={tab === "changes" ? "Agent, request type or status" : "Name or email"} maxLength={120} value={search}
         onChange={(value) => { setPage(1); setSearch(value); }} />}
-      filters={<SelectField label="Programme" value={programmeId || ""}
-        options={(result?.data?.programmes || []).map((item) => ({ value: item.id, label: item.name }))}
-        onChange={(id) => { setProgramme(id); setPage(1); setSearch(""); setNotice(""); }} />} />
+      filters={<>
+        <SelectField label="Programme" value={programmeId || ""}
+          options={(result?.data?.programmes || []).map(item => ({ value:item.id,label:item.name }))}
+          onChange={id => { setProgramme(id); setFilters(emptyFilters); setPage(1); setSearch(""); setNotice(""); }} />
+        {tab === "agents" && <>
+          <SelectField label="Membership" value={filters.membership} onChange={value=>changeFilter("membership",value)}
+            options={[allFilterOption(""),...["active","pending_activation","suspended","terminated"].map(value=>({ value,label:labels[value] }))]} />
+          <SelectField label="Rank" value={filters.rank} onChange={value=>changeFilter("rank",value)}
+            options={[allFilterOption(""),...(data?.tiers ?? result?.data?.tiers ?? []).map(tier=>({ value:tier.key,label:tier.name })),
+              { value:"unassigned",label:"Unavailable" }]} />
+          <SelectField label="Consignment" value={filters.consignment} onChange={value=>changeFilter("consignment",value)}
+            options={[allFilterOption(""),...["pending","approved","declined","suspended"].map(value=>({ value,label:labels[value] }))]} />
+        </>}
+      </>} />
+    {tab === "agents" && <AdminSummaryGrid ariaLabel="Membership summary" variant="compact" mobileColumns={2}
+      items={summaries.map(({ filters:summaryFilters, ...card }) => {
+        const selected = { ...emptyFilters,...summaryFilters };
+        const active = Object.keys(selected).every(key=>selected[key]===filters[key]) && !search;
+        const count = (data ?? (result?.data?.programme_id === programmeId ? result?.data : null))?.summary?.[card.key];
+        return { ...card,value:count,active,state:count!=null ? "ready" : loading ? "loading" : "unavailable",
+          onClick:()=>{ setFilters(active ? emptyFilters : selected); setPage(1); setSearch(""); } };
+      })} />}
     {notice && <p role="status" className="type-body-sm font-semibold">{notice}</p>}
     {readError ? <div role="alert" className={errorClass}>{readError} <button className="btn-secondary" type="button"
       onClick={() => setRefresh((current) => current + 1)}>Retry</button></div> : <FactoryDataSurface>
-        <FactoryTable mobileLayout="stack" loading={loading} rows={rows} columns={columns} emptyDescription={search.trim() ? "Try another search." : null} emptyTitle={search.trim() ? "No matching records" : tab === "changes" ? "No change requests" : tab === "agents" ? "No registered agents" : "No applications"} />
+        <FactoryTable mobileLayout="stack" loading={loading} rows={rows} columns={columns} emptyDescription={search.trim() || (tab === "agents" && filterActive) ? "Try another search or filter." : null} emptyTitle={search.trim() || (tab === "agents" && filterActive) ? "No matching records" : tab === "changes" ? "No change requests" : tab === "agents" ? "No registered agents" : "No applications"} />
         <FactoryPagination compact page={page} total={data?.total} loading={loading} onPageChange={setPage} />
     </FactoryDataSurface>}
     {modal?.action === "account_change" && <MembershipChangeReview key={modal.record.id} programme={modal.programme}
@@ -530,10 +609,10 @@ export default function FactoryAgentsPage() {
     {modal?.action === "review" && <ApplicationReview record={modal.record} programme={modal.programme} manage={manage}
       busy={busy} error={error} onClose={()=>setModal(null)} onSave={save} />}
     {modal?.action === "view" && <AgentDetails record={modal.record} programme={modal.programme} manage={manage} busy={busy} error={error}
-      onClose={() => setModal(null)} onSave={save} onIssueAgreement={() => show("issue_agreement", modal.record)} />}
+      onClose={() => setModal(null)} onSave={save} onDecision={show} onIssueAgreement={() => show("issue_agreement", modal.record)} />}
     {modal?.action === "issue_agreement" && <AgreementModal individual={modal.record} onClose={()=>setModal(null)} onSave={save} busy={busy} error={error}/>}
     {modal && !["view", "review", "issue_agreement", "account_change"].includes(modal.action) &&
-      <DecisionModal record={modal.record} tiers={data?.tiers || []} action={modal.action}
+      <DecisionModal key={modal.action+modal.record.id} record={modal.record} action={modal.action}
         onClose={() => setModal(null)} onSave={save} busy={busy} error={error} />}
   </div>;
 }

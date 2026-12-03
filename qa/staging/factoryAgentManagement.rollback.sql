@@ -164,12 +164,11 @@ begin
     'customer_id',v_customer,'customer_resolution','link','customer_legal_entity_id',v_entity,
     'customer_evidence','QA identity and operating entity verified')) ->>'status'='active';
   assert public.factory_agents_admin_command(v_programme,'approve_activate',v_application,null,jsonb_build_object('customer_id',v_customer))->>'id'=v_agent::text;
-  assert public.factory_agents_admin_command(v_programme,'update',v_agent,3,
-    jsonb_build_object('consignment_approval','approved','consignment_limit_packs',5,'customer_id',v_customer))->>'status'='active';
+  assert public.factory_agents_admin_command(v_programme,'consignment_approve',v_agent,3)->>'status'='approved';
   execute 'reset role';
   execute 'set local role service_role';
   assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'profile')->'profile'->>'email'=v_email;
-  assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'policy')->>'consignment_limit_packs'='5';
+  assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'policy')->>'consignment_limit_packs'='20';
   assert jsonb_array_length(public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'catalogue')->'items')=1;
   row_data := public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'pricing',jsonb_build_object('sku_id',v_sku));
   assert row_data#>>'{items,0,prices,wholesale}'='13.97' and row_data#>>'{items,0,prices,consignment}'='12.50'
@@ -197,22 +196,21 @@ begin
   assert public.factory_agents_admin_command(v_programme,'suspend',v_agent,4,'{"reason":"Fixture suspension"}')->>'status'='suspended';
   execute 'reset role';
   execute 'set local role service_role';
+  assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'policy')->'available_modes'='[]'::jsonb;
   begin
-    perform public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'policy');
-    raise exception 'Suspended membership read pricing policy.';
+    perform public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'catalogue');
+    raise exception 'Suspended membership read sellable catalogue.';
   exception when insufficient_privilege then null;
   end;
   execute 'reset role';
   execute 'set local role authenticated';
   assert public.factory_agents_admin_command(v_programme,'reactivate',v_agent,5)->>'status'='active';
-  assert public.factory_agents_admin_command(v_programme,'terminate',v_agent,6,'{"reason":"Fixture termination"}')->>'status'='terminated';
+  assert public.factory_agents_admin_command(v_programme,'terminate',v_agent,6,'{"reason":"Fixture termination","confirmed":true}')->>'status'='terminated';
   execute 'reset role';
   execute 'set local role service_role';
-  begin
-    perform public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'profile');
-    raise exception 'Terminated membership read profile.';
-  exception when insufficient_privilege then null;
-  end;
+  assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'session')->>'state'='terminated';
+  assert public.factory_agent_portal_v1(v_slug,v_issuer,v_subject,v_email,'profile')->>'agent_id'=v_agent::text;
+  assert public.factory_agentship_portal(v_slug,v_issuer,v_subject,v_email,'trade','order_list')->'items'='[]'::jsonb;
   execute 'reset role';
 
   assert (select count(*) from factory_agent_programme.agreement_acceptances where programme_id=v_programme)=4;
