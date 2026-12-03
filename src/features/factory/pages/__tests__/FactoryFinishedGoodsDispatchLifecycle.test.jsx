@@ -93,6 +93,7 @@ describe("Factory Finished Goods Dispatch mounted lifecycle", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start Preparation" }));
     fireEvent.click(await screen.findByRole("button", { name: "Mark Ready for Collection" }));
     expect(await screen.findByRole("button", { name: "Confirm Collection" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Courier/ })).toBeNull();
     const progress = within(screen.getByRole("list", { name: "Fulfilment progress" }));
     expect(progress.getByText("Ready for Collection").getAttribute("aria-current")).toBe("step");
     expect(progress.queryByText("Dispatch")).toBeNull();
@@ -117,6 +118,9 @@ describe("Factory Finished Goods Dispatch mounted lifecycle", () => {
   });
 
   it("verifies picking from one linked product table and keeps canonical revision and batch IDs", async () => {
+    vi.spyOn(factoryService, "listCouriers").mockResolvedValue([
+      { value: "jt_express", label: "J&T Express" }, { value: "other", label: "Other" },
+    ]);
     const prepared = { ...dispatch, updated_at: "revision-1",
       items: dispatch.items.map(item => ({ ...item, allocations: [] })) };
     const order = { id: "order-1", number: "AG-W-1", mode: "wholesale", buyer: "Fixture buyer",
@@ -128,6 +132,7 @@ describe("Factory Finished Goods Dispatch mounted lifecycle", () => {
       if (action === "detail") return order;
       if (action === "pack") return { ...order, progress: "packed",
         dispatch: { ...dispatch, updated_at: "revision-2", packing_verified_at: "2026-12-02T17:50:00Z" } };
+      if (action === "complete") return { ...order, progress: "dispatched", dispatch: { ...dispatch, status: "completed" } };
       throw new Error(action);
     });
     mount({ dispatchView: "pending" });
@@ -171,9 +176,23 @@ describe("Factory Finished Goods Dispatch mounted lifecycle", () => {
     const confirm = within(drawer).getByRole("button", { name: "Confirm Dispatch" });
     expect(confirm.disabled).toBe(true);
     expect(document.getElementById(confirm.getAttribute("aria-describedby")).textContent)
-      .toBe("Enter the courier before confirming dispatch.");
-    fireEvent.change(within(drawer).getByRole("textbox", { name: "Courier *" }), { target: { value: "QA Courier" } });
+      .toBe("Select a courier.");
+    const courier = within(drawer).getByRole("button", { name: /Courier/ });
+    await waitFor(() => expect(courier.disabled).toBe(false));
+    fireEvent.click(courier);
+    fireEvent.click(await screen.findByRole("option", { name: "Other" }));
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(within(drawer).getByRole("textbox", { name: /Custom Courier Name/ }), { target: { value: "QA Courier" } });
     expect(confirm.disabled).toBe(false);
+    fireEvent.click(courier);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Search Courier" }), { target: { value: "J&T" } });
+    expect(screen.queryByRole("option", { name: "Other" })).toBeNull();
+    fireEvent.click(screen.getByRole("option", { name: "J&T Express" }));
+    expect(within(drawer).queryByRole("textbox", { name: /Custom Courier Name/ })).toBeNull();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(commands).toHaveBeenCalledWith("complete", order.id, {
+      updated_at: "revision-2", carrier_id: "jt_express", tracking_reference: "",
+    }));
   });
 
   it("shows the History method and actual stock-out in the same read-only linked drawer", async () => {

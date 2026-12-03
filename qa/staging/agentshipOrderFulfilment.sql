@@ -17,7 +17,8 @@ declare
   detail jsonb;
   draft uuid;
   response jsonb;
-  carrier_data jsonb:='{"carrier":"QA Courier","tracking_reference":"QA-TRACK-1"}';
+  carrier_data jsonb;
+  recipient_token text:=replace(gen_random_uuid()::text||gen_random_uuid()::text,'-','');
   pick jsonb;
   filters jsonb;
   label text:='FULFILMENT-QA-' || gen_random_uuid()::text;
@@ -45,6 +46,9 @@ begin
   end loop;
   assert operator is not null,'No authorized Warehouse test operator exists.';
   assert not has_function_privilege('anon','public.factory_agentship_fulfilment(text,uuid,jsonb)','execute');
+  assert not has_function_privilege('anon','public.factory_courier_options()','execute');
+  assert has_function_privilege('authenticated','public.factory_courier_options()','execute');
+  assert (select count(distinct id) from public.factory_courier_options())=14;
   assert not has_function_privilege('anon','public.factory_finished_good_dispatch_methods(uuid[])','execute');
   assert not has_function_privilege('service_role','public.factory_finished_good_dispatch_methods(uuid[])','execute');
   perform set_config('request.jwt.claim.sub',gen_random_uuid()::text,true);
@@ -61,8 +65,8 @@ begin
   end;
   insert into public.factory_finished_good_batch_balances(finished_good_id,storage_location_id,source_type,
     opening_qty,current_balance,batch_no,manufacturing_date,expiry_date)
-  select sku,g.storage_location_id,'adjustment',12,12,label,day,day+1 from public.factory_finished_goods g where id=sku;
-  update public.factory_finished_goods set current_balance=current_balance+12 where id=sku;
+  select sku,g.storage_location_id,'adjustment',40,40,label,day,day+1 from public.factory_finished_goods g where id=sku;
+  update public.factory_finished_goods set current_balance=current_balance+40 where id=sku;
   select current_balance into original_stock from public.factory_finished_goods where id=sku;
   assert original_stock>=7;
   for channel,shipping_method in select * from (values
@@ -88,6 +92,10 @@ begin
     values(source,case shipping_method when 'pickup' then jsonb_build_object('method','pickup','pickup',jsonb_build_object(
       'name','QA collection','address','QA controlled fixture','hours','Test only','contact','Test only')) else
       '{"method":"delivery","delivery_rule":"free","address":{"recipient":"QA recipient","phone":"0123456789","line1":"QA street fixture","line2":"","postcode":"50000","city":"Kuala Lumpur","state":"Kuala Lumpur"}}'::jsonb end,0);
+    if channel='dropshipping' then
+      update factory_agent_programme.trade_fulfilments
+      set recipient_lookup_hash=extensions.digest(decode(recipient_token,'hex'),'sha256') where order_id=source;
+    end if;
     update factory_agent_programme.trade_orders set status='approved' where id=source;
     if channel not in ('unpaid','consignment') then
       insert into factory_agent_programme.trade_payments(programme_id,order_id,request_id,status,reference,evidence,reviewed_at,reviewed_by,amount,method)
@@ -165,6 +173,29 @@ begin
       assert (select current_balance from public.factory_finished_goods where id=sku)=prior_stock;
       assert not exists(select from public.factory_product_stock_movements where reference_id=draft);
     end if;
+    carrier_data:=case
+      when shipping_method='pickup' then '{}'
+      when channel='wholesale' then '{"carrier_id":"own_delivery"}'
+      when channel='dropshipping' then '{"carrier_id":"other","carrier":" QA Courier ","tracking_reference":"QA-TRACK-1"}'
+      when channel='referral' then '{"carrier_id":"dhl_ecommerce","tracking_reference":"QA-TRACK-1"}'
+      when channel='consignment' then '{"carrier":"QA Legacy Courier","tracking_reference":"QA-TRACK-1"}'
+      else '{"carrier_id":"jt_express","carrier":"Ignored override","tracking_reference":"QA-TRACK-1"}'
+    end;
+    if shipping_method='delivery' then
+      begin
+        perform public.factory_agentship_fulfilment('complete',source,jsonb_build_object(
+          'updated_at',detail#>>'{dispatch,updated_at}','carrier_id','other','carrier',E' \t '));
+        raise exception 'Other was accepted without a courier name.';
+      exception when invalid_parameter_value then null;
+      end;
+      begin
+        perform public.factory_agentship_fulfilment('complete',source,jsonb_build_object(
+          'updated_at',detail#>>'{dispatch,updated_at}','carrier_id','unknown','carrier','Fake courier'));
+        raise exception 'An unknown courier identifier was accepted.';
+      exception when invalid_parameter_value then null;
+      end;
+      assert not exists(select from public.factory_product_stock_movements where reference_id=draft);
+    end if;
     response:=public.factory_agentship_fulfilment('complete',source,carrier_data||jsonb_build_object('updated_at',detail#>>'{dispatch,updated_at}'));
     assert response#>>'{dispatch,id}'=draft::text and response#>>'{dispatch,status}'='completed';
     assert (select method from public.factory_finished_good_dispatch_methods(array[draft, gen_random_uuid()]))=shipping_method,
@@ -174,7 +205,36 @@ begin
     assert (public.factory_finished_good_stock_capacity(sku,null,day,source)->>'own_reserved_quantity')::numeric=0;
     assert (select dispatch_id from factory_agent_programme.trade_orders where id=source)=draft;
     assert response->>'status'=case when shipping_method='pickup' and channel<>'consignment' then 'delivered' else 'dispatched' end;
-    if shipping_method='pickup' then assert response->>'progress'='collected'; end if;
+    if shipping_method='pickup' then
+      assert response->>'progress'='collected' and response->>'carrier' is null and response->>'carrier_id' is null;
+    else
+      assert response->>'carrier_id' is not distinct from (carrier_data->>'carrier_id');
+      assert response->>'carrier'=case channel when 'wholesale' then 'Own Delivery'
+        when 'dropshipping' then 'QA Courier' when 'referral' then 'DHL eCommerce'
+        when 'consignment' then 'QA Legacy Courier' else 'J&T Express' end;
+      assert response->>'tracking_reference' is not distinct from (carrier_data->>'tracking_reference');
+      assert factory_agent_programme.trade_order_json(source,true)->>'carrier'=response->>'carrier';
+      assert factory_agent_programme.trade_order_json(source,false)->>'carrier'=response->>'carrier';
+      if channel in ('direct','referral') then
+        assert factory_agent_programme.customer_referral_receipt(source)->>'carrier'=response->>'carrier';
+      end if;
+      if channel='dropshipping' then
+        assert public.factory_agentship_recipient_delivery(source,recipient_token)->>'carrier'='QA Courier';
+        assert public.factory_agentship_recipient_delivery(source,recipient_token)->>'tracking_reference'='QA-TRACK-1';
+      end if;
+      if channel='direct' then
+        begin
+          perform public.factory_agentship_trade_admin(seed.programme_id,'order_tracking_update',
+            jsonb_build_object('id',source,'request_id',gen_random_uuid(),'carrier_id','skynet'));
+          raise exception 'Tracking edit accepted a missing reference.';
+        exception when invalid_parameter_value then null;
+        end;
+        response:=public.factory_agentship_trade_admin(seed.programme_id,'order_tracking_update',
+          jsonb_build_object('id',source,'request_id',gen_random_uuid(),'carrier_id','skynet','tracking_reference','QA-TRACK-2'));
+        assert response->>'carrier'='Skynet' and response->>'carrier_id'='skynet' and response->>'tracking_reference'='QA-TRACK-2';
+        assert factory_agent_programme.customer_referral_receipt(source)->>'carrier'='Skynet';
+      end if;
+    end if;
     assert public.factory_agentship_fulfilment('complete',source,carrier_data)#>>'{dispatch,id}'=draft::text;
     assert (select count(*) from public.factory_product_stock_movements where reference_id=draft and quantity=-1)=1;
   end loop;

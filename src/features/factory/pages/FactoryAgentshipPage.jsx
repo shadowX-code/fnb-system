@@ -15,6 +15,7 @@ import DatePickerField from "../../../components/forms/DatePickerField.jsx";
 import AdminFilterToolbar, { allFilterOption } from "../../../components/layout/AdminFilterToolbar.jsx";
 import AdminSearchField from "../../../components/forms/AdminSearchField.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
+import CourierField, { courierPayload, courierSelection, courierSelectionIssue } from "../components/dispatch/CourierField.jsx";
 import MonthPickerField from "../../../components/forms/MonthPickerField.jsx";
 import AdminSummaryGrid from "../../../components/ui/AdminSummaryGrid.jsx";
 import DashboardSection from "../../../components/layout/DashboardSection.jsx";
@@ -86,7 +87,8 @@ function actionLabel(action, row) {
 
 function recordCommand(family, action, row, extra = {}, canRestock = false) {
   return { family, action, record: row, canRestock,
-    initial: action.startsWith("staff_") ? { amount: row.outstanding ?? row.amount, method: "bank_transfer" } : action === "order_tracking_update" ? { carrier: row.carrier, tracking_reference: row.tracking_reference } : undefined,
+    initial: action.startsWith("staff_") ? { amount: row.outstanding ?? row.amount, method: "bank_transfer" }
+      : action === "order_tracking_update" ? { courier: courierSelection(row), tracking_reference: row.tracking_reference } : undefined,
     payload: { id: row.id, ...(action.startsWith("review_") && row.payment?.id && { payment_id: row.payment.id }), ...extra } };
 }
 
@@ -122,12 +124,15 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
   const [form, setForm] = useState({ ...definition.defaults, ...command.initial });
   const receipt = useRef(null);
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  const isMissing = (field) => field.required && (field.type === "courier"
+    ? Boolean(courierSelectionIssue(form[field.name])) : !String(form[field.name] ?? "").trim());
 
   function onSubmit(event) {
     event.preventDefault();
     const fields = definition.fields || [];
-    if (fields.some((field) => field.required && (!String(form[field.name] ?? "").trim() || (Array.isArray(form[field.name]) && !form[field.name].length)))) return;
-    const body = { ...command.payload, ...form };
+    if (fields.some(isMissing)) return;
+    const { courier, ...values } = form;
+    const body = { ...command.payload, ...values, ...(courier && courierPayload(courier)) };
     if (body.decision === "reject" && !body.reason?.trim()) return;
     if (body.decision) {
       body.approve = body.decision === "verify";
@@ -144,7 +149,7 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
   const actionTitle = command.title || (command.record ? actionLabel(command.action, command.record) || definition.label : definition.label);
   return <Modal title={actionTitle} description={command.record && number(command.record)} onClose={busy ? undefined : close}
     footer={<><button type="button" className="btn-secondary" disabled={busy} onClick={close}>Cancel</button>
-      <button type="submit" form="agentship-command" className="btn-primary" disabled={busy || fields?.some((field) => field.required && !String(form[field.name] ?? "").trim())}>{busy ? "Saving…" : definition.submitLabel || actionTitle}</button></>}>
+      <button type="submit" form="agentship-command" className="btn-primary" disabled={busy || fields?.some(isMissing)}>{busy ? "Saving…" : definition.submitLabel || actionTitle}</button></>}>
     <form id="agentship-command" onSubmit={onSubmit} className="space-y-4">
       {command.action === "order_approve" && command.record?.mode === "wholesale" &&
         <p className="type-body-sm">FeedX will recheck the customer, shipping, payment instructions and available stock before releasing this order for payment.</p>}
@@ -164,6 +169,7 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
         const value = form[field.name];
         const change = (next) => set(field.name, next);
         let control;
+        if (field.type === "courier") return <CourierField key={field.name} value={value} onChange={change} disabled={busy} />;
         if (field.type === "date") return <DatePickerField key={field.name} label={field.label} required value={value || ""} onChange={change} disabled={busy} />;
         if (field.type === "choice") return <SelectField key={field.name} label={field.label} required value={value || ""} disabled={busy}
           onChange={change} options={field.options.map(([v, title]) => ({ value: v, label: title }))} />;
@@ -184,7 +190,7 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
         else if (field.type === "textarea") control = <textarea className="control w-full" rows={4} maxLength={2000} value={value || ""}
           required={field.required} disabled={busy} onChange={(event) => change(event.target.value)} />;
         else control = <input className="control w-full" type={field.type || "text"} step={field.type === "number" ? "0.01" : undefined}
-          value={value ?? ""} readOnly={field.readOnly} required={field.required} maxLength={300} disabled={busy}
+          value={value ?? ""} readOnly={field.readOnly} required={field.required} maxLength={field.maxLength ?? 300} disabled={busy}
           onChange={(event) => change(field.type === "number" && event.target.value !== "" ? Number(event.target.value) : event.target.value)} />;
         return <Field as={["returned_items", "dispatch", "customer", "select"].includes(field.type) ? "div" : "label"} key={field.name} label={field.label}>{control}</Field>;
       })}
@@ -345,7 +351,7 @@ function OrderDetailSections({ row, programme }) {
       ["Address",address ? [address.line1,address.line2,[address.postcode,address.city].filter(Boolean).join(" "),address.state].filter(Boolean).join(", ") : row.customer_snapshot?.address],
       ["Pickup point",pickup && [pickup.name,pickup.address].filter(Boolean).join(" · ")], ["Collection hours",pickup?.hours],
       ["Collection contact",pickup?.contact], ["Collection instructions",pickup?.instructions],
-      ["Warehouse dispatch",row.dispatch_number],["Sales source",label(row.mode)],["Carrier",row.carrier],["Tracking reference",row.tracking_reference],["Staff order source",row.assistance?.source && label(row.assistance.source)],
+      ["Warehouse dispatch",row.dispatch_number],["Sales source",label(row.mode)],["Courier",row.carrier],["Tracking reference",row.tracking_reference],["Staff order source",row.assistance?.source && label(row.assistance.source)],
       ["Recorded by",row.staff_name], ["Fulfilment notes",row.assistance?.fulfilment], ["Notes",row.assistance?.notes],
       ["Affiliate attribution evidence",row.assistance?.attribution_evidence],
     ]} /></DashboardSection>

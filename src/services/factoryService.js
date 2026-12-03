@@ -2019,6 +2019,12 @@ const factoryServiceDefinition = {
     return data;
   },
 
+  async listCouriers() {
+    const { data, error } = await supabase.rpc("factory_courier_options");
+    throwFactorySupabaseError("factory.listCouriers", error);
+    return (data || []).map(({ id, name }) => ({ value: id, label: name }));
+  },
+
   async factoryAgentshipFulfilment(action, order = null, payload = {}) {
     const { data, error } = await supabase.rpc("factory_agentship_fulfilment", {
       p_action: action, p_order: order, p_data: payload,

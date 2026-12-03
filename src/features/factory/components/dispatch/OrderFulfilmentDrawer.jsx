@@ -13,6 +13,7 @@ import { isFactoryPermissionError } from "../../utils/factoryPermissions.js";
 import { FactoryDataSurface, FactoryTable } from "../FactoryDataDisplay.jsx";
 import DispatchBatchAllocationModal from "../allocation/DispatchBatchAllocationModal.jsx";
 import { dispatchAllocationTotal } from "../allocation/finishedGoodBatchAllocationHelpers.js";
+import CourierField, { courierPayload, courierSelection, courierSelectionIssue } from "./CourierField.jsx";
 import { DispatchAllocationSummary, ReadOnlyBatchAllocationModal } from "./DispatchAllocationPresentation.jsx";
 import { finishedGoodDispatchOperatorError } from "./finishedGoodDispatchHelpers.js";
 import { dispatchScope, fulfilmentMethod, FulfilmentStatus, modeLabel } from "./fulfilmentPresentation.jsx";
@@ -81,7 +82,7 @@ export default function OrderFulfilmentDrawer({ selection, finishedGoods = [], c
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
-  const [courier, setCourier] = useState("");
+  const [courier, setCourier] = useState(() => courierSelection());
   const [tracking, setTracking] = useState("");
   const [editedLines, setEditedLines] = useState(null);
   const [activeLineId, setActiveLineId] = useState(null);
@@ -134,6 +135,7 @@ export default function OrderFulfilmentDrawer({ selection, finishedGoods = [], c
   }
 
   async function confirmHandover() {
+    if (!collecting && courierSelectionIssue(courier)) return;
     const confirmLabel = collecting ? "Confirm Collection" : "Confirm Dispatch";
     if (!await ui?.confirm?.({
       title: confirmLabel,
@@ -141,7 +143,7 @@ export default function OrderFulfilmentDrawer({ selection, finishedGoods = [], c
         : "Confirm the courier has received the packed items. This posts the stock movement.",
       confirmLabel, tone: "warning",
     })) return;
-    await run("complete", { carrier: courier, tracking_reference: tracking });
+    await run("complete", collecting ? {} : { ...courierPayload(courier), tracking_reference: tracking });
   }
 
   function updateLine(skuId, fields) {
@@ -157,12 +159,13 @@ export default function OrderFulfilmentDrawer({ selection, finishedGoods = [], c
     try { printFulfilmentSlip(order); } catch (cause) { setError(cause.message); }
   }
 
+  const courierIssue = handover && !collecting && complete ? courierSelectionIssue(courier) : "";
   const blockReason = order?.blocked || ((packing || handover) && shortages.length
     ? "Resolve the eligible-stock shortage before continuing."
     : packing && expiredOrUndatedPick ? "Replace the undated or expired batch before verifying packing."
     : packing && !fullyAllocated
     ? "Allocate the required quantity for every item before verifying packing."
-    : handover && !collecting && complete && !courier.trim() ? "Enter the courier before confirming dispatch." : "");
+    : courierIssue);
   const allocatedItems = (order?.items || []).filter(item => {
     const line = lines.find(row => row.finished_good_id === item.sku_id);
     return line && pickedQuantity(line) === Number(item.quantity);
@@ -179,7 +182,7 @@ export default function OrderFulfilmentDrawer({ selection, finishedGoods = [], c
         {edit && <button type="button" className="btn-secondary" disabled={busy} onClick={() => void run("reopen")}>Reopen Packing</button>}
         {complete && (collecting && !dispatch.pickup_ready_at
           ? <button type="button" className="btn-primary" disabled={busy || shortages.length > 0} onClick={() => void run("ready")}>Mark Ready for Collection</button>
-          : <button type="button" className="btn-primary" disabled={busy || shortages.length > 0 || (!collecting && !courier.trim())}
+          : <button type="button" className="btn-primary" disabled={busy || shortages.length > 0 || Boolean(courierIssue)}
             aria-describedby={blockReason ? blockId : undefined}
             onClick={() => void confirmHandover()}>{collecting ? "Confirm Collection" : "Confirm Dispatch"}</button>)}
       </> : null
@@ -253,8 +256,7 @@ export default function OrderFulfilmentDrawer({ selection, finishedGoods = [], c
               ["Courier", order.carrier], ["Tracking Reference", order.tracking_reference],
             ].filter(([, value]) => value)} />
             {handover && !collecting && complete && <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <Field label="Courier" required><input className="control w-full" required maxLength={80} value={courier}
-                disabled={busy} onChange={event => setCourier(event.target.value)} /></Field>
+              <CourierField value={courier} onChange={setCourier} disabled={busy} />
               <Field label="Tracking Reference"><input className="control w-full" maxLength={100} value={tracking}
                 disabled={busy} onChange={event => setTracking(event.target.value)} /></Field>
             </div>}

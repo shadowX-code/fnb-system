@@ -77,6 +77,29 @@ describe("Factory Agentship operations", () => {
     }));
   });
 
+  it("prefills a historical courier as Other and keeps the tracking reference required for an edit", async () => {
+    vi.spyOn(factoryService, "listCouriers").mockResolvedValue([{ value: "other", label: "Other" }]);
+    const order = { id: "order", number: "ID-001", mode: "direct", status: "dispatched",
+      fulfilment: { method: "delivery" }, carrier: "Local Courier" };
+    const trade = mount(order);
+    trade.mockImplementation(async (_, action) => {
+      if (action === "order_list") return { items: [order] };
+      if (action === "order_detail" || action === "order_tracking_update") return order;
+      throw Error(action);
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "More row actions" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Update delivery tracking" }));
+    const modal = within(await screen.findByRole("dialog", { name: "Update delivery tracking" }));
+    expect(modal.getByRole("textbox", { name: /Custom Courier Name/ }).value).toBe("Local Courier");
+    const save = modal.getByRole("button", { name: "Save tracking" });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(modal.getByRole("textbox", { name: /Tracking reference/ }), { target: { value: "QA-1" } });
+    fireEvent.click(save);
+    await waitFor(() => expect(trade).toHaveBeenCalledWith("programme", "order_tracking_update", expect.objectContaining({
+      id: order.id, carrier_id: "other", carrier: "Local Courier", tracking_reference: "QA-1",
+    })));
+  });
+
   it("refreshes an open Consignment drawer and prevents stale approval", async () => {
     const entry = { id:"consignment", number:"AG-C-373", mode:"consignment", status:"submitted", quantity:4, amount:100,
       delivery_method:"pickup", fulfilment:{ method:"pickup",pickup:{ name:"Factory collection",address:"Fixture address" } },

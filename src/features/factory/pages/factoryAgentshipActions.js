@@ -34,8 +34,8 @@ export const tradeActions = {
   order_reject_payment: { ...review("Reject payment evidence", false), action: "order_verify_payment" },
   order_dispatch_link: { label: "Link dispatch", fields: [dispatch] },
   order_tracking_update: { label: "Update delivery tracking", submitLabel: "Save tracking", fields: [
-    { name: "carrier", label: "Carrier", required: true },
-    { name: "tracking_reference", label: "Tracking reference", required: true },
+    { name: "courier", type: "courier", required: true },
+    { name: "tracking_reference", label: "Tracking reference", required: true, maxLength: 100 },
   ] },
   order_deliver: { label: "Confirm delivery" },
   order_return_request: { label: "Record return request", fields: [{ name: "items", label: "Returned products", type: "returned_items", required: true }, reason] },
