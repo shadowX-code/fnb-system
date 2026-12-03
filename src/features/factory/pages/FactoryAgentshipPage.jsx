@@ -19,7 +19,6 @@ import AdminFilterToolbar, { allFilterOption } from "../../../components/layout/
 import AdminSearchField from "../../../components/forms/AdminSearchField.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
 import CourierField, { courierPayload, courierSelection, courierSelectionIssue } from "../components/dispatch/CourierField.jsx";
-import MonthPickerField from "../../../components/forms/MonthPickerField.jsx";
 import AdminSummaryGrid from "../../../components/ui/AdminSummaryGrid.jsx";
 import DashboardSection from "../../../components/layout/DashboardSection.jsx";
 import { AdminCursorPagination } from "../../../components/tables/AdminPagination.jsx";
@@ -121,7 +120,7 @@ function DispatchPicker({ row, programme, value, change, disabled }) {
   </>;
 }
 
-function CommandDialog({ command, programme, candidates, busy, error, close, submit }) {
+function CommandDialog({ command, programme, busy, error, close, submit }) {
   const definition = (command.family === "earnings" ? earningsActions : command.family === "settlements" ? settlementActions : tradeActions)[command.action];
   const [form, setForm] = useState({ ...definition.defaults, ...command.initial });
   const receipt = useRef(null);
@@ -168,7 +167,7 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
       </div>}
       {command.action.startsWith("review_") && command.record?.payment?.has_slip &&
         <DownloadPaymentSlip programme={programme} payment={command.record.payment} />}
-      {["earnings_settle","record_reward_transfer"].includes(command.action) && <p className="type-body-sm">
+      {command.action === "record_reward_transfer" && <p className="type-body-sm">
         {Number(command.record?.amount) > 0 ? "Record the reference for the external payout of " + money(command.record.amount) + "." :
           "Record the reference for this reconciliation."}</p>}
       {command.bank && <>
@@ -187,8 +186,6 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
         if (field.type === "choice") return <SelectField key={field.name} label={field.label} required value={value || ""} disabled={busy}
           onChange={change} options={field.options.map(([v, title]) => ({ value: v, label: title }))} />;
         if (field.type === "dispatch") control = <DispatchPicker row={command.record} programme={programme} value={value} change={change} disabled={busy} />;
-        else if (field.type === "select") control = <SearchableSelect ariaLabel={field.label} value={value || ""} onChange={change}
-          options={candidates.map((item) => ({ value: item.agent_id, label: item.agent_name }))} disabled={busy} />;
         else if (field.type === "returned_items") control = <div className="space-y-2">{(command.record.items || []).map((item) => <Field key={item.sku_id} label={item.label}>
           <input className="control w-full" type="number" min={0} max={item.quantity} step={1} disabled={busy}
             value={(value || []).find((entry) => entry.sku_id === item.sku_id)?.quantity || ""} onChange={(event) => {
@@ -199,13 +196,12 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
         </Field>)}</div>;
         else if (field.type === "restock") control = command.canRestock ? <input type="checkbox" checked={Boolean(value)} disabled={busy}
           onChange={(event) => change(event.target.checked)} /> : <p className="type-caption text-text-secondary">Use Factory batch reconciliation for any physical stock return.</p>;
-        else if (field.type === "month") return <MonthPickerField key={field.name} label={field.label} emptyLabel="Select month" value={value || ""} disabled={busy} onChange={change} />;
         else if (field.type === "textarea") control = <textarea className="control w-full" rows={4} maxLength={2000} value={value || ""}
           required={field.required} disabled={busy} onChange={(event) => change(event.target.value)} />;
         else control = <input className="control w-full" type={field.type || "text"} step={field.type === "number" ? "0.01" : undefined}
           value={value ?? ""} readOnly={field.readOnly} required={field.required} maxLength={field.maxLength ?? 300} disabled={busy}
           onChange={(event) => change(field.type === "number" && event.target.value !== "" ? Number(event.target.value) : event.target.value)} />;
-        return <Field as={["returned_items", "dispatch", "customer", "select"].includes(field.type) ? "div" : "label"} key={field.name} label={field.label}>{control}</Field>;
+        return <Field as={["returned_items", "dispatch"].includes(field.type) ? "div" : "label"} key={field.name} label={field.label}>{control}</Field>;
       })}
       {error && <p role="alert" className={errorClass}>{error}</p>}
     </form>
@@ -247,7 +243,7 @@ function ConsignmentSettlements({ row, onStatement }) {
   </DashboardSection>;
 }
 
-function Detail({ family, detailAction, id, programme, refresh, manage, canViewDispatch, canDispatch, onAction, onStatement, onRecordSales, close }) {
+function Detail({ detailAction, id, programme, refresh, manage, canViewDispatch, canDispatch, onAction, onStatement, onRecordSales, close }) {
   const [retry, setRetry] = useState(0);
   const detail = useResource(() => factoryService.factoryAgentshipTrade(programme, detailAction, { id }),
     JSON.stringify([programme, id, refresh, retry]));
@@ -449,10 +445,6 @@ function recordActions(detailAction, row) {
   const payment = row.payment_status ?? row.payment?.status;
   const pendingFee = row.mode !== "consignment" && row.payable_total === null
     || (row.fulfilment?.delivery_rule || row.delivery_rule) === "manual" && row.delivery_fee == null;
-  if (detailAction === "earnings_statement") {
-    if (status === "draft") return ["earnings_adjust", "earnings_approve"];
-    if (status === "approved") return ["earnings_settle"];
-  }
   if (detailAction === "order_detail") {
     if (row.payment_readiness === "expired") return [];
     return [
@@ -480,10 +472,6 @@ function recordActions(detailAction, row) {
     if (status === "dispatched") return ["consignment_receive"];
     if (status === "received") return ["consignment_close"];
   }
-  if (detailAction === "consignment_settlement_detail" && (payment === "submitted" || status === "payment_submitted")) {
-    return ["review_statement_payment"];
-  }
-  if (detailAction === "consignment_settlement_detail" && status === "outstanding" && ["unsubmitted","rejected"].includes(payment)) return ["staff_statement_payment"];
   return [];
 }
 
@@ -563,7 +551,7 @@ function TradeWorkspace({ view, onNotify }) {
   const [status, setStatus] = useState(() => params.get("status") === "submitted" ? "submitted" : "");
   const [cursors, setCursors] = useState([]);
   const [refresh, setRefresh] = useState(0);
-  const [detail, setDetail] = useState(() => params.get("order") ? { id: params.get("order"), family: "trade", action: lists[view].detail } : null);
+  const [detail, setDetail] = useState(() => params.get("order") ? { id: params.get("order"), action: lists[view].detail } : null);
   const [command, setCommand] = useState(null);
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -591,7 +579,6 @@ function TradeWorkspace({ view, onNotify }) {
   const selectedTab = selection?.view === view ? selection.tab : view === "orders" ? "wholesale" : "consignment";
   const mixedOrders = view === "orders" && selectedTab === "all";
   const currentList = lists[view];
-  const family = "trade";
   const listPayload = {
     ...(status && { status }), ...(search.trim() && { search: search.trim() }),
     ...(queue && { queue }), ...(cursors.length && { after: cursors.at(-1) }),
@@ -616,19 +603,8 @@ function TradeWorkspace({ view, onNotify }) {
     programme && retailOrders ? JSON.stringify([programme, refresh]) : null);
   const channelReadiness = storefront.data?.channels?.[selectedTab];
 
-  async function open(entry) {
+  function open(entry) {
     setMutationError("");
-    if (entry.action === "earnings_settle" && Number(entry.record.amount) > 0) {
-      try {
-        const result = await factoryService.factoryAgentshipSettlements(programme,"payout_destination",{
-          family:"rewards",agent_id:entry.record.agent_id,
-        });
-        const { destination } = result;
-        if (!destination) throw Error(result.bank_change_pending ? "A bank account change is pending review." : "This Agent needs a bank account for the current profile.");
-        setCommand({ ...entry,bank:destination,payload:{ ...entry.payload,bank_version_id:destination.version_id } });
-      } catch (cause) { setMutationError(cause.message); }
-      return;
-    }
     setCommand(entry);
   }
 
@@ -636,13 +612,7 @@ function TradeWorkspace({ view, onNotify }) {
     setSaving(true);
     setMutationError("");
     try {
-      const mutate = command.family === "settlements" ? factoryService.factoryAgentshipSettlements
-        : command.family === "earnings" ? factoryService.factoryAgentshipEarnings : factoryService.factoryAgentshipTrade;
-      const result = await mutate(programme, action, payload);
-      if (command.family === "settlements") {
-        window.location.assign(path + "settlements?" + new URLSearchParams({ programme, statement: result.id }));
-        return;
-      }
+      await factoryService.factoryAgentshipTrade(programme, action, payload);
       setCommand(null);
       onNotify?.({ title: "Record updated", tone: "success" });
       reload();
@@ -694,7 +664,6 @@ function TradeWorkspace({ view, onNotify }) {
   }, [detail, command]);
 
   async function openRecordAction(action, row, extra, canRestock) {
-    if (typeof action === "object") { open(action); return; }
     if (extra?.event_id || extra?.adjustment_id || extra?.receipt_id) {
       open(recordCommand("trade",action,row,extra,canRestock));
       return;
@@ -722,7 +691,7 @@ function TradeWorkspace({ view, onNotify }) {
   }
 
   function rowActions(row) {
-    const viewDetails = () => { setRowError(""); setDetail({ id: row.id, family, action: currentList.detail }); };
+    const viewDetails = () => { setRowError(""); setDetail({ id: row.id, action: currentList.detail }); };
     const actions = recordActions(currentList.detail, row).filter(action => !action.endsWith("dispatch_link") || canViewDispatch);
     const prepare = canDispatch && structuredFulfilment(row) && row.fulfilment_eligible !== false && actions.some(action => action.endsWith("dispatch_link"));
     const primary = view === "orders" ? orderPrimary(actions, prepare) : consignmentPrimary(actions, prepare);
@@ -833,7 +802,7 @@ function TradeWorkspace({ view, onNotify }) {
         { key:"amount",label:"Amount",align:"right",render:sale => money(sale.amount) },
         { key:"readiness",label:"Review",render:sale => sale.blocker || "Ready to confirm" },
         { key:"actions",label:"Actions",render:sale => <FactoryRowActions onView={() =>
-          setDetail({ id:sale.order.id,family,action:currentList.detail })} /> },
+          setDetail({ id:sale.order.id,action:currentList.detail })} /> },
       ]}/>
     </DashboardSection>}
     {currentList && programme && !records.error && <FactoryDataSurface><FactoryTable mobileLayout="stack" rows={matched} loading={records.loading} emptyTitle={filtered ? `No matching ${currentList.noun}` : `No ${currentList.noun} yet`}
@@ -873,10 +842,10 @@ function TradeWorkspace({ view, onNotify }) {
         onNext={() => setCursors((items) => [...items, records.data.next_cursor])} />
     </FactoryDataSurface>}
     {creating && <AssistedTradeDrawer programme={programme} mode={view === "consignment" ? view : selectedTab} close={() => setCreating(false)}
-      completed={(result) => { setCreating(false); reload(); setDetail({ family: "trade", action: currentList.detail, id: result.id }); }} />}
+      completed={(result) => { setCreating(false); reload(); setDetail({ action: currentList.detail, id: result.id }); }} />}
     {returnOrder && <CreateConsignmentReturn programme={programme} row={returnOrder} close={()=>setReturnOrder(null)}
       changed={reference=>{setReturnOrder(null);reload();setConsignmentTab("returns");onNotify?.({title:"Return requested",message:reference,tone:"success"});}}/>}
-    {detail && programme && !command && !saleDrawer && <Detail family={detail.family} detailAction={detail.action} id={detail.id} programme={programme} refresh={refresh}
+    {detail && programme && !command && !saleDrawer && <Detail detailAction={detail.action} id={detail.id} programme={programme} refresh={refresh}
       manage={manage} canViewDispatch={canViewDispatch} canDispatch={canDispatch} onAction={openRecordAction}
       onRecordSales={canRecordSales ? row => setSaleDrawer({
         agent:records.data?.agents?.find(item => item.id === row.agent_id) || { id:row.agent_id,name:agent(row) },order:row,
@@ -885,10 +854,10 @@ function TradeWorkspace({ view, onNotify }) {
     {saleDrawer && programme && view === "consignment" && <ConsignmentSaleDrawer programme={programme} {...saleDrawer}
       close={() => setSaleDrawer(null)} completed={(result) => {
         setSaleDrawer(null); reload();
-        setDetail({ id:result.id,family:"trade",action:currentList.detail });
+        setDetail({ id:result.id,action:currentList.detail });
         onNotify?.({ tone:"success",title:"Sale recorded",message:result.events?.find(event=>event.id===result.event_id)?.report_reference });
       }} />}
-    {command && <CommandDialog command={command} programme={programme} candidates={records.data?.candidates || []} busy={saving}
+    {command && <CommandDialog command={command} programme={programme} busy={saving}
       error={mutationError} close={() => setCommand(null)} submit={submit} />}
     {confirmSales && <Modal title="Confirm consignment sales" onClose={saving ? undefined : () => setConfirmSales(false)} footer={<>
       <button type="button" className="btn-secondary" disabled={saving} onClick={() => setConfirmSales(false)}>Cancel</button>
