@@ -14,6 +14,7 @@ function fixture(canManage, agents = []) {
   vi.spyOn(factoryService, "readFactoryAgents").mockImplementation(async ({ view } = {}) => {
     return { ...response, rows: view === "applications" ? [applicant] : agents };
   });
+  vi.spyOn(factoryService, "readRegisteredFactoryAgents").mockResolvedValue({ ...response, rows: agents });
   vi.spyOn(factoryService, "readAgentCustomerResolution").mockResolvedValue({
     state: "create", legal_entity: "Idamans", legal_entity_id: "entity-1", candidates: [],
   });
