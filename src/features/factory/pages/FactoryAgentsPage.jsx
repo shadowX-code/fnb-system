@@ -379,6 +379,8 @@ function AgentDetails({ record, programme, manage, busy, error, onClose, onSave,
             <div className="flex flex-wrap items-center gap-2 type-body-sm">
               <span className="text-text-secondary">Consignment approval</span><AgentStatus state={detail.consignment_approval} />
               {detail.consignment_limit_packs > 0 && <span>{detail.consignment_limit_packs} pack limit</span>}
+              <a className="font-semibold text-primary-ink underline" href={"/factory/agent-programme/consignment?" +
+                new URLSearchParams({ programme,agent:record.id })}>View Consignment Custody</a>
             </div>
             {detail.trade_blocker && <p className="type-body-sm text-text-secondary">{detail.trade_blocker}</p>}
           </div>}

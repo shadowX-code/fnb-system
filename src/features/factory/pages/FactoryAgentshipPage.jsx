@@ -10,6 +10,7 @@ import useResource from "../hooks/useAgentshipResource.js";
 import AgentshipOverview from "./AgentshipOverview.jsx";
 import SettlementsWorkspace from "./SettlementsWorkspace.jsx";
 import AssistedTradeDrawer from "./AssistedTradeDrawer.jsx";
+import ConsignmentSaleDrawer from "../components/ConsignmentSaleDrawer.jsx";
 import DatePickerField from "../../../components/forms/DatePickerField.jsx";
 import AdminFilterToolbar, { allFilterOption } from "../../../components/layout/AdminFilterToolbar.jsx";
 import AdminSearchField from "../../../components/forms/AdminSearchField.jsx";
@@ -212,7 +213,7 @@ function ConsignmentSettlements({ row, onStatement }) {
   </DashboardSection>;
 }
 
-function Detail({ family, detailAction, id, programme, refresh, manage, canViewDispatch, canDispatch, onAction, onStatement, close }) {
+function Detail({ family, detailAction, id, programme, refresh, manage, canViewDispatch, canDispatch, onAction, onStatement, onRecordSales, close }) {
   const [retry, setRetry] = useState(0);
   const detail = useResource(() => factoryService.factoryAgentshipTrade(programme, detailAction, { id }),
     JSON.stringify([programme, id, refresh, retry]));
@@ -221,12 +222,14 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
   const actions = row ? recordActions(detailAction, row).filter(action => !action.endsWith("dispatch_link") || canViewDispatch) : [];
   const prepare = canDispatch && structuredFulfilment(row) && row?.fulfilment_eligible !== false;
   const primary = isOrder ? orderPrimary(actions, prepare) : consignmentPrimary(actions, prepare);
+  const canRecord = onRecordSales && !isOrder && row?.status === "received" && row.lots?.some(lot => Number(lot.available_quantity)>0);
   const show = (action, extra, canRestock) => onAction(action, row, extra, canRestock);
   const secondary = actions.filter(action => action !== primary && (!structuredFulfilment(row) || !action.endsWith("dispatch_link")));
   return <Drawer title={row ? number(row) : "Record details"} onClose={close} width="lg"
     eyebrow={isOrder ? "Order details" : "Consignment request"}
     status={row && (isOrder ? <OrderBadge row={row} /> : <StatusBadge status={row.status}>{label(row.status)}</StatusBadge>)}
     footer={<><button type="button" className="btn-secondary" onClick={close}>Close</button>
+      {canRecord && <button type="button" className="btn-primary" onClick={() => onRecordSales(row)}>Record Sales</button>}
       {row && <FactoryRowActions primaryAction={primary && (manage || primary === "dispatch") ? {
         label: primary === "dispatch" ? prepareLabel(row) : actionLabel(primary,row), onClick: () => show(primary),
       } : null} secondaryActions={manage ? secondary.map(action => ({
@@ -377,6 +380,10 @@ function DetailsTable({ title, items, eventAction }) {
         {item.sale_reference || "—"} {item.sold_on && <small className="block text-text-secondary">{item.sold_on}</small>}
         {item.review_blocker && <small className="block text-text-secondary">{item.review_blocker}</small>}
       </> }] : []),
+      ...(items.some(item => item.staff_recording || item.confirmed_by) ? [{ key:"sale_actors",label:"Staff evidence",render:item => <>
+        {item.staff_recording && <p>Staff-assisted · {item.staff_recording.employee_name || "Staff"}</p>}
+        {item.confirmed_by && <small className="block text-text-secondary">Confirmed by {item.confirmed_by} · {date(item.reviewed_at)}</small>}
+      </> }] : []),
       ...(items.some((item) => item.status) ? [{ key: "status", label: "Status", render: (item) => item.status ? <StatusBadge status={label(item.status)} /> : "—" }] : []),
       ...(items.some((item) => item.reason || item.reference || item.policy_version) ? [{ key: "reason", label: "Notes", render: (item) => item.reason || item.reference || item.policy_version && `Policy v${item.policy_version}` || "—" }] : []),
       ...(eventAction && items.some((item) => ["submitted", "pending"].includes(item.status)) ? [{ key: "actions", label: "Actions", render: (item) => {
@@ -469,6 +476,7 @@ const lists = {
 function TradeWorkspace({ view, onNotify }) {
   const { can } = useFactoryPermissions();
   const manage = can("factory_agents.manage");
+  const canRecordSales = can("factory_agents.view") && (manage || can("factory_agents.record"));
   const canViewDispatch = can("factory_finished_goods_dispatch.view");
   const canDispatch = canViewDispatch && can("factory_finished_goods_dispatch.create");
   const params = new URLSearchParams(window.location.search);
@@ -491,7 +499,8 @@ function TradeWorkspace({ view, onNotify }) {
     : ["sales", "adjustments"].includes(linkedQueue)) ? linkedQueue : "");
   const [actionLoading, setActionLoading] = useState(null);
   const [rowError, setRowError] = useState("");
-  const [agentFilter, setAgentFilter] = useState("");
+  const [agentFilter, setAgentFilter] = useState(() => view === "consignment" ? params.get("agent") || "" : "");
+  const [saleDrawer, setSaleDrawer] = useState(null);
   const [saleSelection, setSaleSelection] = useState([]);
   const [confirmSales, setConfirmSales] = useState(false);
   const [saleResults, setSaleResults] = useState([]);
@@ -548,6 +557,7 @@ function TradeWorkspace({ view, onNotify }) {
   }
 
   const matched = records.data?.items || [];
+  const custodyAgent = view === "consignment" && records.data?.agents?.find(item => item.id === agentFilter);
   const submittedSales = view === "consignment" && queue === "sales"
     ? matched.flatMap(row => (row.submitted_sales || []).map(sale => ({ ...sale, order:row }))) : [];
   const selectedSales = submittedSales.filter(sale => !sale.blocker && saleSelection.includes(sale.id));
@@ -665,6 +675,10 @@ function TradeWorkspace({ view, onNotify }) {
       items={queues.map(([key, metric]) => ({ key, label:metric, value:records.data.summary[key], active: queue === key,
         onClick: () => { const next = queue === key ? "" : key; resetOrderFilters(); setQueue(next); } }))} />}
     {!programme && !programmes.loading && !programmes.error && <p className="type-body-sm text-text-secondary">Create a programme in Programme Settings to get started.</p>}
+    {custodyAgent && <DashboardSection title="Agent custody" presentation="inline"
+      action={canRecordSales && <button type="button" className="btn-primary" onClick={() => setSaleDrawer({ agent:custodyAgent })}>Record Sales</button>}>
+      <p className="type-body-sm text-text-secondary">{custodyAgent.name}</p>
+    </DashboardSection>}
     {view === "consignment" && records.data?.consignment_balances && <Summary title="Consignment account"
       data={{ ...records.data,...records.data.consignment_balances }} metrics={[
       ...consignmentMetrics, ["exposure_packs", "Stock exposure (packs)"],
@@ -728,8 +742,18 @@ function TradeWorkspace({ view, onNotify }) {
     </FactoryDataSurface>}
     {creating && <AssistedTradeDrawer programme={programme} mode={view === "consignment" ? view : selectedTab} close={() => setCreating(false)}
       completed={(result) => { setCreating(false); reload(); setDetail({ family: "trade", action: currentList.detail, id: result.id }); }} />}
-    {detail && programme && !command && <Detail family={detail.family} detailAction={detail.action} id={detail.id} programme={programme} refresh={refresh}
-      manage={manage} canViewDispatch={canViewDispatch} canDispatch={canDispatch} onAction={openRecordAction} onStatement={(id) => window.location.assign(path + "settlements?" + new URLSearchParams({ programme, statement:id }))} close={() => setDetail(null)} />}
+    {detail && programme && !command && !saleDrawer && <Detail family={detail.family} detailAction={detail.action} id={detail.id} programme={programme} refresh={refresh}
+      manage={manage} canViewDispatch={canViewDispatch} canDispatch={canDispatch} onAction={openRecordAction}
+      onRecordSales={canRecordSales ? row => setSaleDrawer({
+        agent:records.data?.agents?.find(item => item.id === row.agent_id) || { id:row.agent_id,name:agent(row) },order:row,
+      }) : null}
+      onStatement={(id) => window.location.assign(path + "settlements?" + new URLSearchParams({ programme, statement:id }))} close={() => setDetail(null)} />}
+    {saleDrawer && programme && view === "consignment" && <ConsignmentSaleDrawer programme={programme} {...saleDrawer}
+      canConfirm={manage} close={() => setSaleDrawer(null)} completed={(result,confirmed) => {
+        setSaleDrawer(null); reload();
+        setDetail({ id:result.id,family:"trade",action:currentList.detail });
+        onNotify?.({ tone:"success",title:confirmed ? "Sale confirmed" : "Sale recorded for review" });
+      }} />}
     {command && <CommandDialog command={command} programme={programme} candidates={records.data?.candidates || []} busy={saving}
       error={mutationError} close={() => setCommand(null)} submit={submit} />}
     {confirmSales && <Modal title="Confirm consignment sales" onClose={saving ? undefined : () => setConfirmSales(false)} footer={<>

@@ -4,8 +4,10 @@ import { factoryService } from "../../../../services/factoryService.js";
 import AssistedTradeDrawer from "../AssistedTradeDrawer.jsx";
 import FactoryAgentshipPage from "../FactoryAgentshipPage.jsx";
 
-const permissions = vi.hoisted(() => ({ manage: true }));
-vi.mock("../../hooks/useFactoryPermissions.js", () => ({ default: () => ({ can: () => permissions.manage }) }));
+const permissions = vi.hoisted(() => ({ manage: true, recorder: false }));
+vi.mock("../../hooks/useFactoryPermissions.js", () => ({ default: () => ({
+  can: key => permissions.manage || permissions.recorder && ["factory_agents.view","factory_agents.record"].includes(key),
+}) }));
 
 function mount(order, view = "orders") {
   vi.spyOn(factoryService, "readFactoryAgents").mockResolvedValue({ programme_id: "programme", programmes: [{ id: "programme", name: "Idamans" }] });
@@ -24,7 +26,7 @@ function mount(order, view = "orders") {
   return trade;
 }
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); permissions.manage = true; window.history.replaceState(null, "", "/"); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); permissions.manage = true; permissions.recorder = false; window.history.replaceState(null, "", "/"); });
 
 describe("Factory Agentship operations", () => {
   it("renders monthly performance and exact operational queue links", async () => {
@@ -261,4 +263,68 @@ it("selects and approves monthly rewards while showing per-agent results", async
   fireEvent.click(within(screen.getByRole("dialog",{ name:"Approve statements" })).getByRole("button",{ name:"Approve",exact:true }));
   await screen.findByText("The draft amount changed. Review it before approval.");
   expect(api).toHaveBeenCalledWith("programme","approve",{ family:"rewards", ids:["rebate-a"], expected_amounts:{ "rebate-a":14.8 } });
+});
+
+function mountStaffSale(search) {
+  window.history.replaceState(null,"","/factory/agent-programme/consignment"+search);
+  vi.spyOn(factoryService,"readFactoryAgents").mockResolvedValue({ programme_id:"programme",
+    programmes:[{ id:"programme",name:"Idamans" }] });
+  const entry = {
+    id:"request",agent_id:"agent",number:"AG-C-TEST",agent_name:"QA Agent",mode:"consignment",status:"received",
+    received_at:"2026-01-01T10:00:00Z",quantity:10,amount:150,events:[],
+    lots:[{ id:"lot-id",batch_no:"S40-01",label:"S40",available_quantity:10,custody_quantity:10 }],
+    consignment_balances:{ custody_packs:10,sales_to_review:0,unissued_amount:0,issued_outstanding:0,issued_overdue:0 },
+  };
+  const api = vi.spyOn(factoryService,"factoryAgentshipTrade").mockImplementation(async (_,action,payload) => {
+    if (action === "consignment_list") return { items:[entry],agents:[{ id:"agent",name:"QA Agent" }],consignment_balances:entry.consignment_balances };
+    if (action === "consignment_detail") return entry;
+    if (action === "consignment_sale_record") {
+      entry.consignment_balances = { ...entry.consignment_balances,unissued_amount:payload.confirm ? 30 : 0 };
+      return { id:entry.id,event_id:"sale" };
+    }
+    throw Error(action);
+  });
+  const notify = vi.fn();
+  render(<FactoryAgentshipPage view="consignment" onNotify={notify} />);
+  return { api,notify };
+}
+
+function fillStaffSale(drawer) {
+  fireEvent.change(drawer.getByRole("textbox",{ name:/Receipt or sales summary reference/ }),{ target:{ value:"POS-240" } });
+  fireEvent.change(drawer.getByRole("spinbutton",{ name:/Packs/ }),{ target:{ value:"2" } });
+}
+
+it("records from Agent custody with the narrower recording permission", async () => {
+  permissions.manage=false;
+  permissions.recorder=true;
+  const { api,notify } = mountStaffSale("?agent=agent");
+  expect(await screen.findByRole("heading",{ name:"Agent custody" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{ name:"Record Sales",exact:true }));
+  const drawer = within(await screen.findByRole("dialog",{ name:"Record Sales" }));
+  fireEvent.click(drawer.getByRole("button",{ name:"Consignment",exact:true }));
+  fireEvent.click(await screen.findByRole("option",{ name:"AG-C-TEST" }));
+  expect(api).toHaveBeenCalledWith("programme","consignment_list",expect.objectContaining({ agent_id:"agent",queue:"record_sales" }));
+  await drawer.findByRole("spinbutton",{ name:/Packs/ });
+  expect(drawer.queryByRole("button",{ name:"Record & Confirm" })).toBeNull();
+  fillStaffSale(drawer);
+  fireEvent.click(drawer.getByRole("button",{ name:"Record Sales",exact:true }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith("programme","consignment_sale_record",expect.objectContaining({
+    agent_id:"agent",id:"request",confirm:false,sale_reference:"POS-240",items:[{lot_id:"lot-id",quantity:2}],
+  })));
+  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title:"Sale recorded for review" }));
+});
+
+it("confirms from the received consignment and refreshes its details", async () => {
+  const { api,notify } = mountStaffSale("?order=request");
+  const record = within(await screen.findByRole("dialog",{ name:"AG-C-TEST" }));
+  fireEvent.click(record.getByRole("button",{ name:"Record Sales" }));
+  const drawer = within(await screen.findByRole("dialog",{ name:"Record Sales" }));
+  await drawer.findByRole("spinbutton",{ name:/Packs/ });
+  fillStaffSale(drawer);
+  fireEvent.click(drawer.getByRole("button",{ name:"Record & Confirm",exact:true }));
+  await waitFor(() => expect(api).toHaveBeenCalledWith("programme","consignment_sale_record",expect.objectContaining({
+    id:"request",agent_id:"agent",confirm:true,items:[{lot_id:"lot-id",quantity:2}],request_id:expect.any(String),
+  })));
+  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title:"Sale confirmed" }));
+  expect(await screen.findByRole("dialog",{ name:"AG-C-TEST" })).toBeTruthy();
 });

@@ -387,6 +387,106 @@ begin
   response:=public.factory_agentship_trade_admin(programme,'consignment_detail',jsonb_build_object('id',order_id));
   assert response#>>'{receipt_confirmation,reference}'='QA signed proof of delivery' and response#>>'{receipt_confirmation,employee_name}' is not null;
   assert (response#>>'{consignment_balances,custody_packs}')::int=20;
+
+  declare
+    recorder_role uuid:=gen_random_uuid();
+    recorder_auth uuid:=gen_random_uuid();
+    recorder_employee uuid:=gen_random_uuid();
+    recorded_sale uuid;
+    confirmed_sale uuid;
+    staff_input jsonb:=jsonb_build_object('request_id',gen_random_uuid(),'id',order_id,'agent_id',agent,
+      'sold_on',day,'sale_reference','QA staff receipt for review','confirm',false,
+      'items',jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',3)));
+    manager_input jsonb;
+    saved jsonb;
+    snapshot jsonb;
+    manager_claims text:=current_setting('request.jwt.claims');
+  begin
+    insert into auth.users(id,email,aud,role) values(recorder_auth,'qa-sale-'||suffix||'@example.invalid','authenticated','authenticated');
+    insert into public.roles(id,name,is_active,outlet_access_type) values(recorder_role,'qa_sale_'||suffix,true,'none');
+    insert into public.employees(id,auth_user_id,full_name,email,role_id,enable_system_login,access_state,is_active,workplace)
+    values(recorder_employee,recorder_auth,'QA Sale Recorder','qa-sale-'||suffix||'@example.invalid',recorder_role,true,'active',true,'Management');
+    insert into public.role_permissions(role_id,permission_id)
+    select recorder_role,p.id from public.permissions p where p.code='factory_agents.view';
+    perform set_config('request.jwt.claims',jsonb_build_object('sub',recorder_auth,'role','authenticated')::text,true);
+    execute 'set local role authenticated';
+    begin
+      perform public.factory_agentship_trade_admin(programme,'consignment_sale_record',staff_input);
+      raise exception 'View-only staff recorded a sale.';
+    exception when insufficient_privilege then null; end;
+    execute 'reset role';
+    insert into public.role_permissions(role_id,permission_id)
+    select recorder_role,p.id from public.permissions p where p.code='factory_agents.record';
+    execute 'set local role authenticated';
+    begin
+      perform public.factory_agentship_trade_admin(programme,'consignment_sale_record',staff_input||'{"confirm":true}');
+      raise exception 'Recording-only staff approved a sale.';
+    exception when insufficient_privilege then null; end;
+    begin
+      perform public.factory_agentship_trade_admin(programme,'consignment_sale_record',staff_input||jsonb_build_object('agent_id',other_agent));
+      raise exception 'A sale was recorded for the wrong beneficiary.';
+    exception when sqlstate 'PT409' then null; end;
+    snapshot:=public.factory_agentship_trade_admin(programme,'consignment_list',jsonb_build_object('agent_id',agent,'queue','record_sales'));
+    assert snapshot#>>'{items,0,id}'=order_id::text;
+    saved:=public.factory_agentship_trade_admin(programme,'consignment_sale_record',staff_input);
+    recorded_sale:=(saved->>'event_id')::uuid;
+    assert recorded_sale is not null and public.factory_agentship_trade_admin(programme,'consignment_sale_record',staff_input)=saved;
+    assert (saved#>>'{lots,0,available_quantity}')::int=17
+      and (saved#>>'{consignment_balances,sales_to_review}')::int=1
+      and (saved#>>'{consignment_balances,unissued_amount}')::numeric=0;
+    begin
+      perform public.factory_agentship_trade_admin(programme,'consignment_sale_record',
+        staff_input||jsonb_build_object('request_id',gen_random_uuid(),'sale_reference',' qa STAFF receipt for review '));
+      raise exception 'Duplicate staff receipt was recorded.';
+    exception when sqlstate 'PT409' then null; end;
+    execute 'reset role';
+    perform set_config('request.jwt.claims',manager_claims,true);
+    manager_input:=staff_input||jsonb_build_object('request_id',gen_random_uuid(),'confirm',true,
+      'sale_reference','QA staff confirmed receipt');
+    execute 'set local role authenticated';
+    saved:=public.factory_agentship_trade_admin(programme,'consignment_sale_record',manager_input);
+    confirmed_sale:=(saved->>'event_id')::uuid;
+    assert confirmed_sale is not null and public.factory_agentship_trade_admin(programme,'consignment_sale_record',manager_input)=saved;
+    assert (saved#>>'{lots,0,available_quantity}')::int=14
+      and (saved#>>'{consignment_balances,custody_packs}')::int=17
+      and (saved#>>'{consignment_balances,unissued_amount}')::numeric=45;
+    begin
+      perform public.factory_agentship_trade_admin(programme,'consignment_sale_record',
+        manager_input||jsonb_build_object('request_id',gen_random_uuid(),'sale_reference','QA staff receipt for review'));
+      raise exception 'A duplicate was confirmed while the first copy was in review.';
+    exception when sqlstate 'PT409' then null; end;
+    snapshot:=public.factory_agentship_trade_admin(programme,'consignment_detail',jsonb_build_object('id',order_id));
+    assert exists(select from jsonb_array_elements(snapshot->'events') e where e->>'id'=recorded_sale::text
+      and e#>>'{staff_recording,employee_name}'='QA Sale Recorder');
+    assert exists(select from jsonb_array_elements(snapshot->'events') e where e->>'id'=confirmed_sale::text
+      and e#>>'{staff_recording,source}'='staff_assisted' and e->>'confirmed_by' is not null);
+    execute 'reset role';
+    assert exists(select from factory_agent_programme.trade_events e where e.id=confirmed_sale and e.reviewed_by=admin_id
+      and e.status='approved' and e.due_date=day+7);
+    assert exists(select from public.audit_logs a where a.metadata->>'event_id'=confirmed_sale::text
+      and a.metadata->>'agent_id'=agent::text and a.metadata->>'actor_employee_id'=admin_id::text
+      and a.metadata->>'sale_reference'='QA staff confirmed receipt' and a.metadata->>'confirmed'='true');
+    execute 'set local role service_role';
+    snapshot:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test',
+      'trade','consignment_detail',jsonb_build_object('id',order_id));
+    assert (snapshot#>>'{consignment_balances,unissued_amount}')::numeric=45
+      and (snapshot#>>'{lots,0,available_quantity}')::int=14;
+    assert exists(select from jsonb_array_elements(snapshot->'events') e where e->>'id'=confirmed_sale::text
+      and e->>'status'='approved' and e->>'sale_reference'='QA staff confirmed receipt'
+      and not (e ? 'staff_recording') and not (e ? 'confirmed_by'));
+    execute 'reset role';
+    execute 'set local role authenticated';
+    perform public.factory_agentship_trade_admin(programme,'consignment_sale_review',jsonb_build_object(
+      'request_id',gen_random_uuid(),'id',order_id,'event_id',recorded_sale,'approve',true));
+    snapshot:=public.factory_agentship_trade_admin(programme,'consignment_detail',jsonb_build_object('id',order_id));
+    assert (snapshot#>>'{consignment_balances,unissued_amount}')::numeric=90
+      and exists(select from jsonb_array_elements(snapshot->'events') e where e->>'id'=recorded_sale::text
+        and e#>>'{staff_recording,employee_name}'='QA Sale Recorder' and e->>'confirmed_by' is not null);
+    execute 'reset role';
+    raise sqlstate 'P9000';
+  exception when sqlstate 'P9000' then null;
+  end;
+
   data:=jsonb_build_object('request_id',gen_random_uuid(),'id',order_id,'sold_on',day,'sale_reference','QA POS A',
     'items',jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',3)));
   begin
