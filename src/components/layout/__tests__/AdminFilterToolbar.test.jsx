@@ -183,3 +183,22 @@ it('supports a visually hidden shared search label while preserving its accessib
  expect(screen.getByRole('searchbox',{name:'Search conversations'})).toBeTruthy();
  expect(screen.getByText('Search').className).toBe('sr-only');
 });
+
+it("keeps persistent filters mounted and removes conditional nested filters across tab changes", () => {
+  const controls = show => <AdminFilterToolbar filters={<>
+    <SelectField key="entity" adminFilterRole="legal-entity" label="Legal Entity" value="idamans" onChange={vi.fn()}
+      options={[{ value:"idamans",label:"Idamans Food Industry Sdn Bhd" }]} />
+    {show && <><SelectField label="Channel" value="" onChange={vi.fn()} options={[{ value:"",label:"All" }]} /></>}
+  </>}><><Field label="Source" /></></AdminFilterToolbar>;
+  const { rerender, unmount } = render(controls(false));
+  const entity = screen.getByRole("button",{ name:"Legal Entity" });
+  for (let i = 0; i < 24; i++) {
+    rerender(controls(i % 2 === 0));
+    expect(screen.getAllByRole("button",{ name:"Legal Entity" })).toEqual([entity]);
+    expect(screen.queryAllByRole("button",{ name:"Channel" })).toHaveLength(i % 2 === 0 ? 1 : 0);
+  }
+  fireEvent.click(entity);
+  expect(screen.getByRole("listbox")).toBeTruthy();
+  unmount();
+  expect(screen.queryByRole("listbox")).toBeNull();
+});

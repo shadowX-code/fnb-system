@@ -1,102 +1,211 @@
-import { useState } from "react";
-import AdminFormField from "../../components/forms/AdminFormField.jsx";
-import AdminSettingsSection, { AdminDetailGrid, AdminSettingRow } from "../../components/layout/AdminSettingsSection.jsx";
-import Badge from "../../components/ui/Badge.jsx";
+import { useEffect, useRef, useState } from "react";
+import { ChevronRight, Ellipsis, RefreshCw } from "lucide-react";
 import ConfirmDialog from "../../components/feedback/ConfirmDialog.jsx";
+import Modal from "../../components/feedback/Modal.jsx";
+import AdminFormField from "../../components/forms/AdminFormField.jsx";
+import ToggleField from "../../components/forms/ToggleField.jsx";
+import AdminSettingsSection, { AdminDetailGrid } from "../../components/layout/AdminSettingsSection.jsx";
+import ActionMenu from "../../components/ui/ActionMenu.jsx";
+import Badge from "../../components/ui/Badge.jsx";
 import { formatOperationalMoment } from "../../lib/dateTime.js";
-import { paymentGatewayGroups, readPaymentIntegrationSettings, runPaymentProviderAction } from "../../services/paymentIntegrationService.js";
+import { readPaymentIntegrationSettings, runPaymentProviderAction } from "../../services/paymentIntegrationService.js";
+import { FactoryDataSurface, FactoryTable } from "../factory/components/FactoryDataDisplay.jsx";
 
-function PaymentMethods({ configured, canManage, busy, perform }) {
+const refreshAfter = 6 * 60 * 60 * 1000;
+const expiresAfter = 24 * 60 * 60 * 1000;
+const categoryLabels = {
+  fpx_personal:"FPX Personal Banking", fpx_business:"FPX Business Banking",
+  card:"Credit/Debit Card", duitnow_qr:"DuitNow QR", e_wallet:"E-Wallet", simulator:"Sandbox Simulator",
+};
+
+function capabilityAge(configured) {
+  const syncedAt = Date.parse(configured.methods_discovered_at);
+  return Number.isFinite(syncedAt) ? Math.max(0,Date.now() - syncedAt) : Infinity;
+}
+
+function methodCategories(catalog, sandbox) {
+  if (catalog?.categories) return catalog.categories.filter(row => sandbox || row.key !== "simulator");
+  return Object.entries(categoryLabels).filter(([key]) => sandbox || key !== "simulator").map(([key,label]) => {
+    const routes = (catalog?.checkout ?? []).filter(item => item.group === (key === "fpx_personal" ? "fpx" : key))
+      .map(item => ({ ...item, active:true, collection_enabled:true }));
+    return { key,label,methods:[],routes };
+  });
+}
+
+function PaymentMethods({ configured, environment, canManage, busy, perform }) {
   const catalog = configured.method_catalog;
-  const choices = catalog?.checkout ?? [];
-  const [selected, setSelected] = useState(() => configured.checkout_gateway_codes ?? choices.map(item => item.code));
-  const stale = configured.methods_discovered_at && Date.now() - Date.parse(configured.methods_discovered_at) >= 86400000;
-  return <AdminSettingsSection title="Payment Methods" action={canManage &&
-    <button className="btn-secondary" type="button" disabled={busy} onClick={() => void perform("methods")}>Refresh from Billplz</button>}>
-    <AdminSettingRow label="Collection availability" helper={configured.methods_discovered_at && formatOperationalMoment(configured.methods_discovered_at)}>
-      {catalog?.methods?.length ? <ul className="flex flex-wrap gap-2" aria-label="Billplz collection methods">
-        {catalog.methods.map(method => <li key={method.code}><Badge tone={method.active ? "success" : "neutral"}>
-          {method.name} · {method.active ? "Available" : "Inactive"}
-        </Badge></li>)}
-      </ul> : <span className="text-text-secondary">Awaiting discovery</span>}
-    </AdminSettingRow>
-    <AdminSettingRow label="Direct routing" helper="Billplz hosted checkout uses the collection’s own settings.">
-      <Badge tone={catalog?.gateways_verified && !stale ? "success" : "warning"}>
-        {stale ? "Refresh required" : catalog?.gateways_verified ? "Verified" : "Unverified"}
-      </Badge>
-    </AdminSettingRow>
-    <div className="border-t border-border pt-3">
-      <h3 className="type-body-sm font-semibold">Enabled gateway preferences</h3>
-      {choices.length ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {Object.entries(paymentGatewayGroups).map(([key, label]) => {
-          const options = choices.filter(option => option.group === key);
-          return options.length > 0 && <fieldset key={key} className="grid content-start gap-1 pt-2" disabled={busy || stale || !canManage}>
-            <legend className="pt-2 type-caption font-semibold text-text-secondary">{label}</legend>
-            {options.map(option => <label className="flex min-h-8 items-center gap-2 type-body-sm" key={option.code}>
-              <input className="admin-checkbox" type="checkbox" checked={selected.includes(option.code)}
-                onChange={event => setSelected(current => event.target.checked ? [...current, option.code] : current.filter(code => code !== option.code))} />
-              {option.label}
-            </label>)}
-          </fieldset>;
-        })}
-      </div> : <p className="mt-1 type-body-sm text-text-secondary">No active direct gateways were returned.</p>}
+  const explicitCodes = configured.checkout_gateway_codes ?? [];
+  const [selected, setSelected] = useState(explicitCodes);
+  const [expanded, setExpanded] = useState([]);
+  const age = capabilityAge(configured);
+  const expired = age >= expiresAfter;
+  const verified = catalog?.gateways_verified === true && !expired;
+  const choices = new Set(catalog?.checkout?.map(item => item.code));
+  const categories = methodCategories(catalog, environment === "staging");
+  const rows = categories.flatMap(category => [
+    category,
+    ...(expanded.includes(category.key) ? category.routes.map(route => ({ ...route, key:route.code, route:true })) : []),
+  ]);
+  const changed = selected.length !== explicitCodes.length || selected.some(code => !explicitCodes.includes(code));
+
+  function routingAvailable(route) { return verified && choices.has(route.code); }
+  function routeStatus(route) {
+    if (!catalog) return "Awaiting sync";
+    if (!verified) return expired ? "Expired" : "Unverified";
+    if (!route.collection_enabled) return "Collection disabled";
+    return routingAvailable(route) ? "Verified" : "Inactive";
+  }
+  function availability(row) {
+    if (!catalog) return "Awaiting sync";
+    if (row.route) return row.collection_enabled
+      ? row.active ? "Available" : "Gateway inactive"
+      : "Collection disabled";
+    if (row.methods.some(item => item.active) || row.routes.some(item => item.collection_enabled)) return "Collection enabled";
+    return row.methods.length ? "Collection disabled" : "Not offered for this collection";
+  }
+  function routing(row) {
+    if (row.route) return routeStatus(row);
+    if (!catalog) return "Awaiting sync";
+    if (expired) return "Expired";
+    if (!verified) return "Unverified";
+    const count = row.routes.filter(routingAvailable).length;
+    return count ? `${count} verified` : "No active direct route";
+  }
+  function preference(route) {
+    const checked = selected.includes(route.code);
+    return <ToggleField density="compact" ariaLabel={`Enable ${route.label}`} checked={checked}
+      disabled={Boolean(busy) || !canManage || expired || (!checked && !routingAvailable(route))}
+      onChange={enable => setSelected(current => enable ? [...current,route.code] : current.filter(code => code !== route.code))} />;
+  }
+
+  return <AdminSettingsSection title="Payment Methods" action={canManage && configured.integration_id &&
+    <button className="btn-secondary" type="button" disabled={Boolean(busy) || !configured.verified_at || !configured.active}
+      onClick={() => void perform("methods")}>
+      <RefreshCw size={15} aria-hidden="true" />{busy === "methods" || busy === "test" ? "Syncing Billplz…" : "Sync Billplz"}
+    </button>}>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 type-caption text-text-secondary">
+      <span>{configured.methods_discovered_at ? `Last successful sync ${formatOperationalMoment(configured.methods_discovered_at)}` : "No successful sync yet"}</span>
+      {catalog && age >= refreshAfter && <Badge tone="warning">{expired ? "Capabilities expired" : "Refresh due"}</Badge>}
+      {configured.methods_sync_failed_at && <Badge tone="danger">Last sync failed</Badge>}
     </div>
-    {canManage && choices.length > 0 && <button type="button" className="btn-primary" disabled={busy || stale}
-      onClick={() => void perform("save_methods", { codes: selected.filter(code => choices.some(item => item.code === code)) })}>Save payment methods</button>}
+    {configured.methods_sync_failed_at && <p className="type-body-sm text-text-secondary">
+      {catalog ? "Showing the last successful snapshot. Sync Billplz to retry." : "Sync Billplz to retry capability discovery."}
+    </p>}
+    {!configured.verified_at && <p className="type-body-sm text-text-secondary">Verify the merchant connection to sync payment methods.</p>}
+    <FactoryDataSurface>
+      <FactoryTable rowKey={row => row.key} rows={rows} mobileLayout="stack" columns={[
+        { key:"method", label:"Payment Method", render:row => row.route ? <span className="sm:pl-5">{row.label}</span>
+          : row.routes.length > 1 ? <button type="button" className="btn-ghost min-h-8 gap-1 px-1 text-left font-semibold"
+            aria-expanded={expanded.includes(row.key)} onClick={() => setExpanded(current => current.includes(row.key)
+              ? current.filter(key => key !== row.key) : [...current,row.key])}>
+            <ChevronRight size={15} aria-hidden="true" className={expanded.includes(row.key) ? "rotate-90" : ""} />{row.label}
+          </button> : <strong>{row.label}</strong> },
+        { key:"availability", label:"Provider Availability", render:row => <span className="type-body-sm">{availability(row)}</span> },
+        { key:"routing", label:"Direct Routing", render:row => <Badge tone={(row.route ? routingAvailable(row) : row.routes.some(routingAvailable)) ? "success" : "neutral"}>
+          {routing(row)}
+        </Badge> },
+        { key:"preference", label:"Enabled", render:row => row.route ? preference(row)
+          : row.routes.length === 1 ? preference(row.routes[0])
+            : row.routes.length > 1 ? <span className="type-caption">{row.routes.filter(route => selected.includes(route.code)).length} selected</span> : "—" },
+      ]} />
+    </FactoryDataSurface>
+    <p className="type-body-sm text-text-secondary">These preferences control FeedX direct routing. Billplz hosted checkout uses the settings on the collection.</p>
+    {canManage && changed && <div className="flex flex-wrap gap-2">
+      <button type="button" className="btn-primary" disabled={Boolean(busy) || expired}
+        onClick={() => void perform("save_methods", { codes:selected })}>Save preferences</button>
+      <button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => setSelected(explicitCodes)}>Discard changes</button>
+    </div>}
   </AdminSettingsSection>;
 }
 
-export default function PaymentIntegrationSettings({ configured, canManage, onChange, onNotify }) {
-  const [busy, setBusy] = useState(false);
+export default function PaymentIntegrationSettings({ configured, environment, canManage, onChange, onNotify }) {
+  const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [confirmation, setConfirmation] = useState(null);
-  const scope = { legal_entity_id: configured.id, revision: configured.revision ?? null };
+  const live = useRef(false);
+  const checkedOnOpen = useRef(false);
+  const lock = useRef(false);
+  const scope = { legal_entity_id:configured.id, revision:configured.revision ?? null };
 
-  async function perform(action, input = {}) {
-    setBusy(true);
+  async function perform(action, input = {}, silent = false) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(action);
     setError("");
     try {
-      if (["test", "methods"].includes(action)) await runPaymentProviderAction(action, { ...scope, ...input });
-      else await readPaymentIntegrationSettings(action, { ...scope, ...input });
+      const providerAction = action === "test" || action === "methods";
+      const outcome = providerAction ? await runPaymentProviderAction(action, { ...scope,...input })
+        : await readPaymentIntegrationSettings(action, { ...scope,...input });
+      const updated = providerAction ? await readPaymentIntegrationSettings("list", { legal_entity_id:scope.legal_entity_id }) : outcome;
+      if (!live.current) return;
+      onChange(updated);
       if (action === "save") setEditing(false);
-      onChange();
-      onNotify?.({ tone: "success", title: action === "test" ? "Billplz connection verified"
-        : action === "methods" ? "Payment methods refreshed" : "Payment settings saved" });
+      if (!silent && outcome?.methods_sync !== "skipped") {
+        const failed = outcome?.methods_sync === "failed";
+        onNotify?.({ tone:failed ? "error" : "success", title:failed ? "Billplz capability sync failed"
+          : action === "test" ? "Connection verified and methods synced"
+            : action === "methods" ? "Billplz methods synced" : "Payment settings saved" });
+      } else if (!silent && action === "test" && outcome?.verified) {
+        onNotify?.({ tone:"success", title:"Billplz connection verified" });
+      }
     } catch (cause) {
-      setError(cause.message);
+      if (live.current) setError(cause.message);
     } finally {
-      setBusy(false);
+      lock.current = false;
+      if (live.current) setBusy("");
     }
   }
 
+  useEffect(() => {
+    live.current = true;
+    if (!checkedOnOpen.current && canManage && configured.active && configured.verified_at && capabilityAge(configured) >= refreshAfter) {
+      checkedOnOpen.current = true;
+      void perform("methods", { only_if_due:true }, true);
+    }
+    return () => { live.current = false; };
+    // Evaluate when the Settings card opens. The server also enforces the sync interval.
+  }, []);
+
+  const configuredLabel = configured.integration_id ? "Configured" : "Not configured";
+  const checkoutAction = configured.enabled ? "disable" : "enable";
   return <>
-    {error && <p role="alert" className="type-body-sm text-danger">{error}</p>}
+    {error && !editing && <p role="alert" className="type-body-sm text-danger">{error}</p>}
     <AdminSettingsSection title="Provider Connection" status={<Badge tone={configured.verified_at ? "success" : "neutral"}>
       {configured.verified_at ? "Verified" : configured.integration_id ? "Unverified" : "Setup required"}
-    </Badge>}>
+    </Badge>} action={canManage && <>
+      <button className="btn-secondary" type="button" disabled={Boolean(busy) || !configured.integration_id}
+        onClick={() => void perform("test")}>{busy === "test" ? "Testing connection…" : "Test Connection"}</button>
+      <button className="btn-secondary" type="button" disabled={Boolean(busy) || !configured.active} onClick={() => setEditing(true)}>Edit Credentials</button>
+      <ActionMenu open={moreOpen} onOpenChange={setMoreOpen} ariaLabel="More Actions" width={230}
+        trigger={({ toggle, ariaLabel }) => <button type="button" className="icon-btn" title={ariaLabel} aria-label={ariaLabel}
+          aria-haspopup="menu" aria-expanded={moreOpen} onClick={toggle}><Ellipsis size={18} aria-hidden="true" /></button>}>
+        <div role="menu" aria-label="Provider actions">
+          <button type="button" role="menuitem" disabled={Boolean(busy) || (!configured.enabled && (!configured.verified_at || !configured.active))}
+            onClick={() => { setMoreOpen(false); setConfirmation(checkoutAction); }}>
+            {configured.enabled ? "Disable Online Checkout" : "Enable Online Checkout"}
+          </button>
+        </div>
+      </ActionMenu>
+    </>}>
       <AdminDetailGrid items={[
-        ["Provider", "Billplz"], ["Environment", "Staging (Sandbox)"], ["Collection ID", configured.merchant_reference],
-        ["Last verified", configured.verified_at && formatOperationalMoment(configured.verified_at)],
-        ["Online checkout", configured.enabled ? "Enabled" : "Disabled"],
+        ["Provider","Billplz"],["Environment",environment === "staging" ? "Staging (Sandbox)" : null],
+        ["Collection ID",configured.merchant_reference],["Credentials",configuredLabel],
+        ["Last verified",configured.verified_at && formatOperationalMoment(configured.verified_at)],
+        ["Online checkout",<Badge tone={configured.enabled ? "success" : "neutral"}>{configured.enabled ? "Enabled" : "Disabled"}</Badge>],
       ]} />
-      {canManage && <div className="flex flex-wrap gap-2">
-        <button className="btn-secondary" type="button" disabled={busy || !configured.integration_id} onClick={() => void perform("test")}>Test connection</button>
-        <button className="btn-secondary" type="button" disabled={busy || (!configured.enabled && (!configured.verified_at || !configured.active))}
-          onClick={() => setConfirmation(configured.enabled ? "disable" : "enable")}>
-          {configured.enabled ? "Disable online checkout" : "Enable online checkout"}
-        </button>
-      </div>}
     </AdminSettingsSection>
-    <AdminSettingsSection title="Credentials" action={canManage && !editing &&
-      <button type="button" className="btn-secondary" disabled={busy || !configured.active} onClick={() => setEditing(true)}>Edit</button>}>
-      <AdminDetailGrid items={[["Sandbox API key", configured.integration_id ? "Configured" : "Not configured"],
-        ["X Signature key", configured.integration_id ? "Configured" : "Not configured"]]} />
-      {editing && <form className="space-y-3 border-t border-border pt-3" autoComplete="off" onSubmit={event => {
+    <PaymentMethods key={configured.revision} configured={configured} environment={environment} canManage={canManage} busy={busy} perform={perform} />
+    {editing && <Modal title="Edit Credentials" onClose={busy ? undefined : () => { setEditing(false); setError(""); }}
+      footer={<><button type="button" className="btn-secondary" disabled={Boolean(busy)}
+        onClick={() => { setEditing(false); setError(""); }}>Cancel</button>
+        <button type="submit" form="billplz-credentials" className="btn-primary" disabled={Boolean(busy)}>Save credentials</button></>}>
+      <form id="billplz-credentials" className="space-y-3" autoComplete="off" onSubmit={event => {
         event.preventDefault();
-        void perform("save", Object.fromEntries(new FormData(event.currentTarget)));
+        void perform("save",Object.fromEntries(new FormData(event.currentTarget)));
       }}>
-        <fieldset className="grid gap-3 md:grid-cols-3" disabled={busy}>
+        <fieldset className="grid gap-3" disabled={Boolean(busy)}>
           <AdminFormField label="Collection ID" required><input className="control w-full" name="merchant_reference" required maxLength={64}
             defaultValue={configured.merchant_reference || ""} /></AdminFormField>
           <AdminFormField label="Sandbox API key" required><input className="control w-full" name="api_key" type="password"
@@ -105,14 +214,9 @@ export default function PaymentIntegrationSettings({ configured, canManage, onCh
             autoComplete="new-password" required minLength={16} maxLength={160} /></AdminFormField>
         </fieldset>
         <p className="type-caption text-text-secondary">Saving credentials requires a new connection test before checkout can be enabled.</p>
-        <div className="flex gap-2">
-          <button type="submit" className="btn-primary" disabled={busy}>Save credentials</button>
-          <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setEditing(false); setError(""); }}>Cancel</button>
-        </div>
-      </form>}
-    </AdminSettingsSection>
-    {configured.integration_id && <PaymentMethods key={configured.revision + ":" + configured.methods_discovered_at}
-      configured={configured} canManage={canManage} busy={busy} perform={perform} />}
+        {error && <p role="alert" className="type-body-sm text-danger">{error}</p>}
+      </form>
+    </Modal>}
     <ConfirmDialog request={confirmation && {
       title: confirmation === "enable" ? "Enable sandbox online checkout?" : "Disable online checkout?",
       message: confirmation === "enable" ? "New eligible orders for this Legal Entity will use the Billplz sandbox."

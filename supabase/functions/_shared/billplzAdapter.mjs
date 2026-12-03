@@ -27,18 +27,15 @@ export function billplzAdapter(terms, send = fetch, report = () => {}) {
       const collection = await call("collections/" + encodeURIComponent(terms.merchant_reference));
       if (collection.id !== terms.merchant_reference || collection.status === "inactive") throw Error("Billplz collection verification failed");
     },
-    async discoverMethods() {
-      await this.testConnection();
+    async discoverMethods({ verifyCollection = true } = {}) {
+      if (verifyCollection) await this.testConnection();
       const [collection, gateways] = await Promise.all([
         call("collections/" + encodeURIComponent(terms.merchant_reference) + "/payment_methods"),
-        call("payment_gateways", "GET", undefined, "v4").catch(() => null),
+        call("payment_gateways", "GET", undefined, "v4"),
       ]);
-      if (Array.isArray(gateways?.payment_gateways)) return billplzPaymentMethods(collection, gateways);
-      const fpx = await call("fpx_banks").catch(() => null);
-      const payment_gateways = Array.isArray(fpx?.banks)
-        ? fpx.banks.map(({ name, active }) => ({ code: name, active, category: "fpx" }))
-        : undefined;
-      return { ...billplzPaymentMethods(collection, { payment_gateways }), gateways_verified: false };
+      const catalog = billplzPaymentMethods(collection, gateways, environment);
+      if (!catalog.gateways_verified) throw Error("Billplz did not return verified gateway availability");
+      return catalog;
     },
     async create({ callbackUrl, redirectUrl, description }) {
       const references = terms.gateway_code ? {

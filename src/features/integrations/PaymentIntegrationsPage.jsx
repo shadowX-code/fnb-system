@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import AdminFormField from "../../components/forms/AdminFormField.jsx";
 import AdminSearchField from "../../components/forms/AdminSearchField.jsx";
 import MonthPickerField from "../../components/forms/MonthPickerField.jsx";
@@ -181,6 +181,15 @@ function PaymentDetail({ record, entity, configured, canManage, canReadTrade, cl
   </>;
 }
 
+function newerSettings(candidate, current) {
+  if (!current) return true;
+  const revision = (candidate.revision ?? 0) - (current.revision ?? 0);
+  if (revision !== 0) return revision > 0;
+  const timestamp = record => Math.max(0,...["verified_at","methods_discovered_at","methods_sync_failed_at"]
+    .map(key => Date.parse(record[key]) || 0));
+  return timestamp(candidate) >= timestamp(current);
+}
+
 export default function PaymentIntegrationsPage({ auth, ui }) {
   const canReadTrade = auth?.hasPermission?.("factory_agents.view") === true;
   const canReadProvider = auth?.hasPermission?.("roles.view") || auth?.hasPermission?.("roles_permissions.view");
@@ -201,18 +210,26 @@ export default function PaymentIntegrationsPage({ auth, ui }) {
   const refresh = () => setRevision(current => current + 1);
   const settingsRefresh = () => setSettingsRevision(current => current + 1);
   const [directoryRevision,setDirectoryRevision] = useState(0);
-  const monitoringEntities = useResource(() => readAgentshipPayments("entities"), tab === "settings" ? null : directoryRevision);
+  const monitoringEntities = useResource(() => readAgentshipPayments("entities"), directoryRevision);
   const providerDirectory = useResource(() => readPaymentIntegrationSettings("list"), canReadProvider ? settingsRevision : null);
-  const entities = tab === "settings" ? providerDirectory.data?.entities : monitoringEntities.data;
-  const entity = entities?.some(item => item.id === selectedEntity) ? selectedEntity : entities?.length === 1 ? entities[0].id : "";
+  const entities = [...new Map([
+    ...(providerDirectory.data?.entities ?? []),
+    ...(monitoringEntities.data ?? []),
+  ].map(item => [item.id, item])).values()];
+  const singleEntity = monitoringEntities.data?.length === 1 ? monitoringEntities.data[0].id : entities.length === 1 ? entities[0].id : "";
+  const entity = selectedEntity ? (entities.some(item => item.id === selectedEntity) ? selectedEntity : "") : singleEntity;
+  const monitored = monitoringEntities.data?.some(item => item.id === entity);
+  const [updatedSettings,setUpdatedSettings] = useState(null);
   const settings = useResource(() => readPaymentIntegrationSettings("list", { legal_entity_id:entity }),
     canReadProvider && entity && (tab === "settings" || record) ? JSON.stringify([entity,settingsRevision]) : null);
-  const configured = settings.data?.entities?.[0];
+  const loaded = settings.data?.entities?.[0];
+  const updated = updatedSettings?.entity === entity ? updatedSettings.configured : null;
+  const configured = updated && newerSettings(updated, loaded) ? updated : loaded;
   const scope = { legal_entity_id:entity, month };
   const listInput = { ...scope, ...filters, cursor:cursors.at(-1) };
   const isTransactions = tab === "transactions";
   const result = useResource(() => readAgentshipPayments(isTransactions ? "list" : "overview", isTransactions ? listInput : scope),
-    entity && tab !== "settings" && month ? JSON.stringify([tab,isTransactions ? listInput : scope,revision]) : null);
+    monitored && tab !== "settings" && month ? JSON.stringify([tab,isTransactions ? listInput : scope,revision]) : null);
 
   function go(next, nextEntity = selectedEntity) {
     setTab(next);
@@ -251,25 +268,27 @@ export default function PaymentIntegrationsPage({ auth, ui }) {
     <AdminFilterToolbar compact search={search}
       period={tab !== "settings" && <MonthPickerField label="Reporting month" value={month} onChange={value => { setMonth(value); setCursors([]); }} />}
       filters={<>
-        <SelectField label="Legal Entity" value={entity} placeholder="Select a Legal Entity"
+        <SelectField key="legal-entity" adminFilterRole="legal-entity" label="Legal Entity" value={entity} placeholder="Select a Legal Entity"
           options={(entities ?? []).map(item => opt(item.id,item.name))} onChange={value => { setEntity(value); go(tab,value); }} />
-        {isTransactions && <>
+        {isTransactions && <Fragment key="transaction-filters">
           <SelectField label="Channel" value={filters.channel} onChange={value => filter("channel",value)}
             options={[allFilterOption(""), ...["wholesale","consignment","dropshipping","direct","referral"].map(value => opt(value,modeLabel(value)))]} />
           <SelectField label="Method" value={filters.method} onChange={value => filter("method",value)}
             options={[allFilterOption(""),opt("online_payment","Online Payment"),opt("manual","Manual evidence"),opt("bank_transfer","Bank Transfer"),opt("refund","Refund record")]} />
           <SelectField label="Status" value={filters.status} onChange={value => filter("status",value)}
             options={[allFilterOption(""),opt("exceptions","Online exceptions"), ...Object.keys(states).map(value => opt(value,statusText(value)))]} />
-        </>}
+        </Fragment>}
       </>} />
     {directory.error && <p role="alert" className="type-body-sm text-danger">{directory.error} <button type="button" className="btn-secondary" onClick={tab === "settings" ? settingsRefresh : () => setDirectoryRevision(current => current + 1)}>Retry</button></p>}
     {directory.loading && !entity && <p role="status" className="type-body-sm text-text-secondary">Loading Legal Entities…</p>}
     {!entity && !directory.loading && !directory.error && <AdminAnalyticalReadiness title={entities?.length ? "Choose a Legal Entity" : "No Agentship Legal Entities available"} />}
     {entity && tab === "settings" && <AsyncDataSurface {...surface(settings,settingsRefresh,"Unable to load provider settings")} contentClassName="space-y-4">
-      {configured && <PaymentIntegrationSettings key={entity} configured={configured}
-        canManage={settings.data.can_manage} onChange={settingsRefresh} onNotify={ui?.notify} />}
+      {configured && <PaymentIntegrationSettings key={entity} configured={configured} environment={settings.data.environment}
+        canManage={settings.data.can_manage} onChange={updated => setUpdatedSettings({ entity, configured: updated.entities[0] })} onNotify={ui?.notify} />}
     </AsyncDataSurface>}
-    {entity && tab !== "settings" && <AsyncDataSurface {...surface(result,refresh,"Unable to load payments")} contentClassName="space-y-4">
+    {entity && tab !== "settings" && monitoringEntities.data && !monitored &&
+      <AdminAnalyticalReadiness title="No Agentship payments for this Legal Entity" />}
+    {monitored && tab !== "settings" && <AsyncDataSurface {...surface(result,refresh,"Unable to load payments")} contentClassName="space-y-4">
       {result.data && (isTransactions ? <FactoryDataSurface>
         <FactoryTable mobileLayout="stack" rows={result.data.items} emptyTitle="No matching payment records" columns={[
           { key:"number", label:"Order / Statement", render:row => <><strong>{row.number}</strong><div className="type-caption text-text-secondary">{row.settlement_id ? "Issued settlement" : modeLabel(row.channel)}</div></> },

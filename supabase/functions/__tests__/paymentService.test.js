@@ -150,3 +150,44 @@ describe("Billplz sandbox payment authority", () => {
     expect((await closed.payments.reconcile(attempt)).state).toBe("closed");
   });
 });
+
+it("uses the verified collection to sync once and preserves the snapshot when discovery fails", async () => {
+  const integration = "integration";
+  const rpc = vi.fn(async action => ({ data: action === "test" ? { ...terms,revision:1 }
+    : action === "methods_begin" ? { claim:"claim",revision:1 } : {} }));
+  const send = vi.fn(async url => {
+    if (url.endsWith("/payment_methods")) return Response.json({ payment_methods:[{ code:"fpxb2b1",name:"FPX B2B",active:true }] });
+    if (url.endsWith("/payment_gateways")) return Response.json({ payment_gateways:[{ code:"B2B1-BCBB0235",category:"fpx_b2b",active:true }] });
+    return Response.json({ id:terms.merchant_reference,status:"active" });
+  });
+  const service = paymentService(rpc,{ send });
+  expect(await service.test(integration)).toEqual({ verified:true,methods_sync:"synced" });
+  expect(send.mock.calls.filter(([url]) => url.endsWith(terms.merchant_reference))).toHaveLength(1);
+  expect(rpc).toHaveBeenCalledWith("methods_finish",expect.objectContaining({ integration_id:integration,claim:"claim",
+    catalog:expect.objectContaining({ checkout:[{ code:"B2B1-BCBB0235",group:"fpx",label:"BizChannel@CIMB" }] }) }));
+  rpc.mockClear();
+  send.mockRejectedValueOnce(new Error("Network error"));
+  expect(await service.discoverMethods(integration, true)).toEqual({ methods_sync:"failed" });
+  expect(rpc).toHaveBeenCalledWith("methods_begin",{ integration_id:integration,only_if_due:true });
+  expect(rpc).toHaveBeenCalledWith("methods_fail",{ integration_id:integration,revision:1,claim:"claim" });
+  expect(rpc.mock.calls.map(([action]) => action)).not.toContain("methods_finish");
+});
+
+it("shows collection-only methods and inactive routes without allowing direct checkout or a live sandbox simulator",()=>{
+  const collection = { payment_methods:[
+    { code:"billplz",name:"Billplz",active:true },{ code:"future",name:"Future method",active:true },
+    { code:"fpx",name:"Online banking",active:true },
+  ] };
+  const gateways = { payment_gateways:[
+    { code:"BP-FKR01",category:"billplz",active:true },{ code:"MB2U0227",category:"fpx",active:false },
+    { code:"TEST0001",category:"fpx",active:true },
+  ] };
+  const sandbox = billplzPaymentMethods(collection,gateways,"staging");
+  expect(sandbox.categories.find(row => row.key === "collection-future")).toMatchObject({ label:"Future method",routes:[] });
+  expect(sandbox.categories.find(row => row.key === "fpx_personal").routes).toContainEqual(
+    expect.objectContaining({ code:"MB2U0227",active:false }));
+  expect(sandbox.checkout.map(row => row.code)).toContain("BP-FKR01");
+  const live = billplzPaymentMethods(collection,gateways,"production");
+  expect(live.categories.map(row => row.key)).not.toContain("simulator");
+  expect(live.checkout).toEqual([]);
+});

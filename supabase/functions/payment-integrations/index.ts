@@ -35,10 +35,14 @@ Deno.serve(async (request) => {
       if (!paymentId.test(claim)) return json({ error: "Forbidden" }, 403);
       const { data, error } = await service.rpc("feedx_payment_claim_tick", { p_token: claim });
       if (error) return json({ error: "Forbidden" }, 403);
-      const results = await Promise.allSettled(data.map((id: string) => payments.reconcile(id, null, undefined)));
+      const [results, methodSync] = await Promise.all([
+        Promise.allSettled(data.map((id: string) => payments.reconcile(id, null, undefined))),
+        payments.refreshDueMethods().catch(() => ({ synced: 0, failures: 1 })),
+      ]);
       const failures = results.filter(result => result.status === "rejected").length;
       if (failures) console.warn("Payment reconciliation temporarily unavailable", { failures });
-      return json({ checked: results.length, failures });
+      if (methodSync.failures) console.warn("Billplz capability synchronization incomplete", { failures: methodSync.failures });
+      return json({ checked: results.length, failures, methods_synced: methodSync.synced, methods_failed: methodSync.failures });
     }
     if (!["/admin/test", "/admin/reconcile", "/admin/methods"].includes(path)) return json({ error: "Unavailable" }, 404);
     const authorization = request.headers.get("authorization") ?? "";
@@ -61,8 +65,8 @@ Deno.serve(async (request) => {
     const { data, error } = await admin.rpc("feedx_payment_admin", { p_action: "authorize", p_data: { legal_entity_id: input.legal_entity_id } });
     const id = data?.entities?.[0]?.integration_id;
     if (error || !id) return json({ error: "Payment Integrations permission is required" }, 403);
-    if (path === "/admin/methods") return json(await payments.discoverMethods(id));
-    if (path === "/admin/test") await payments.test(id);
+    if (path === "/admin/methods") return json(await payments.discoverMethods(id, input.only_if_due === true));
+    if (path === "/admin/test") return json(await payments.test(id));
     else {
       if (!paymentId.test(input.attempt_id ?? "")) return json({ error: "Select a transaction" }, 400);
       await payments.reconcile(input.attempt_id, id, input.provider_id || undefined, input.close === true);

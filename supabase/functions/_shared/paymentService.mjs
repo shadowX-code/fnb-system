@@ -41,6 +41,23 @@ export function paymentService(rpc, options = {}) {
     }
     return worker("observe", { ...observation, confirmation_source: confirmationSource });
   }
+  async function syncMethods(integration_id, { onlyIfDue = false, verifiedTerms = null } = {}) {
+    const claim = await worker("methods_begin", {
+      integration_id, only_if_due: onlyIfDue, ...(verifiedTerms && { revision: verifiedTerms.revision }),
+    });
+    if (!claim.claim) return { methods_sync: "skipped" };
+    const scope = { integration_id, revision: claim.revision, claim: claim.claim };
+    try {
+      const terms = verifiedTerms ?? await worker("test", { integration_id });
+      if (terms.revision !== claim.revision) throw Error("Payment configuration changed");
+      const catalog = await getAdapter(terms, send).discoverMethods({ verifyCollection: !verifiedTerms });
+      await worker("methods_finish", { ...scope, catalog });
+      return { methods_sync: "synced" };
+    } catch {
+      await worker("methods_fail", scope);
+      return { methods_sync: "failed" };
+    }
+  }
   return {
     async start(programme, code, lookup, publicShop = false, gatewayCode = null, corporate = false, agentOrder = undefined) {
       if (!callbackBase || !makeReturnUrl || !describeOrder) throw Error("Hosted checkout is not configured");
@@ -75,12 +92,19 @@ export function paymentService(rpc, options = {}) {
     async test(integration_id) {
       const terms = await worker("test", { integration_id });
       await getAdapter(terms, send).testConnection();
-      return worker("test_finish", { integration_id, revision: terms.revision });
+      await worker("test_finish", { integration_id, revision: terms.revision });
+      return { verified: true, ...await syncMethods(integration_id, { verifiedTerms: terms }) };
     },
-    async discoverMethods(integration_id) {
-      const terms = await worker("test", { integration_id });
-      const catalog = await getAdapter(terms, send).discoverMethods();
-      return worker("methods_finish", { integration_id, revision: terms.revision, catalog });
+    async discoverMethods(integration_id, onlyIfDue = false) {
+      return syncMethods(integration_id, { onlyIfDue });
+    },
+    async refreshDueMethods() {
+      const ids = await worker("methods_due", {});
+      const results = await Promise.allSettled(ids.map(id => syncMethods(id, { onlyIfDue: true })));
+      return {
+        synced: results.filter(result => result.status === "fulfilled" && result.value.methods_sync === "synced").length,
+        failures: results.filter(result => result.status === "rejected" || result.value.methods_sync === "failed").length,
+      };
     },
     async reconcile(attempt_id, integration_id, provider_id, close = false) {
       return reconcile(await worker("inspect", { attempt_id, integration_id }), provider_id, { close });

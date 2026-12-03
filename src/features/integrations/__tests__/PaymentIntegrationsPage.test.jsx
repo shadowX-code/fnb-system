@@ -3,13 +3,23 @@ import { afterEach, expect, it, vi } from "vitest";
 import PaymentIntegrationsPage from "../PaymentIntegrationsPage.jsx";
 import * as payments from "../../../services/paymentIntegrationService.js";
 
-const entity = { id:"entity", name:"Idamans", active:true, integration_id:"merchant", verified_at:"2026-12-01", enabled:true };
+const entity = { id:"entity", name:"Idamans", active:true, integration_id:"merchant", verified_at:"2026-12-01", enabled:true,
+  methods_discovered_at:new Date().toISOString(), checkout_gateway_codes:[] };
+const merchantMethods = {
+  gateways_verified:true, checkout:[{ code:"BANK1",group:"fpx",label:"Example Bank" }],
+  categories:[
+    { key:"fpx_personal",label:"FPX Personal Banking",methods:[{ active:true }],
+      routes:[{ code:"BANK1",label:"Example Bank",active:true,collection_enabled:true }] },
+    { key:"card",label:"Credit/Debit Card",methods:[{ active:false }],
+      routes:[{ code:"CARD1",label:"Example Card",active:true,collection_enabled:false }] },
+  ],
+};
 const verified = { id:"payment", number:"ID-1", programme_id:"programme", order_id:"order", channel:"direct",
   status:"verified", kind:"payment", method:"online_payment", provider_state:"paid", attempt_id:"attempt", amount:13.9 };
 const submitted = { id:"evidence", number:"AG-CS-1", programme_id:"programme", settlement_id:"statement", channel:"consignment",
   status:"submitted", kind:"payment", method:"bank_transfer", amount:80 };
 
-function mount(path = "/factory/agent-programme/payments", provider = true) {
+function mount(path = "/factory/agent-programme/payments", provider = true, configured = entity) {
   window.history.replaceState(null,"",path);
   const monitor = vi.spyOn(payments,"readAgentshipPayments").mockImplementation(async (action,input) => {
     if (action === "entities") return [entity];
@@ -18,7 +28,11 @@ function mount(path = "/factory/agent-programme/payments", provider = true) {
     if (action === "detail") return [verified,submitted].find(row => row.id === input.id);
     throw Error(action);
   });
-  vi.spyOn(payments,"readPaymentIntegrationSettings").mockResolvedValue({ can_manage:true,entities:[entity] });
+  vi.spyOn(payments,"readPaymentIntegrationSettings").mockImplementation(async (action, input) => ({
+    can_manage:true,environment:"staging",entities:[{
+      ...configured, ...(action === "save_methods" && { checkout_gateway_codes:input.codes, revision:2 }),
+    }, ...(!input ? [{ id:"secondary",name:"Another Legal Entity" }] : [])],
+  }));
   render(<PaymentIntegrationsPage auth={{ hasPermission:key => key === "factory_agents.view" || (provider && key === "roles.view") }} />);
   return monitor;
 }
@@ -38,9 +52,9 @@ it("opens the selected-month exceptions in Transactions and links an issued cons
 
 it("keeps the legacy link on Settings and renders empty credential inputs only in edit mode", async () => {
   mount("/system/settings/payment-integrations");
-  expect(await screen.findByRole("heading",{ name:"Credentials" })).toBeTruthy();
+  expect(await screen.findByRole("heading",{ name:"Provider Connection" })).toBeTruthy();
   expect(document.querySelector('input[type="password"]')).toBeNull();
-  fireEvent.click(screen.getByRole("button",{ name:"Edit" }));
+  fireEvent.click(screen.getByRole("button",{ name:"Edit Credentials" }));
   expect([...document.querySelectorAll('input[type="password"]')].map(field => field.value)).toEqual(["",""]);
   fireEvent.click(screen.getByRole("button",{ name:"Cancel" }));
   expect(document.querySelector('input[type="password"]')).toBeNull();
@@ -53,4 +67,42 @@ it("allows Agentship staff to inspect payments with no provider settings access"
   expect(screen.queryByRole("button",{ name:"Reconcile" })).toBeNull();
   expect(screen.queryByRole("tab",{ name:"Settings" })).toBeNull();
   expect(payments.readPaymentIntegrationSettings).not.toHaveBeenCalled();
+});
+
+
+it("keeps one Legal Entity selector and the same selection through repeated tab switches", async () => {
+  mount();
+  const selector = await screen.findByRole("button",{ name:"Legal Entity",exact:true });
+  await screen.findByText("Verified collections");
+  fireEvent.click(selector);
+  fireEvent.click(await screen.findByRole("option",{ name:"Another Legal Entity" }));
+  for (const name of Array.from({ length:8 }, () => ["Transactions","Settings","Overview"]).flat()) {
+    fireEvent.click(screen.getByRole("tab",{ name,exact:true }));
+    expect(screen.getAllByRole("button",{ name:"Legal Entity",exact:true })).toEqual([selector]);
+    expect(selector.textContent).toContain("Another Legal Entity");
+  }
+  expect(new URLSearchParams(window.location.search).get("legalEntity")).toBe("secondary");
+});
+
+it("allows explicit verified preferences and keeps unavailable routes disabled", async () => {
+  mount("/factory/agent-programme/payments?paymentTab=settings", true, { ...entity, method_catalog:merchantMethods });
+  const active = await screen.findByRole("switch",{ name:"Enable Example Bank" });
+  expect(active.getAttribute("aria-checked")).toBe("false");
+  expect(screen.getByRole("switch",{ name:"Enable Example Card" }).disabled).toBe(true);
+  fireEvent.click(active);
+  fireEvent.click(screen.getByRole("button",{ name:"Save preferences" }));
+  const saved = await screen.findByRole("switch",{ name:"Enable Example Bank" });
+  expect(saved.getAttribute("aria-checked")).toBe("true");
+  expect(payments.readPaymentIntegrationSettings).toHaveBeenCalledWith("save_methods",expect.objectContaining({ codes:["BANK1"] }));
+});
+
+it("refreshes stale settings once on open and retains the expired snapshot on failure", async () => {
+  const sync = vi.spyOn(payments,"runPaymentProviderAction").mockResolvedValue({ methods_sync:"failed" });
+  mount("/factory/agent-programme/payments?paymentTab=settings", true, {
+    ...entity, method_catalog:merchantMethods, methods_discovered_at:"2025-12-01", methods_sync_failed_at:"2025-12-02",
+  });
+  expect(await screen.findByText("Capabilities expired")).toBeTruthy();
+  expect(await screen.findByText("Last sync failed")).toBeTruthy();
+  expect(screen.getByRole("switch",{ name:"Enable Example Bank" }).disabled).toBe(true);
+  expect(sync).toHaveBeenCalledExactlyOnceWith("methods",expect.objectContaining({ only_if_due:true }));
 });

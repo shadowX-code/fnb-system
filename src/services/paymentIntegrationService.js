@@ -22,6 +22,7 @@ export async function readAgentshipPayments(action, data = {}) {
 }
 
 export async function runPaymentProviderAction(action, body) {
-  const { error } = await supabase.functions.invoke("payment-integrations/admin/" + action, { body });
+  const { data, error } = await supabase.functions.invoke("payment-integrations/admin/" + action, { body });
   if (error) throw new Error("Billplz could not verify the connection or transaction. Check the sandbox collection and bill reference.");
+  return data;
 }
