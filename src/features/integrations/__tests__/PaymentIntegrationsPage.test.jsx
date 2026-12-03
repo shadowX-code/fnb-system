@@ -96,6 +96,34 @@ it("allows explicit verified preferences and keeps unavailable routes disabled",
   expect(payments.readPaymentIntegrationSettings).toHaveBeenCalledWith("save_methods",expect.objectContaining({ codes:["BANK1"] }));
 });
 
+it("keeps grouped gateways editable and distinguishes route discovery from payment UAT", async () => {
+  const card = { code:"CARD2",label:"Hosted Card",active:true,collection_enabled:true };
+  mount("/factory/agent-programme/payments?paymentTab=settings", true, {
+    ...entity,
+    method_catalog:{
+      ...merchantMethods,
+      checkout:[...merchantMethods.checkout,card],
+      categories:[
+        { ...merchantMethods.categories[1],routes:[...merchantMethods.categories[1].routes,card] },
+        { key:"e_wallet",label:"E-Wallet",methods:[],routes:[] },
+      ],
+    },
+  });
+  const disclosure = await screen.findByRole("button",{ name:"Credit/Debit Card" });
+  expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("button",{ name:"E-Wallet" })).toBeNull();
+  expect(screen.queryByText("0 selected")).toBeNull();
+  expect(screen.getByText("1 route confirmed")).toBeTruthy();
+  expect(screen.getByText(/Payment UAT requires a completed test payment/)).toBeTruthy();
+  fireEvent.click(disclosure);
+  expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("switch",{ name:"Enable Example Card" }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("switch",{ name:"Enable Hosted Card" }));
+  expect(screen.getByText("1 selected")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{ name:"Discard changes" }));
+  expect(screen.getByRole("switch",{ name:"Enable Hosted Card" }).getAttribute("aria-checked")).toBe("false");
+});
+
 it("refreshes stale settings once on open and retains the expired snapshot on failure", async () => {
   const sync = vi.spyOn(payments,"runPaymentProviderAction").mockResolvedValue({ methods_sync:"failed" });
   mount("/factory/agent-programme/payments?paymentTab=settings", true, {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight, Ellipsis, RefreshCw } from "lucide-react";
+import { Banknote, Building2, ChevronRight, CreditCard, Ellipsis, FlaskConical, Landmark, QrCode, RefreshCw, Wallet } from "lucide-react";
 import ConfirmDialog from "../../components/feedback/ConfirmDialog.jsx";
 import Modal from "../../components/feedback/Modal.jsx";
 import AdminFormField from "../../components/forms/AdminFormField.jsx";
@@ -16,6 +16,14 @@ const expiresAfter = 24 * 60 * 60 * 1000;
 const categoryLabels = {
   fpx_personal:"FPX Personal Banking", fpx_business:"FPX Business Banking",
   card:"Credit/Debit Card", duitnow_qr:"DuitNow QR", e_wallet:"E-Wallet", simulator:"Sandbox Simulator",
+};
+const categoryIcons = {
+  fpx_personal: Landmark,
+  fpx_business: Building2,
+  card: CreditCard,
+  duitnow_qr: QrCode,
+  e_wallet: Wallet,
+  simulator: FlaskConical,
 };
 
 function capabilityAge(configured) {
@@ -49,33 +57,48 @@ function PaymentMethods({ configured, environment, canManage, busy, perform }) {
   const changed = selected.length !== explicitCodes.length || selected.some(code => !explicitCodes.includes(code));
 
   function routingAvailable(route) { return verified && choices.has(route.code); }
-  function routeStatus(route) {
-    if (!catalog) return "Awaiting sync";
-    if (!verified) return expired ? "Expired" : "Unverified";
-    if (!route.collection_enabled) return "Collection disabled";
-    return routingAvailable(route) ? "Verified" : "Inactive";
-  }
   function availability(row) {
-    if (!catalog) return "Awaiting sync";
-    if (row.route) return row.collection_enabled
-      ? row.active ? "Available" : "Gateway inactive"
-      : "Collection disabled";
-    if (row.methods.some(item => item.active) || row.routes.some(item => item.collection_enabled)) return "Collection enabled";
-    return row.methods.length ? "Collection disabled" : "Not offered for this collection";
+    if (!catalog) return { label:"Awaiting sync", available:false };
+    if (row.route) {
+      if (!row.collection_enabled) return { label:"Collection disabled", available:false };
+      if (!row.active) return { label:"Gateway inactive", available:false };
+    } else if (!row.methods.some(item => item.active) && !row.routes.some(item => item.collection_enabled)) {
+      return { label:row.methods.length ? "Collection disabled" : "Not offered for this collection", available:false };
+    }
+    return { label:row.route ? "Available" : "Collection enabled", available:true };
   }
   function routing(row) {
-    if (row.route) return routeStatus(row);
-    if (!catalog) return "Awaiting sync";
-    if (expired) return "Expired";
-    if (!verified) return "Unverified";
-    const count = row.routes.filter(routingAvailable).length;
-    return count ? `${count} verified` : "No active direct route";
+    if (!availability(row).available) return "—";
+    if (expired) return <Badge tone="warning">Snapshot expired</Badge>;
+    if (!verified) return <Badge tone="neutral">Routing unconfirmed</Badge>;
+    const count = (row.route ? [row] : row.routes).filter(routingAvailable).length;
+    if (!count) return "Unavailable";
+    const label = row.route || row.routes.length === 1 ? "Route confirmed"
+      : `${count} ${count === 1 ? "route" : "routes"} confirmed`;
+    return <Badge tone="success">{label}</Badge>;
   }
   function preference(route) {
     const checked = selected.includes(route.code);
     return <ToggleField density="compact" ariaLabel={`Enable ${route.label}`} checked={checked}
       disabled={Boolean(busy) || !canManage || expired || (!checked && !routingAvailable(route))}
       onChange={enable => setSelected(current => enable ? [...current,route.code] : current.filter(code => code !== route.code))} />;
+  }
+  function methodName(row) {
+    if (row.route) return <span className="flex min-h-9 items-center pl-6 type-body-sm text-text-secondary">{row.label}</span>;
+    const Icon = categoryIcons[row.key] ?? Banknote;
+    const isOpen = expanded.includes(row.key);
+    const canExpand = row.routes.length > 1;
+    const name = <span className="flex min-h-9 w-fit items-center gap-2 text-left type-body-sm font-semibold">
+      <Icon size={16} className="shrink-0 text-text-secondary" aria-hidden="true" />
+      <span>{row.label}</span>
+      {canExpand && <ChevronRight size={15} className={`shrink-0 text-text-secondary ${isOpen ? "rotate-90" : ""}`} aria-hidden="true" />}
+    </span>;
+    if (!canExpand) return name;
+    return <button type="button" className="btn-ghost flex items-center p-0" aria-expanded={isOpen}
+      onClick={() => setExpanded(current => current.includes(row.key)
+        ? current.filter(key => key !== row.key) : [...current,row.key])}>
+      {name}
+    </button>;
   }
 
   return <AdminSettingsSection title="Payment Methods" action={canManage && configured.integration_id &&
@@ -84,7 +107,7 @@ function PaymentMethods({ configured, environment, canManage, busy, perform }) {
       <RefreshCw size={15} aria-hidden="true" />{busy === "methods" || busy === "test" ? "Syncing Billplz…" : "Sync Billplz"}
     </button>}>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 type-caption text-text-secondary">
-      <span>{configured.methods_discovered_at ? `Last successful sync ${formatOperationalMoment(configured.methods_discovered_at)}` : "No successful sync yet"}</span>
+      <span>{configured.methods_discovered_at ? `Last provider sync ${formatOperationalMoment(configured.methods_discovered_at)}` : "No successful provider sync yet"}</span>
       {catalog && age >= refreshAfter && <Badge tone="warning">{expired ? "Capabilities expired" : "Refresh due"}</Badge>}
       {configured.methods_sync_failed_at && <Badge tone="danger">Last sync failed</Badge>}
     </div>
@@ -94,22 +117,21 @@ function PaymentMethods({ configured, environment, canManage, busy, perform }) {
     {!configured.verified_at && <p className="type-body-sm text-text-secondary">Verify the merchant connection to sync payment methods.</p>}
     <FactoryDataSurface>
       <FactoryTable rowKey={row => row.key} rows={rows} mobileLayout="stack" columns={[
-        { key:"method", label:"Payment Method", render:row => row.route ? <span className="sm:pl-5">{row.label}</span>
-          : row.routes.length > 1 ? <button type="button" className="btn-ghost min-h-8 gap-1 px-1 text-left font-semibold"
-            aria-expanded={expanded.includes(row.key)} onClick={() => setExpanded(current => current.includes(row.key)
-              ? current.filter(key => key !== row.key) : [...current,row.key])}>
-            <ChevronRight size={15} aria-hidden="true" className={expanded.includes(row.key) ? "rotate-90" : ""} />{row.label}
-          </button> : <strong>{row.label}</strong> },
-        { key:"availability", label:"Provider Availability", render:row => <span className="type-body-sm">{availability(row)}</span> },
-        { key:"routing", label:"Direct Routing", render:row => <Badge tone={(row.route ? routingAvailable(row) : row.routes.some(routingAvailable)) ? "success" : "neutral"}>
-          {routing(row)}
-        </Badge> },
-        { key:"preference", label:"Enabled", render:row => row.route ? preference(row)
-          : row.routes.length === 1 ? preference(row.routes[0])
-            : row.routes.length > 1 ? <span className="type-caption">{row.routes.filter(route => selected.includes(route.code)).length} selected</span> : "—" },
+        { key:"method", label:"Payment Method", render:methodName },
+        { key:"availability", label:"Provider Availability", render:row => <span className="type-body-sm">{availability(row).label}</span> },
+        { key:"routing", label:"Direct Routing", render:routing },
+        { key:"preference", label:"Enabled", render:row => {
+          if (row.route) return preference(row);
+          if (row.routes.length === 1) return preference(row.routes[0]);
+          const count = row.routes.filter(route => selected.includes(route.code)).length;
+          return count ? <span className="type-body-sm">{count} selected</span> : "—";
+        } },
       ]} />
     </FactoryDataSurface>
-    <p className="type-body-sm text-text-secondary">These preferences control FeedX direct routing. Billplz hosted checkout uses the settings on the collection.</p>
+    <div className="space-y-1 type-body-sm text-text-secondary">
+      <p>Provider availability shows the methods Billplz reports for this collection. Direct routing shows which gateways FeedX can route to. Payment UAT requires a completed test payment.</p>
+      <p>Enabled preferences apply to FeedX direct routing. Billplz hosted checkout uses the settings on the collection.</p>
+    </div>
     {canManage && changed && <div className="flex flex-wrap gap-2">
       <button type="button" className="btn-primary" disabled={Boolean(busy) || expired}
         onClick={() => void perform("save_methods", { codes:selected })}>Save preferences</button>
@@ -172,9 +194,7 @@ export default function PaymentIntegrationSettings({ configured, environment, ca
   const checkoutAction = configured.enabled ? "disable" : "enable";
   return <>
     {error && !editing && <p role="alert" className="type-body-sm text-danger">{error}</p>}
-    <AdminSettingsSection title="Provider Connection" status={<Badge tone={configured.verified_at ? "success" : "neutral"}>
-      {configured.verified_at ? "Verified" : configured.integration_id ? "Unverified" : "Setup required"}
-    </Badge>} action={canManage && <>
+    <AdminSettingsSection title="Provider Connection" action={canManage && <>
       <button className="btn-secondary" type="button" disabled={Boolean(busy) || !configured.integration_id}
         onClick={() => void perform("test")}>{busy === "test" ? "Testing connection…" : "Test Connection"}</button>
       <button className="btn-secondary" type="button" disabled={Boolean(busy) || !configured.active} onClick={() => setEditing(true)}>Edit Credentials</button>
@@ -189,12 +209,27 @@ export default function PaymentIntegrationSettings({ configured, environment, ca
         </div>
       </ActionMenu>
     </>}>
-      <AdminDetailGrid items={[
-        ["Provider","Billplz"],["Environment",environment === "staging" ? "Staging (Sandbox)" : null],
-        ["Collection ID",configured.merchant_reference],["Credentials",configuredLabel],
-        ["Last verified",configured.verified_at && formatOperationalMoment(configured.verified_at)],
-        ["Online checkout",<Badge tone={configured.enabled ? "success" : "neutral"}>{configured.enabled ? "Enabled" : "Disabled"}</Badge>],
-      ]} />
+      <div className="grid gap-3 lg:grid-cols-[auto_minmax(0,1fr)] lg:items-center lg:gap-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="grid size-10 shrink-0 place-items-center rounded-control bg-primary/10 text-primary-ink">
+            <Banknote size={21} aria-hidden="true" />
+          </span>
+          <div>
+            <p className="type-section-title font-bold">Billplz</p>
+            <Badge tone={configured.verified_at ? "success" : "neutral"}>
+              {configured.verified_at ? "Connection verified" : configured.integration_id ? "Connection unverified" : "Setup required"}
+            </Badge>
+          </div>
+        </div>
+        <div className="min-w-0 border-t border-border pt-3 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
+          <AdminDetailGrid items={[
+            ["Environment",environment === "staging" ? "Staging · Sandbox" : null],
+            ["Collection ID",configured.merchant_reference],["Credentials",configuredLabel],
+            ["Last verified",configured.verified_at && formatOperationalMoment(configured.verified_at)],
+            ["Online checkout",<Badge tone={configured.enabled ? "success" : "neutral"}>{configured.enabled ? "Enabled" : "Disabled"}</Badge>],
+          ]} />
+        </div>
+      </div>
     </AdminSettingsSection>
     <PaymentMethods key={configured.revision} configured={configured} environment={environment} canManage={canManage} busy={busy} perform={perform} />
     {editing && <Modal title="Edit Credentials" onClose={busy ? undefined : () => { setEditing(false); setError(""); }}
