@@ -46,7 +46,7 @@ export function stagingAgentEmailAccess(raw = "") {
 }
 
 export function createPortalIdentity({
-  issuer, authClient, createUser, lookup, allowsEmail = async () => true, passwordAuth,
+  issuer, authClient, createUser, lookup, allowsEmail = async () => true, passwordAuth, reportOtpFailure = () => {},
 }) {
   async function verifiedAccount(token, programme) {
     const payload = claims(token);
@@ -128,7 +128,12 @@ export function createPortalIdentity({
       }
       if (!challenge?.reservation) return;
       const { error } = await authClient().signInWithOtp({ email, options: { shouldCreateUser: false } });
-      if (!error) await passwordAuth.challenge(programme, email, purpose, "confirm", { reservation: challenge.reservation });
+      if (error) {
+        const code = /^[a-z0-9_]{1,64}$/.test(error.code ?? "") ? error.code : "unknown";
+        reportOtpFailure({ programme, purpose, code, status: Number.isInteger(error.status) ? error.status : null });
+        return;
+      }
+      await passwordAuth.challenge(programme, email, purpose, "confirm", { reservation: challenge.reservation });
     },
     async completePassword(programme, email, code, password, purpose) {
       if (!await passwordAuth.attempt(programme, email, "complete")) return "limited";

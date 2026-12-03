@@ -63,13 +63,13 @@ function normalizedEmail(email) {
   return email.trim().toLowerCase();
 }
 
-function readPasswordAuth(action, data) {
+function readPasswordAuth(action, data, minimumPasswordLength) {
   const fields = passwordFields[action];
   if (Object.keys(data).length !== fields.length || fields.some((field) => !Object.hasOwn(data, field))) throw Error();
   if ("purpose" in data && !passwordPurposes.has(data.purpose)) throw Error();
   if ("code" in data && (typeof data.code !== "string" || !/^\d{6}$/.test(data.code))) throw Error();
   if ("password" in data && (typeof data.password !== "string" || !data.password.isWellFormed() ||
-    [...data.password].length < 12 || new TextEncoder().encode(data.password).length > 72)) throw Error();
+    [...data.password].length < minimumPasswordLength || new TextEncoder().encode(data.password).length > 72)) throw Error();
   return { ...data, email: normalizedEmail(data.email) };
 }
 
@@ -193,12 +193,13 @@ export function createPortalHandler({
 
     if (Object.hasOwn(passwordFields, action)) {
       if (!programmes.has(programme)) return error(503, "unavailable", "Portal sign-in is unavailable for this programme.");
+      const minimumPasswordLength = programme === "idamans" ? 8 : 12;
       let data;
       try {
         if (url.search) throw Error();
-        data = readPasswordAuth(action, await readJson(request));
+        data = readPasswordAuth(action, await readJson(request), minimumPasswordLength);
       } catch {
-        return error(400, "invalid_request", "Check the sign-in details. Passwords must be at least 12 characters and at most 72 UTF-8 bytes.");
+        return error(400, "invalid_request", `Check the sign-in details. Passwords must be at least ${minimumPasswordLength} characters and at most 72 UTF-8 bytes.`);
       }
 
       let result;

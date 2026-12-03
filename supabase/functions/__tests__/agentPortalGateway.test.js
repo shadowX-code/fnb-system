@@ -5,7 +5,7 @@ import { createPortalHandler } from "../agent-portal-v1/handler.mjs";
 const base = "https://example.test/functions/v1/agent-portal-v1";
 const verified = { issuer: "https://identity.example.test/", subject: "person-1", email: "agent@example.test" };
 const auth = { authorization: "Bearer e30.e30.e30" };
-function setup() {
+function setup(programmes = new Set(["idamans"])) {
   const authenticate = vi.fn().mockResolvedValue(verified);
   const command = vi.fn().mockResolvedValue({ data: { state: "submitted" } });
   const startAuth = vi.fn().mockResolvedValue(undefined);
@@ -17,7 +17,7 @@ function setup() {
   const verifyStorefront = vi.fn().mockResolvedValue(undefined);
   const storefront = vi.fn().mockResolvedValue({ data: { items: [] } });
   const startStorefrontPayment = vi.fn().mockResolvedValue({ state: "pending" });
-  const handler = createPortalHandler({ programmes: new Set(["idamans"]), authenticate, startAuth, verifyAuth,
+  const handler = createPortalHandler({ programmes, authenticate, startAuth, verifyAuth,
     signInPassword, startPassword, completePassword, command, commerce, verifyStorefront, storefront, startStorefrontPayment });
   return { handler, authenticate, command, startAuth, verifyAuth, signInPassword, startPassword, completePassword,
     commerce, verifyStorefront, storefront, startStorefrontPayment };
@@ -98,7 +98,7 @@ describe("Agent Portal gateway", () => {
     const password = "  demo-password  ";
     expect((await handler(post("sign-in", { email, password }))).status).toBe(401);
     expect(signInPassword).toHaveBeenCalledExactlyOnceWith("idamans", "agent@example.test", password);
-    for (const invalid of ["12345678901", "é".repeat(37), "\ud800".repeat(12)]) {
+    for (const invalid of ["1234567", "é".repeat(37), "\ud800".repeat(8)]) {
       expect((await handler(post("sign-in", { email, password: invalid }))).status).toBe(400);
     }
     expect((await handler(post("start", { email, purpose: "legacy" }))).status).toBe(400);
@@ -114,6 +114,23 @@ describe("Agent Portal gateway", () => {
     expect(completePassword).toHaveBeenCalledExactlyOnceWith("idamans", "agent@example.test", "001234", password, "reset");
     startPassword.mockResolvedValueOnce("limited");
     expect((await handler(post("start", { email, purpose: "register" }))).status).toBe(429);
+  });
+
+  it("allows an eight-character Idamans password across Agent flows and keeps other programmes at twelve", async () => {
+    const { handler, signInPassword, completePassword } = setup(new Set(["idamans", "other"]));
+    const post = (programme, path, body) => handler(new Request(`${base}/${programme}/auth/password/${path}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    }));
+    const credentials = { email: "agent@example.test", password: "abcd1234" };
+    expect((await post("idamans", "sign-in", credentials)).status).toBe(401);
+    expect(signInPassword).toHaveBeenCalledWith("idamans", credentials.email, credentials.password);
+    for (const purpose of ["register", "setup", "reset"]) {
+      const input = { ...credentials, purpose, code: "012345" };
+      expect((await post("idamans", "complete", input)).status).toBe(401);
+      expect(completePassword).toHaveBeenCalledWith("idamans", input.email, input.code, input.password, purpose);
+      expect((await post("other", "complete", input)).status).toBe(400);
+    }
+    expect((await post("other", "sign-in", credentials)).status).toBe(400);
   });
 
   it("does not expose dependency errors or accept invalid product IDs", async () => {

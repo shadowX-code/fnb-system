@@ -19,6 +19,9 @@ const programmes = new Set(allowed ? (Deno.env.get("AGENT_PORTAL_ENABLED_PROGRAM
 const identity = createPortalIdentity({
   issuer: url ? new URL("/auth/v1", url).href : "",
   allowsEmail: staging ? testEmailAccess.allows : undefined,
+  reportOtpFailure: (details: { programme: string; purpose: string; code: string; status: number | null }) => {
+    console.warn("Agent OTP request failed at Supabase Auth", details);
+  },
   authClient: () => createClient(url, publicKey, opts).auth,
   createUser: (attributes: AdminUserAttributes) => service!.auth.admin.createUser(attributes),
   passwordAuth: {
