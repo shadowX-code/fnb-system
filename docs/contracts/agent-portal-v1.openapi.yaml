@@ -338,7 +338,7 @@ paths:
   /account/change:
     post:
       operationId: requestOwnAgentAccountChange
-      summary: Submit same-party membership identity or payout bank evidence for Admin review.
+      summary: Request a same-party profile or bank change, save the first bank account, or provide requested evidence.
       requestBody:
         required: true
         content:
@@ -346,8 +346,12 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [id, kind, proposed, evidence, evidence_mime]
+              required: [id, kind]
+              oneOf:
+                - required: [proposed]
+                - required: [provide_evidence, evidence, evidence_mime]
               properties:
+                provide_evidence: { const: true }
                 id: { $ref: '#/components/schemas/Id' }
                 kind: { enum: [identity, bank] }
                 proposed:
@@ -356,6 +360,7 @@ paths:
                       additionalProperties: false
                       required: [legal_name]
                       properties:
+                        kind: { enum: [individual, business] }
                         legal_name: { type: string, maxLength: 160 }
                         business_name: { type: [string, 'null'], maxLength: 160 }
                         registration_number: { type: [string, 'null'], maxLength: 80 }
@@ -378,7 +383,7 @@ paths:
   /account/email:
     post:
       operationId: requestVerifiedAgentEmailChange
-      summary: Request native six-digit email change codes at both eligible addresses.
+      summary: Request a six-digit code at the current address and a native confirmation link at the new address.
       requestBody:
         required: true
         content:
@@ -403,7 +408,7 @@ paths:
   /account/email/verify:
     post:
       operationId: verifyAgentEmailChange
-      summary: Verify the code from one inbox. The address changes after both inboxes have been verified.
+      summary: Verify the current-address code. Native link confirmation is also required before the address changes. The new-address code input remains compatible with previously issued codes.
       requestBody:
         required: true
         content:
@@ -1257,13 +1262,16 @@ components:
         effective_from: { type: string, format: date }
     PayoutDestination:
       type: object
-      required: [version_id, bank_name, account_holder, account_last4, approved_at]
+      required: [version_id, bank_name, account_holder, account_last4]
       properties:
         version_id: { $ref: '#/components/schemas/Id' }
         bank_name: { type: string }
         account_holder: { type: string }
         account_last4: { type: string, pattern: '^[0-9]{4}$' }
         approved_at: { type: string, format: date-time }
+        saved_directly: { type: boolean }
+        ownership_verified_at: { type: [string, 'null'], format: date-time }
+        recipient_reconciled_at: { type: [string, 'null'], format: date-time }
     AccountChange:
       type: object
       required: [id, kind, status, proposed, requested_at]
@@ -1277,6 +1285,11 @@ components:
         reviewed_at: { type: [string, 'null'], format: date-time }
         effective_from: { type: [string, 'null'], format: date }
         decision_note: { type: [string, 'null'] }
+        has_evidence: { type: boolean }
+        evidence_request_note: { type: [string, 'null'] }
+        saved_directly: { type: boolean }
+        ownership_verified_at: { type: [string, 'null'], format: date-time }
+        recipient_reconciled_at: { type: [string, 'null'], format: date-time }
     MembershipAccount:
       type: object
       required: [identity, bank, banks, history]

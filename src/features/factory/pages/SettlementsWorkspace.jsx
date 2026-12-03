@@ -260,7 +260,7 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
       if (!isTransfer) { open(null); return; }
       void run(async () => {
         const result = await factoryService.factoryAgentshipSettlements(programme,"payout_destination",{ family:"rewards",agent_id:row.agent_id });
-        if (!result.destination) throw Error("This agent needs an approved payout bank account for the current membership identity.");
+        if (!result.destination) throw Error(result.bank_change_pending ? "A bank account change is pending review." : "This Agent needs a bank account for the current profile.");
         return result.destination;
       }, open);
     } };
@@ -337,7 +337,7 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
           { key:"amount",label:"Monthly total",align:"right",render:r => <><strong>{money(r.amount)}</strong>
             {r.status === "approved" && <small className="block text-text-secondary">{money(r.awaiting_payout)} pending</small>}</> },
           { key:"status",label:"Status",render:r => <><StatementBadge row={r} rewards />
-            {r.payout_destination_ready === false && <small className="block text-text-secondary">Bank approval required</small>}</> },
+            {r.payout_destination_ready === false && <small className="block text-text-secondary">{r.payout_bank_change_pending ? "Bank change under review" : "Bank account required"}</small>}</> },
           { key:"actions",label:"Actions",render:r => <FactoryRowActions onView={() => setDetailId(r.components[0].id)}
             primaryAction={payoutAction(r)} /> },
         ] : [

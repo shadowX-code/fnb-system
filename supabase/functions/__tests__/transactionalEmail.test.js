@@ -25,6 +25,20 @@ describe("Multi-brand mail",()=>{
   const [old,next]=authMessages({user:{...staff,new_email:"next@example.test"},email_data:{...data,email_action_type:"email_change",token_new:"99999999",token_hash_new:"current-hash"}},env);
   expect(old.text).toContain("token=current-hash");expect(next.text).toContain("token=hash-fixture");expect(next.to).toBe("next@example.test");
  });
+ it("sends an Agent OTP only to the current address and a native link to the new address",()=>{
+  const [old,next]=authMessages({user:{...agent,new_email:"next@example.test"},email_data:{
+    ...data,email_action_type:"email_change",token_new:"999999",token_hash_new:"current-hash",
+    redirect_to:"https://untrusted.example.test/",
+  }},env);
+  expect(old.to).toBe(agent.email);
+  expect(old.text).toContain("012345");
+  expect(old.text).not.toContain("token=");
+  expect(next.to).toBe("next@example.test");
+  expect(next.text).toContain("https://qa.example.test/auth/v1/verify?token=hash-fixture&type=email_change");
+  expect(next.text).toContain(encodeURIComponent("https://partner.example.test/portal/profile"));
+  expect(next.text).not.toContain("999999");
+  expect(next.text).not.toContain("untrusted");
+ });
  it("renders verified guest updates for Idamans without an Agent sign-in or tracking bearer",()=>{
   const order={brand:"idamans",email:"buyer@example.test",order_number:"ID-123",state:"verified"};
   const payment=workflowMessage({...order,topic:"shop_payment"},env.origins.idamans[0]);

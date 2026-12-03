@@ -42,11 +42,17 @@ export function authMessages({user,email_data:d}, {supabaseUrl, origins, agentPu
     let template;
     if (!to || /[\r\n,;]/.test(to)) throw Error("Invalid recipient");
     if (type.endsWith("_notification")) template=render(brand,title,"If you did not make this change, contact your account administrator.");
+    else if (brand==="idamans" && type==="email_change" && to===user.new_email) {
+      if (!hash) throw Error("Missing email confirmation token");
+      const redirect=new URL("/portal/profile",origins.idamans[0]);
+      const url=new URL("/auth/v1/verify",supabaseUrl);
+      url.search=new URLSearchParams({token:hash,type:"email_change",redirect_to:redirect.href}).toString();
+      template=render(brand,title,"Verify the code sent to your current address, then confirm this new address. Your existing sign-in stays active until both are verified.",{url:url.href,action:"Confirm new email address"});
+    }
     else if ((brand==="idamans" && ["magiclink","signup","email","recovery","email_change"].includes(type)) || type==="reauthentication") {
       if (!(brand==="idamans" ? /^\d{6}$/ : /^\d{6,10}$/).test(token)) throw Error("Missing verification code");
       if (brand==="idamans" && type==="email_change") {
-        const inbox = to===user.email ? "current" : "new";
-        template=render(brand,title,"Enter this six-digit code for your "+inbox+" email address in Agent Portal. Never share it with anyone.",{code:token});
+        template=render(brand,title,"Enter this six-digit code for your current address in Agent Portal. Never share it with anyone.",{code:token});
         return {brand,to,...template};
       }
       const agentTitle={register:"Verify your Agent registration",setup:"Set your Agent password",reset:"Reset your Agent password"};

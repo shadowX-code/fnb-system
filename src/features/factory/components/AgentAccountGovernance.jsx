@@ -9,22 +9,21 @@ import { factoryService } from "../../../services/factoryService.js";
 import { FactoryEvidenceGrid, FactoryEvidenceSection } from "./FactoryEvidencePresentation.jsx";
 
 const extension = { "image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf" };
-const requestTypes = { identity: "Membership identity", bank: "Payout bank account" };
+const requestTypes = { identity: "Agent Profile", bank: "Payout bank account" };
 export const accountChangeType = kind => requestTypes[kind] || "Account change";
 
-export function AccountChangeBadge({ status }) {
+export function AccountChangeBadge({ status, savedDirectly }) {
   const [label, tone] = { pending: ["Pending review", "amber"], approved: ["Approved", "green"], rejected: ["Rejected", "red"] }[status] || ["Unavailable", "gray"];
-  return <StatusBadge status={label} tone={tone} />;
+  return <StatusBadge status={status === "approved" && savedDirectly ? "Saved" : label} tone={tone} />;
 }
 
 function identityFields(identity) {
   return [
     { label: "Account Type", value: identity.kind === "business" ? "Business" : "Individual" },
-    { label: "Legal Name", value: identity.legal_name },
     ...(identity.kind === "business" ? [
-      { label: "Business Name", value: identity.business_name },
+      { label: "Registered Business Name (as per SSM)", value: identity.business_name || identity.legal_name },
       { label: "Registration Number", value: identity.registration_number },
-    ] : []),
+    ] : [{ label: "Legal Name (as per NRIC)", value: identity.legal_name }]),
   ];
 }
 
@@ -56,7 +55,7 @@ export function PayoutDestinationDetails({ programme, bank, version }) {
   }
 
   return <FactoryEvidenceSection headingAs="h3" title="Payout Bank Account">
-    <FactoryEvidenceGrid items={bankFields(bank)} />
+    <FactoryEvidenceGrid items={[...bankFields(bank), { label: "Verification", value: bank.ownership_verified_at ? "Ownership verified" : bank.recipient_reconciled_at ? "Recipient reconciled" : "Recipient reconciliation required" }]} />
     {version && <button type="button" className="btn-secondary" disabled={busy} onClick={reveal}>
       {busy ? "Loading…" : number ? "Hide Account Number" : "Reveal Account Number"}
     </button>}
@@ -110,10 +109,12 @@ export function MembershipChangeReview({ record, programme, today, manage, onClo
   }
 
   return <Drawer width="md" title={accountChangeType(record.kind)} description={[record.reference_code, record.name].filter(Boolean).join(" · ") || "Agent"}
-    status={<AccountChangeBadge status={record.status} />} onClose={busy ? undefined : onClose}
+    status={<AccountChangeBadge status={record.status} savedDirectly={record.saved_directly} />} onClose={busy ? undefined : onClose}
     footer={canDecide && <>
       <button className="btn-secondary" type="button" disabled={busy || !reason.trim()} onClick={() => void decide("reject")}>Reject</button>
-      <button className="btn-primary" type="button" disabled={busy || !checked || (isIdentity && (!sameParty || !effective))}
+      {!record.has_evidence && <button className="btn-secondary" type="button" disabled={busy || !reason.trim()}
+        onClick={() => void decide("request_evidence")}>Request Evidence</button>}
+      <button className="btn-primary" type="button" disabled={busy || ((record.has_evidence || record.evidence_request_note) && !checked) || (isIdentity && (!sameParty || !effective))}
         onClick={() => void decide("approve")}>{busy ? "Working…" : "Approve"}</button>
     </>}>
     {isIdentity ? <>
@@ -131,16 +132,17 @@ export function MembershipChangeReview({ record, programme, today, manage, onClo
         ...(record.reviewed_at ? [{ label: "Reviewed", value: formatOperationalMoment(record.reviewed_at) }] : []),
         ...(record.effective_from ? [{ label: "Effective Date", value: record.effective_from }] : []),
       ]} />
-      {manage && <button type="button" className="btn-secondary" disabled={busy} onClick={() => void download()}>Download Supporting Document</button>}
+      {record.evidence_request_note && <p className="type-body-sm text-text-secondary">Evidence requested: {record.evidence_request_note}</p>}
+      {manage && record.has_evidence && <button type="button" className="btn-secondary" disabled={busy} onClick={() => void download()}>Download Supporting Document</button>}
       {canDecide && <div className="space-y-3 type-body-sm">
-        <label className="flex items-start gap-2"><input type="checkbox" disabled={!downloaded || busy} checked={checked}
-          onChange={event => setChecked(event.target.checked)} />{isIdentity ? "I verified the supporting document." : "I verified ownership of this bank account against the applicant or current membership identity."}</label>
+        {record.has_evidence && <label className="flex items-start gap-2"><input type="checkbox" disabled={!downloaded || busy} checked={checked}
+          onChange={event => setChecked(event.target.checked)} />{isIdentity ? "I verified the supporting document." : "I verified ownership of this bank account against the applicant or current membership identity."}</label>}
         {isIdentity && <>
           <label className="flex items-start gap-2"><input type="checkbox" disabled={busy} checked={sameParty}
             onChange={event => setSameParty(event.target.checked)} />I verified this is the same legal party. The Factory Customer, liabilities, inventory custody and rewards stay with this membership.</label>
           <DatePickerField label="Effective Date" minDate={today} value={effective} onChange={setEffective} disabled={busy} />
         </>}
-        <Field label="Decision Note" helper="Required for rejection. The agent can see this note.">
+        <Field label="Decision Note" helper="Required when requesting evidence or rejecting. The Agent can see this note.">
           <textarea className="control w-full" maxLength={500} disabled={busy} value={reason} onChange={event => setReason(event.target.value)} />
         </Field>
       </div>}
@@ -150,7 +152,7 @@ export function MembershipChangeReview({ record, programme, today, manage, onClo
   </Drawer>;
 }
 
-export function AgentAccountHistory({ programme, agent, manage, refresh }) {
+export function AgentAccountHistory({ programme, agent, agentCode, manage, refresh }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -162,19 +164,19 @@ export function AgentAccountHistory({ programme, agent, manage, refresh }) {
   }, [programme, agent, refresh]);
 
   return <>
-    <FactoryEvidenceSection headingAs="h3" title="Membership Identity">
+    <FactoryEvidenceSection headingAs="h3" title="Agent Profile">
       {error ? <p className="type-body-sm text-danger" role="alert">{error}</p> : data?.identity ?
-        <FactoryEvidenceGrid items={identityFields(data.identity)} /> :
+        <FactoryEvidenceGrid items={[{ label: "Agent ID", value: agentCode }, ...identityFields(data.identity)]} /> :
         <p className="type-body-sm text-text-secondary">{data ? "No approved identity yet." : "Loading membership identity…"}</p>}
     </FactoryEvidenceSection>
     {data?.bank ? <PayoutDestinationDetails key={data.bank.version_id} programme={programme} bank={data.bank}
       version={manage ? data.bank.version_id : null} />
       : <FactoryEvidenceSection headingAs="h3" title="Payout Bank Account">
-        <p className="type-body-sm text-text-secondary">{data ? "No approved payout destination for this membership identity." : "Loading bank status…"}</p>
+        <p className="type-body-sm text-text-secondary">{data ? "No payout bank account for this profile." : "Loading bank status…"}</p>
       </FactoryEvidenceSection>}
     <FactoryEvidenceSection headingAs="h3" title="Account Change History">
       {data?.history.length ? data.history.map(request => <AdminEvidenceDisclosure key={request.id} variant="accordion"
-        label={<span className="flex flex-wrap items-center gap-2">{accountChangeType(request.kind)} {request.reference_code && <span>{request.reference_code}</span>} <AccountChangeBadge status={request.status} /></span>}>
+        label={<span className="flex flex-wrap items-center gap-2">{accountChangeType(request.kind)} {request.reference_code && <span>{request.reference_code}</span>} <AccountChangeBadge status={request.status} savedDirectly={request.saved_directly} /></span>}>
         <FactoryEvidenceGrid items={[
           ...(request.kind === "identity" ? identityFields(request.proposed) : bankFields(request.proposed)),
           { label: "Requested", value: formatOperationalMoment(request.requested_at) },
