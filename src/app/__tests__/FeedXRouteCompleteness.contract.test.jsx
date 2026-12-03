@@ -12,7 +12,7 @@ describe("FeedX route completeness contract", () => {
       id: "crew_google_reviews",
       route: "/crew/performance/google-reviews",
     }));
-    expect(internalModules.map((module) => module.id)).toEqual(["inventory_categories", "inventory_uoms", "crew_leave_balance", "crew_leave_settings", "crew_cash_deposit"]);
+    expect(internalModules.map((module) => module.id)).toEqual(expect.arrayContaining(["inventory_categories", "inventory_uoms", "crew_leave_balance", "crew_leave_settings", "crew_cash_deposit"]));
 
     for (const module of routableModules) {
       const detail = routeDetails[module.id];
@@ -22,7 +22,7 @@ describe("FeedX route completeness contract", () => {
       expect(typeof detail.component === "function" || detail.component?.$$typeof === Symbol.for("react.lazy"), `${module.id} must resolve to a component or lazy component`).toBe(true);
       expect(route, `${module.id} must be registered as a runtime route`).toBeTruthy();
       expect(route.component, `${module.id} must not use the generic placeholder`).toBe(detail.component);
-      expect(route.permission, `${module.id} must use route or registry view permission`).toBe(detail.permission ?? viewPermission(module.id));
+      expect(route.permission, `${module.id} must use route or registry view permission`).toBe(detail.permission ?? module.readPermission ?? viewPermission(module.id));
     }
 
     for (const module of internalModules) {

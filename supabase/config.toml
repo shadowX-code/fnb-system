@@ -34,3 +34,25 @@ verify_jwt = false
 [functions.google-business]
 # OAuth callback verifies state/PKCE; Admin commands verify Auth plus outlet/permission scope.
 verify_jwt = false
+
+[functions.agent-portal-v1]
+# Validates environment-bound Supabase Auth tokens and the distinct Agent-only role before the service RPC.
+verify_jwt = false
+
+[functions.transactional-email]
+verify_jwt = false
+
+[functions.payment-integrations]
+verify_jwt = false
+
+[functions.agent-portal-v1]
+# Validates the environment-bound identity and programme in the handler.
+verify_jwt = false
+
+[functions.payment-integrations]
+# Validates Admin Auth, signed callbacks and scheduler grants in the handler.
+verify_jwt = false
+
+[functions.transactional-email]
+# Verifies signed provider events, hook requests and worker authorization.
+verify_jwt = false

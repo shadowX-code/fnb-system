@@ -841,9 +841,9 @@ export default function PurchaseInputPage({ store, setStore, ui, auth, masterDat
         <FieldLabel label="Category">
           <SelectField
             value={categoryFilter === "all" ? "" : categoryFilter}
-            placeholder="All categories"
+            placeholder="All"
             searchable
-            options={store.purchaseCategories.map((category) => ({ value: category.id, label: category.name }))}
+            options={[{ value: "", label: "All" }, ...store.purchaseCategories.map((category) => ({ value: category.id, label: category.name }))]}
             onChange={(nextValue) => setCategoryFilter(nextValue || "all")}
           />
         </FieldLabel>
@@ -851,7 +851,7 @@ export default function PurchaseInputPage({ store, setStore, ui, auth, masterDat
           <SelectField
             value={statusFilter === "all" ? "" : statusFilter}
             placeholder="All"
-            options={["Normal", "Warning", "High Risk", "Missing"].map((item) => ({ value: item, label: item === "Missing" ? "Missing History" : item }))}
+            options={[{ value: "", label: "All" }, ...["Normal", "Warning", "High Risk", "Missing"].map((item) => ({ value: item, label: item === "Missing" ? "Missing History" : item }))]}
             onChange={(nextValue) => setStatusFilter(nextValue || "all")}
           />
         </FieldLabel>

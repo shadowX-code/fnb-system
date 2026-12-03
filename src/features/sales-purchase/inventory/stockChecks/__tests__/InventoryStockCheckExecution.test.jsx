@@ -228,7 +228,7 @@ describe("Stock Check execution scoped read", () => {
     };
     const selectCategory = name => selectFilter("Category", name);
     const selectStatus = name => selectFilter("Status", name);
-    expect(screen.getByRole("button", { name: "Category" }).textContent).toContain("All Categories");
+    expect(screen.getByRole("button", { name: "Category" }).textContent).toBe("All");
     fireEvent.click(screen.getByRole("button", { name: /Dry Goods.*1 item/ }));
     selectCategory("Uncategorized");
     expect(screen.queryByRole("button", { name: /Dry Goods.*1 item/ })).toBeNull();
@@ -247,8 +247,8 @@ describe("Stock Check execution scoped read", () => {
     expect(shownRow.getByPlaceholderText("Optional note").value).toBe("Verified shelf");
     fireEvent.click(screen.getByRole("button", { name: "Submit & Publish Closing" }));
     expect(mocks.persist).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "Status" }).textContent).toContain("All Statuses");
-    expect(screen.getByRole("button", { name: "Category" }).textContent).toContain("All Categories");
+    expect(screen.getByRole("button", { name: "Status" }).textContent).toBe("All");
+    expect(screen.getByRole("button", { name: "Category" }).textContent).toBe("All");
     const uncountedRow = within(screen.getByRole("row", { name: /QA Uncategorised/ }));
     fireEvent.click(uncountedRow.getByRole("button", { name: "Skip" }));
     const skip = within(screen.getByRole("dialog", { name: "Skip stock check item" }));

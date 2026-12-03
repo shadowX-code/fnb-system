@@ -1,0 +1,156 @@
+import { paymentService } from "../_shared/paymentService.mjs";
+import { createClient, type AdminUserAttributes } from "https://esm.sh/@supabase/supabase-js@2.105.4";
+import { verifyVercelOidcToken } from "npm:@vercel/oidc@4.0.7";
+import { createPortalIdentity, stagingAgentEmailAccess } from "./identity.mjs";
+import { createPortalHandler } from "./handler.mjs";
+
+const url = Deno.env.get("SUPABASE_URL") || "";
+const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const publicKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
+const stagingHost = "ujkzdaaadnvcfayuldmh.supabase.co";
+const host = url ? new URL(url).hostname : "";
+const staging = host === stagingHost;
+const testEmailAccess = stagingAgentEmailAccess(Deno.env.get("AGENT_PORTAL_STAGING_TEST_EMAIL_SHA256"));
+// The Live release candidate carries the gateway without enabling Agent traffic.
+const allowed = staging && Boolean(key && publicKey) && testEmailAccess.enabled;
+const opts = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, flowType: "implicit" as const } };
+const service = allowed ? createClient(url, key, opts) : null;
+const programmes = new Set(allowed ? (Deno.env.get("AGENT_PORTAL_ENABLED_PROGRAMMES") || "").split(",").map((value) => value.trim()).filter(Boolean) : []);
+const identity = createPortalIdentity({
+  issuer: url ? new URL("/auth/v1", url).href : "",
+  allowsEmail: staging ? testEmailAccess.allows : undefined,
+  reportOtpFailure: (details: { programme: string; purpose: string; code: string; status: number | null }) => {
+    console.warn("Agent OTP request failed at Supabase Auth", details);
+  },
+  authClient: () => createClient(url, publicKey, opts).auth,
+  createUser: (attributes: AdminUserAttributes) => service!.auth.admin.createUser(attributes),
+  passwordAuth: {
+    async attempt(programme: string, email: string, operation: string) {
+      const { data, error } = await service!.rpc("factory_agent_portal_password_attempt", {
+        p_slug: programme, p_email: email, p_operation: operation,
+      });
+      if (error) throw Error("Agent password rate check failed.");
+      return data === true;
+    },
+    async challenge(programme: string, email: string, purpose: string, step: string,
+      evidence: { reservation?: string; fingerprint?: string } = {}) {
+      const { data, error } = await service!.rpc("factory_agent_portal_password_challenge", {
+        p_slug: programme, p_email: email, p_purpose: purpose, p_step: step,
+        p_reservation: evidence.reservation ?? null, p_fingerprint: evidence.fingerprint ?? null,
+      });
+      if (error) throw Error("Agent password challenge failed.");
+      return data;
+    },
+    async activeSession(programme: string, email: string, subject: string, session: string) {
+      const { data, error } = await service!.rpc("factory_agent_portal_password_session", {
+        p_slug: programme, p_email: email, p_subject: subject, p_session: session,
+      });
+      return !error && data === true;
+    },
+    update: (subject: string, attributes: AdminUserAttributes) => service!.auth.admin.updateUserById(subject, attributes),
+  },
+  lookup: async (programme: string, email: string, subject: string | null = null, issue = false) => {
+    const { data, error } = await service!.rpc("factory_agent_portal_auth_identity", {
+      p_slug: programme, p_email: email, p_subject: subject, p_issue: issue,
+    });
+    if (error) throw Error("Agent identity lookup failed.");
+    return data;
+  },
+});
+const payments = staging && service ? paymentService((p_action: string, p_data: object) =>
+  service.rpc("feedx_payment_worker", { p_action, p_data }), {
+  callbackBase: url + "/functions/v1/payment-integrations/callback/billplz",
+  makeReturnUrl: (code: string | null, publicShop: boolean, corporate: boolean, agentOrder?: { id: string }) => {
+    const origin = agentOrder ? "https://idamans-agent.vercel.app/portal/orders" : corporate ? "https://idamans-staging.vercel.app/track" : publicShop
+      ? "https://idamans-shop-staging.vercel.app/track" : "https://idamans-agent.vercel.app/shop";
+    const redirect = new URL(origin);
+    if (agentOrder) redirect.searchParams.set("id", agentOrder.id);
+    if (code) redirect.searchParams.set("ref", code);
+    redirect.searchParams.set("payment", "return");
+    return redirect.href;
+  },
+  describeOrder: (number: string) => "Idamans order " + number,
+}) : null;
+async function verifyStagingWorkload(token: string) {
+  if (!staging) throw Error();
+  await verifyVercelOidcToken(token, {
+    projectId: "prj_6OqDzpEHcAjqrx5NUzbcHuWEL02q",
+    ownerId: "team_4Xt5PL4r56PxeproAxgfJgqa",
+    environment: "production", // Primary target of the dedicated Staging project.
+    issuer: "https://oidc.vercel.com/shadowxs-projects-5e91a0d4",
+    audience: "https://vercel.com/shadowxs-projects-5e91a0d4",
+  });
+}
+
+Deno.serve(createPortalHandler({
+  programmes,
+  ...identity,
+  async changeEmail(programme: string, actor: { issuer: string; subject: string; email: string }, email: string, token: string) {
+    const attempt = await service!.rpc("factory_agent_portal_password_attempt", {
+      p_slug: programme, p_email: actor.email, p_operation: "start",
+    });
+    if (attempt.error) throw Error("Agent email rate check unavailable");
+    if (attempt.data !== true) return "limited";
+    if (!staging || !await testEmailAccess.allows(email) || email === actor.email.toLowerCase()) return;
+    const access = await service!.rpc("factory_agent_email_change_allowed", {
+      p_slug: programme, p_issuer: actor.issuer, p_subject: actor.subject, p_email: email,
+    });
+    if (access.error) throw Error("Agent email eligibility unavailable");
+    if (access.data !== true) return;
+    const endpoint = new URL("/auth/v1/user", url);
+    const response = await fetch(endpoint, {
+      method: "PUT",
+      headers: { apikey: publicKey, Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+      redirect: "error",
+      signal: AbortSignal.timeout(6500),
+    });
+    if (response.status === 429) return "limited";
+    if (response.status >= 500) throw Error("Agent email send unavailable");
+    // A generic acknowledgment does not disclose whether the destination already exists.
+  },
+  async verifyEmailChange(programme: string, actor: { subject: string; email: string }, email: string, address: string, code: string) {
+    if (!staging || !await testEmailAccess.allows(email)) return;
+    const attempt = await service!.rpc("factory_agent_portal_password_attempt", {
+      p_slug: programme, p_email: actor.email, p_operation: "complete",
+    });
+    if (attempt.error) throw Error("Agent email verification rate check unavailable");
+    if (attempt.data !== true) return "limited";
+    const pending = await service!.rpc("factory_agent_pending_email_change", {
+      p_slug: programme, p_subject: actor.subject, p_current_email: actor.email, p_new_email: email,
+    });
+    if (pending.error) throw Error("Agent email verification unavailable");
+    if (pending.data !== true) return;
+    const response = await fetch(new URL("/auth/v1/verify", url), {
+      method: "POST",
+      headers: { apikey: publicKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "email_change", token: code, email: address === "current" ? actor.email : email }),
+      redirect: "error",
+      signal: AbortSignal.timeout(6500),
+    });
+    if (response.status === 429) return "limited";
+    if (!response.ok) return;
+    const result = await response.json();
+    if (result.user?.id === actor.subject && result.user.email?.toLowerCase() === email) {
+      // Native OTP verification can create a session. The Agent continues to
+      // use its existing password session. Revoke this unused OTP session.
+      if (typeof result.access_token === "string") {
+        await fetch(new URL("/auth/v1/logout?scope=local", url), {
+          method: "POST", headers: { apikey: publicKey, Authorization: "Bearer " + result.access_token },
+          redirect: "error", signal: AbortSignal.timeout(2500),
+        }).catch(() => undefined);
+      }
+      return "verified";
+    }
+    if (String(result.code) === "200") return "partial";
+  },
+  command: (parameters: Record<string, unknown>) => service!.rpc("factory_agent_portal_v1", parameters),
+  commerce: (parameters: Record<string, unknown>) => service!.rpc("factory_agentship_portal", parameters),
+  verifyStorefront: verifyStagingWorkload,
+  verifyRecipientDelivery: verifyStagingWorkload,
+  recipientDelivery: async (parameters: {p_order: string; p_token: string}) => await service!.rpc("factory_agentship_recipient_delivery", parameters),
+  startStorefrontPayment: payments?.start,
+  startDropshippingPayment: payments ? (programme: string, agentOrder: {id: string; agent_id: string}) =>
+    payments.start(programme, null, null, false, null, false, agentOrder) : undefined,
+  storefront: (parameters: Record<string, unknown>) => service!.rpc("factory_agent_referral_storefront", parameters),
+}));

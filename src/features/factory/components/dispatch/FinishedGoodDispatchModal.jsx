@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { ClipboardList, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
-import EmptyState from "../../../../components/feedback/EmptyState.jsx";
 import Modal from "../../../../components/feedback/Modal.jsx";
 import Badge from "../../../../components/ui/Badge.jsx";
-import FactoryBulkSelectionModal, { Field, inputClass } from "../FactoryBulkSelectionModal.jsx";
+import { AdminDetailGrid } from "../../../../components/layout/AdminSettingsSection.jsx";
+import DashboardSection from "../../../../components/layout/DashboardSection.jsx";
+import { FactoryDataSurface, FactoryTable } from "../FactoryDataDisplay.jsx";
+import Field from "../../../../components/forms/AdminFormField.jsx";
+import FactoryBulkSelectionModal, { inputClass } from "../FactoryBulkSelectionModal.jsx";
 import FeedXDatePicker from "../FeedXDatePicker.jsx";
 import SearchableSelect from "../SearchableSelect.jsx";
 import { factoryService, strictDateValue } from "../../../../services/factoryService.js";
@@ -73,7 +76,6 @@ export default function FinishedGoodDispatchModal({ initialValue, finishedGoods 
     statusLabel: sku.status === "active" ? "Active" : jobStatusLabel(sku.status),
     source: sku,
   }));
-  const showReferenceField = Boolean(initialValue?.reference_no);
 
   const selectedSkuSignature = Array.from(new Set(form.items.map((item) => item.finished_good_id).filter(Boolean))).sort().join("|");
 
@@ -207,101 +209,34 @@ export default function FinishedGoodDispatchModal({ initialValue, finishedGoods 
         </div>}
       >
         <div className="space-y-5">
-          <div className="grid gap-4 rounded-xl border border-border bg-slate-50 p-4 sm:grid-cols-2 lg:grid-cols-[minmax(220px,1.6fr)_minmax(110px,0.7fr)_minmax(150px,1fr)_auto] lg:items-center">
-            <div className="min-w-0">
-              <div className="text-[10.5px] font-semibold text-text-muted">Dispatch No</div>
-              <div className="mt-1 text-2xl font-black text-text-primary">{form.dispatch_no || "—"}</div>
-            </div>
-            <div><div className="text-[10.5px] font-semibold text-text-muted">Total Items</div><div className="mt-1 text-lg font-black text-text-primary">{Number(form.items_count || form.items.length || 0).toLocaleString("en-MY")}</div></div>
-            <div><div className="text-[10.5px] font-semibold text-text-muted">Total Dispatch</div><div className="mt-1 text-lg font-black text-text-primary">{dispatchTotalLabel(form)}</div></div>
-            <div className="sm:justify-self-end"><Badge tone={statusToneValue}>{jobStatusLabel(form.status)}</Badge></div>
-          </div>
-
-          <div className="grid gap-3 md:grid-cols-4">
-            <div className="rounded-xl border border-border bg-white px-3 py-2">
-              <div className="text-[10.5px] font-semibold text-text-muted">{isCompleted ? "Completed At" : "Dispatch Date"}</div>
-              <div className="mt-1 text-sm font-bold text-text-primary">{isCompleted ? completedAtLabel : formatFactoryDate(form.dispatch_date)}</div>
-              {isCompleted && !form.completed_at ? <div className="mt-0.5 text-[10.5px] font-semibold text-amber-700">Completion time metadata unavailable</div> : null}
-            </div>
-            <div className="rounded-xl border border-border bg-white px-3 py-2">
-              <div className="text-[10.5px] font-semibold text-text-muted">Customer</div>
-              <div className="mt-1 line-clamp-2 text-sm font-bold text-text-primary">{form.customer_name || "—"}</div>
-            </div>
-            <div className="rounded-xl border border-border bg-white px-3 py-2">
-              <div className="text-[10.5px] font-semibold text-text-muted">Customer Type</div>
-              <div className="mt-1 text-sm font-bold text-text-primary">{form.customer_type || "—"}</div>
-            </div>
-            {isCompleted ? (
-              <div className="rounded-xl border border-border bg-white px-3 py-2">
-                <div className="text-[10.5px] font-semibold text-text-muted">Completed By</div>
-                <div className="mt-1 text-sm font-bold text-text-primary">{form.completed_by_name || "—"}</div>
-              </div>
-            ) : null}
-            {form.reference_no ? (
-              <div className="rounded-xl border border-border bg-white px-3 py-2 md:col-span-2">
-                <div className="text-[10.5px] font-semibold text-text-muted">Reference</div>
-                <div className="mt-1 text-sm font-bold text-text-primary">{form.reference_no}</div>
-              </div>
-            ) : null}
-          </div>
-
-          <div className="rounded-2xl border border-border bg-white">
-            <div className="border-b border-border px-4 py-3">
-              <div className="font-bold text-text-primary">Dispatch Items</div>
-            </div>
-            <div className="space-y-3 p-4 md:hidden">
-              {form.items.length ? form.items.map((item) => (
-                <div key={item.row_id} className="rounded-xl border border-border bg-slate-50 p-3">
-                  <div className="font-bold text-text-primary">{item.product_name || item.sku_product_name || "Finished Good"}</div>
-                  <div className="mt-0.5 text-sm font-semibold text-text-secondary">{item.product_code || "No SKU"} · {item.variant_name || packSizeText(item) || "Packaging SKU"}</div>
-                  <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
-                    <div><div className="text-[10.5px] font-semibold text-text-muted">Dispatch Qty</div><div className="font-bold text-text-primary">{quantity(item.quantity, pluralizePackagingType(packagingTypeLabel(item), item.quantity))}</div></div>
-                    <div><div className="text-[10.5px] font-semibold text-text-muted">Pack Size</div><div className="font-bold text-text-primary">{packSizeText(item) || "—"}</div></div>
-                    <div className="col-span-2"><div className="text-[10.5px] font-semibold text-text-muted">Batch Allocation</div><DispatchAllocationSummary item={{ ...item, read_only: true }} sku={item} onEdit={() => setViewAllocation(item)} /></div>
-                    <div><div className="text-[10.5px] font-semibold text-text-muted">Base Equivalent</div><div className="font-bold text-text-primary">{dispatchLineBaseEquivalentLabel(item)}</div></div>
-                    {item.remarks ? <div><div className="text-[10.5px] font-semibold text-text-muted">Remarks</div><div className="font-bold text-text-primary">{item.remarks}</div></div> : null}
-                  </div>
-                </div>
-              )) : <EmptyState title="No Dispatch Items" description="No Packaging SKU items were saved for this Dispatch." />}
-            </div>
-            <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[900px] text-left">
-                <thead>
-                  <tr className="border-b border-border bg-slate-50 text-[11px] font-semibold text-text-muted">
-                    <th className="px-4 py-2.5">Finished Good</th>
-                    <th className="px-4 py-2.5">Packaging SKU</th>
-                    <th className="px-4 py-2.5">Dispatch Qty</th>
-                    <th className="px-4 py-2.5">Batch Allocation</th>
-                    <th className="px-4 py-2.5">Pack Size</th>
-                    <th className="px-4 py-2.5">Base Equivalent</th>
-                    <th className="px-4 py-2.5">Remarks</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {form.items.length ? form.items.map((item) => (
-                    <tr key={item.row_id} className="border-b border-border last:border-0">
-                      <td className="px-4 py-3 text-sm font-bold text-text-primary">{item.product_name || item.sku_product_name || "—"}</td>
-                      <td className="px-4 py-3"><div className="font-bold text-text-primary">{item.product_code || "No SKU"}</div><div className="text-xs text-text-secondary">{item.variant_name || packSizeText(item) || "Packaging SKU"}</div></td>
-                      <td className="px-4 py-3 text-sm font-bold text-text-primary">{quantity(item.quantity, pluralizePackagingType(packagingTypeLabel(item), item.quantity))}</td>
-                      <td className="max-w-[220px] px-4 py-3"><DispatchAllocationSummary item={{ ...item, read_only: true }} sku={item} onEdit={() => setViewAllocation(item)} /></td>
-                      <td className="px-4 py-3 text-sm font-semibold text-text-secondary">{packSizeText(item) || "—"}</td>
-                      <td className="px-4 py-3 text-sm font-semibold text-text-secondary">{dispatchLineBaseEquivalentLabel(item)}</td>
-                      <td className="px-4 py-3 text-sm text-text-secondary">{item.remarks || "—"}</td>
-                    </tr>
-                  )) : (
-                    <tr><td className="px-4 py-6 text-center text-sm font-semibold text-text-secondary" colSpan={7}>No Dispatch Items were saved for this Dispatch.</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {form.remarks ? (
-            <div className="rounded-2xl border border-border bg-white p-4">
-              <div className="font-bold text-text-primary">Remarks</div>
-              <div className="mt-2 text-sm text-text-secondary">{form.remarks}</div>
-            </div>
-          ) : null}
+          <DashboardSection title={form.dispatch_no || "Dispatch details"} presentation="inline"
+            action={<Badge tone={statusToneValue}>{jobStatusLabel(form.status)}</Badge>}>
+            <AdminDetailGrid items={[
+              ["Customer", form.customer_name], ["Customer Type", form.customer_type],
+              ["Dispatch Date", formatFactoryDate(form.dispatch_date)],
+              ["Items", Number(form.items_count || form.items.length || 0).toLocaleString("en-MY")],
+              ["Dispatched Quantity", dispatchTotalLabel(form)],
+              ...(isCompleted ? [["Completed At", completedAtLabel], ["Completed By", form.completed_by_name]] : []),
+              ...(form.reference_no ? [["Reference", form.reference_no]] : []),
+              ...(form.remarks ? [["Remarks", form.remarks]] : []),
+            ]} />
+          </DashboardSection>
+          <DashboardSection title="Dispatch Items" presentation="inline">
+            <FactoryDataSurface>
+              <FactoryTable mobileLayout="stack" rowKey={item => item.row_id} rows={form.items.filter(item => item.finished_good_id)}
+                emptyTitle="No Dispatch Items" columns={[
+                  { key: "product", label: "Product", render: item => <div className="break-words">
+                    <div className="font-semibold">{item.product_name || item.sku_product_name || "Finished Good"}</div>
+                    <div className="type-caption text-text-secondary">{[item.product_code, item.variant_name || packSizeText(item)].filter(Boolean).join(" · ")}</div>
+                  </div> },
+                  { key: "quantity", label: "Dispatch Qty", align: "right", render: item => quantity(item.quantity, pluralizePackagingType(packagingTypeLabel(item), item.quantity)) },
+                  { key: "allocation", label: "Batch Allocation", render: item => <DispatchAllocationSummary item={{ ...item, read_only: true }}
+                    sku={item} onEdit={() => setViewAllocation(item)} /> },
+                  { key: "base", label: "Base Equivalent", render: item => dispatchLineBaseEquivalentLabel(item) },
+                  { key: "remarks", label: "Remarks", className: "break-words", render: item => item.remarks || "—" },
+                ]} />
+            </FactoryDataSurface>
+          </DashboardSection>
           {isReversed ? (
             <div className="rounded-xl border border-border bg-slate-50 px-4 py-3">
               <div className="font-bold text-text-primary">Dispatch Reversal</div>
@@ -615,166 +550,94 @@ export default function FinishedGoodDispatchModal({ initialValue, finishedGoods 
   const formContent = (
     <form id={embedded ? undefined : "factory-finished-good-dispatch-form"} className="space-y-4" onSubmit={(event) => submit(event, "draft")}>
       {error ? <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">{error}</div> : null}
-      <div className="grid gap-3 md:grid-cols-3">
+      <DashboardSection title="Dispatch Details" presentation="inline" contentClassName="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Field label="Customer *">
-          {isReadOnly && !form.customer_id ? (
-            <div className="flex min-h-[42px] items-center rounded-xl border border-border bg-slate-50 px-3 text-sm font-semibold text-text-primary">{form.customer_name || "—"}</div>
-          ) : (
-            <SearchableSelect
-              value={form.customer_id || ""}
-              options={customerOptions}
-              placeholder={customerOptions.length ? "Select Customer" : "Create a Customer first"}
-              searchPlaceholder="Search customers"
-              emptyText="No customers"
-              disabled={isReadOnly}
-              onChange={(value) => {
-                const customer = activeCustomers.find((row) => row.id === value);
-                setFormDirty(true);
-                setForm((current) => ({ ...current, customer_id: value, customer_name: customer?.customer_name || "" }));
-              }}
-            />
-          )}
-        </Field>
-        <Field label="Dispatch Date *">
-          <FeedXDatePicker
-            value={form.dispatch_date || ""}
-            required
-            disabled={isReadOnly}
-            onChange={(nextDate) => { setFormDirty(true); setForm((current) => ({ ...current, dispatch_date: nextDate })); }}
+          <SearchableSelect
+            value={form.customer_id || ""} options={customerOptions} ariaLabel="Customer *"
+            placeholder={customerOptions.length ? "Select Customer" : "Create a Customer first"}
+            searchPlaceholder="Search customers" emptyText="No customers"
+            onChange={value => {
+              const customer = activeCustomers.find(row => row.id === value);
+              setFormDirty(true);
+              setForm(current => ({ ...current, customer_id: value, customer_name: customer?.customer_name || "" }));
+            }}
           />
         </Field>
-        <div className="rounded-xl border border-border bg-slate-50 px-3 py-2">
-          <div className="flex items-center justify-between gap-2"><div className="text-[10.5px] font-semibold text-text-muted">Dispatch No.</div>{form.id && form.status === "draft" ? <Badge tone="warning">Draft</Badge> : null}</div>
-          <div className={`mt-1 text-sm font-bold ${form.dispatch_no || dispatchNoPreviewState.value ? "text-text-primary" : "text-text-secondary"}`}>{dispatchNoDisplay}</div>
-          {!form.dispatch_no && dispatchNoPreviewState.value ? <div className="mt-0.5 text-[10.5px] font-semibold text-text-muted">Preview only</div> : null}
-          {!form.dispatch_no && dispatchNoPreviewState.error ? <button className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-semibold text-primary hover:underline" type="button" onClick={() => setDispatchNoPreviewRetry((current) => current + 1)}><RefreshCw size={11} /> Retry</button> : null}
-        </div>
-      </div>
+        <Field label="Dispatch Date *">
+          <FeedXDatePicker value={form.dispatch_date || ""} required
+            onChange={dispatch_date => { setFormDirty(true); setForm(current => ({ ...current, dispatch_date })); }} />
+        </Field>
+        <Field label="Reference / DO No.">
+          <input className={inputClass()} value={form.reference_no || ""} onChange={event => {
+            setFormDirty(true);
+            setForm(current => ({ ...current, reference_no: event.target.value }));
+          }} />
+        </Field>
+        <Field label="Dispatch No." as="div">
+          <div className="type-body-sm font-semibold">{dispatchNoDisplay}</div>
+          {form.id && form.status === "draft" ? <Badge tone="warning">Draft</Badge> : null}
+          {!form.dispatch_no && dispatchNoPreviewState.value ? <div className="type-caption text-text-secondary">Preview only</div> : null}
+          {!form.dispatch_no && dispatchNoPreviewState.error ? <button className="mt-1 inline-flex items-center gap-1 type-caption text-primary-ink hover:underline"
+            type="button" onClick={() => setDispatchNoPreviewRetry(current => current + 1)}><RefreshCw size={12} /> Retry</button> : null}
+        </Field>
+        <Field label="Remarks" className="sm:col-span-2 xl:col-span-4">
+          <textarea className={inputClass()} rows={2} value={form.remarks || ""} onChange={event => {
+            setFormDirty(true);
+            setForm(current => ({ ...current, remarks: event.target.value }));
+          }} />
+        </Field>
+      </DashboardSection>
 
-      {showReferenceField ? <Field label="Reference / DO No.">
-        <input className={inputClass()} value={form.reference_no || ""} disabled={isReadOnly} onChange={(event) => { setFormDirty(true); setForm((current) => ({ ...current, reference_no: event.target.value })); }} />
-      </Field> : null}
-
-      <Field label="Remarks">
-        <textarea className={inputClass()} rows={3} value={form.remarks || ""} disabled={isReadOnly} onChange={(event) => { setFormDirty(true); setForm((current) => ({ ...current, remarks: event.target.value })); }} />
-      </Field>
-
-      <div className="border border-border bg-surface">
-        <div className="border-b border-border px-4 py-3">
-          <div className="font-bold text-text-primary">Dispatch Items</div>
-        </div>
-        <div className="space-y-3 p-4">
-          <div className="space-y-3 md:hidden">
-            {form.items.map((item) => {
-              const sku = activeSkus.find((row) => row.id === item.finished_good_id);
-              const availability = batchAvailabilityBySku[item.finished_good_id];
-              const availabilityMessage = batchAvailabilityMessage(item);
-              return (
-                <div key={item.row_id} className="space-y-3 rounded-2xl border border-border bg-white p-3">
-                  <Field label="Packaging SKU">
-                    <SearchableSelect
-                      value={item.finished_good_id || ""}
-                      options={skuOptions}
-                      placeholder="Select Packaging SKU"
-                      searchPlaceholder="Search SKU"
-                      emptyText="No packaging SKUs"
-                      disabled={isReadOnly}
-                      onChange={(value) => updateItemSku(item, value)}
-                    />
-                  </Field>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="rounded-xl border border-border bg-slate-50 px-3 py-2">
-                      <DispatchStockAvailability sku={sku} availability={availability} onRetry={() => loadBatchAvailability(item.finished_good_id).catch(() => {})} />
-                    </div>
-                    <div className="rounded-xl border border-border bg-slate-50 px-3 py-2">
-                      <div className="text-[10.5px] font-semibold text-text-muted">Pack Size</div>
-                      <div className="mt-1 text-sm font-bold text-text-primary">{sku ? packSizeText(sku) || "—" : "—"}</div>
-                    </div>
-                  </div>
-                  <Field label="Dispatch Qty">
-                    <div className="flex items-center gap-2">
-                      <input data-factory-row-field="dispatch-qty" data-row-id={item.row_id} className={inputClass()} type="number" min="1" step="1" value={item.quantity || ""} disabled={isReadOnly} onChange={(event) => updateItemQuantity(item.row_id, event.target.value)} onBlur={() => promptAllocationOnce(item.row_id)} />
-                      <span className="shrink-0 text-xs font-bold text-text-muted">{pluralizePackagingType(packagingTypeLabel(sku), item.quantity || 0)}</span>
-                    </div>
-                    {item.quantity !== "" && !validDispatchPackQty(item.quantity) ? <div className="mt-1 text-xs font-semibold text-rose-700">Enter a whole number greater than zero.</div> : null}
-                    {availabilityMessage ? <div className="mt-1 text-xs font-bold text-rose-700">{availabilityMessage}</div> : null}
-                  </Field>
-                  <Field label="Batch Allocation">
-                    <div className={`rounded-xl border px-3 py-2 ${item.allocation_required ? "border-amber-300 bg-amber-50" : "border-border bg-slate-50"}`}><DispatchAllocationSummary item={item} sku={sku} onEdit={validDispatchPackQty(item.quantity) && item.finished_good_id ? () => openBatchAllocation(item) : null} /></div>
-                  </Field>
-                  <Field label="Remarks">
-                    <input className={inputClass()} value={item.remarks || ""} disabled={isReadOnly} onChange={(event) => updateItem(item.row_id, { remarks: event.target.value })} />
-                  </Field>
-                  {!isReadOnly ? <button className="icon-btn ml-auto flex h-9 w-9 items-center justify-center text-rose-700 hover:bg-rose-50" type="button" aria-label="Remove item" title="Remove item" onClick={() => removeItem(item.row_id)}><Trash2 size={15} /></button> : null}
-                </div>
-              );
-            })}
-          </div>
-          <div className="hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[1080px] text-left">
-              <thead>
-                <tr className="border-b border-border bg-surface-muted text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-                  <th className="px-3 py-2.5">Product / SKU</th>
-                  <th className="px-3 py-2.5">Stock Available</th>
-                  <th className="px-3 py-2.5">Dispatch Qty</th>
-                  <th className="px-3 py-2.5">Batch Allocation</th>
-                  <th className="px-3 py-2.5">Pack Size</th>
-                  <th className="px-3 py-2.5">Remarks</th>
-                  <th className="w-12 px-3 py-2.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {form.items.map((item) => {
-                  const sku = activeSkus.find((row) => row.id === item.finished_good_id);
-                  const availability = batchAvailabilityBySku[item.finished_good_id];
-                  const availabilityMessage = batchAvailabilityMessage(item);
-                  return (
-                    <tr key={item.row_id} className="border-b border-border last:border-0">
-                      <td className="px-3 py-3">
-                        <SearchableSelect
-                          value={item.finished_good_id || ""}
-                          options={skuOptions}
-                          placeholder="Select Packaging SKU"
-                          searchPlaceholder="Search SKU"
-                          emptyText="No packaging SKUs"
-                          disabled={isReadOnly}
-                          onChange={(value) => updateItemSku(item, value)}
-                        />
-                      </td>
-                      <td className="px-3 py-3"><DispatchStockAvailability sku={sku} availability={availability} onRetry={() => loadBatchAvailability(item.finished_good_id).catch(() => {})} /></td>
-                      <td className="px-3 py-3">
-                        <div className="flex items-center gap-2">
-                          <input data-factory-row-field="dispatch-qty" data-row-id={item.row_id} className={inputClass()} type="number" min="1" step="1" value={item.quantity || ""} disabled={isReadOnly} onChange={(event) => updateItemQuantity(item.row_id, event.target.value)} onBlur={() => promptAllocationOnce(item.row_id)} />
-                          <span className="text-xs font-bold text-text-muted">{pluralizePackagingType(packagingTypeLabel(sku), item.quantity || 0)}</span>
-                        </div>
-                        {item.quantity !== "" && !validDispatchPackQty(item.quantity) ? <div className="mt-1 text-xs font-semibold text-rose-700">Whole packs only.</div> : null}
-                        {availabilityMessage ? <div className="mt-1 max-w-xs text-xs font-bold text-rose-700">{availabilityMessage}</div> : null}
-                      </td>
-                      <td className="max-w-[220px] px-3 py-3"><DispatchAllocationSummary item={item} sku={sku} onEdit={validDispatchPackQty(item.quantity) && item.finished_good_id ? () => openBatchAllocation(item) : null} /></td>
-                      <td className="px-3 py-3 text-sm font-semibold text-text-secondary">{sku ? packSizeText(sku) || "—" : "—"}</td>
-                      <td className="px-3 py-3"><input className={inputClass()} value={item.remarks || ""} disabled={isReadOnly} onChange={(event) => updateItem(item.row_id, { remarks: event.target.value })} /></td>
-                      <td className="px-3 py-3 text-right">
-                        {!isReadOnly ? <button className="icon-btn ml-auto flex h-8 w-8 items-center justify-center text-rose-700 hover:bg-rose-50" type="button" aria-label="Remove item" title="Remove item" onClick={() => removeItem(item.row_id)}><Trash2 size={15} /></button> : null}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {!isReadOnly ? <div className="flex flex-wrap items-center gap-2"><button className="btn-secondary h-9 px-3 text-sm" type="button" onClick={addItem}><Plus size={15} /> Add Row</button><button className="btn-secondary h-9 px-3 text-sm" type="button" onClick={() => setDispatchBulkSelectOpen(true)}><ClipboardList size={15} /> Select Multiple</button></div> : null}
-        </div>
-      </div>
+      <DashboardSection title="Dispatch Items" presentation="inline" action={<>
+        <button className="btn-secondary" type="button" onClick={addItem}><Plus size={15} /> Add Row</button>
+        <button className="btn-secondary" type="button" onClick={() => setDispatchBulkSelectOpen(true)}><ClipboardList size={15} /> Select Multiple</button>
+      </>}>
+        <FactoryDataSurface>
+          <FactoryTable mobileLayout="stack" rowKey={item => item.row_id} rows={form.items} columns={[
+            { key: "sku", label: "Packaging SKU", render: item => <div className="min-w-0 space-y-1">
+              <SearchableSelect value={item.finished_good_id || ""} options={skuOptions} placeholder="Select Packaging SKU"
+                ariaLabel="Packaging SKU" searchPlaceholder="Search SKU" emptyText="No packaging SKUs"
+                onChange={value => updateItemSku(item, value)} />
+              {item.finished_good_id && <span className="type-caption text-text-secondary">
+                {packSizeText(activeSkus.find(row => row.id === item.finished_good_id)) || "—"}
+              </span>}
+            </div> },
+            { key: "stock", label: "Stock Available", render: item => <DispatchStockAvailability
+              sku={activeSkus.find(row => row.id === item.finished_good_id)}
+              availability={batchAvailabilityBySku[item.finished_good_id]}
+              onRetry={() => loadBatchAvailability(item.finished_good_id).catch(() => {})} /> },
+            { key: "quantity", label: "Dispatch Qty", className: "w-24", render: item => {
+              const sku = activeSkus.find(row => row.id === item.finished_good_id);
+              const message = item.quantity !== "" && !validDispatchPackQty(item.quantity)
+                ? "Enter a whole number greater than zero." : batchAvailabilityMessage(item);
+              return <div className="min-w-0">
+                <input data-factory-row-field="dispatch-qty" data-row-id={item.row_id} className={inputClass(Boolean(message))}
+                  aria-label="Dispatch Qty" type="number" min="1" step="1" value={item.quantity || ""}
+                  onChange={event => updateItemQuantity(item.row_id, event.target.value)} onBlur={() => promptAllocationOnce(item.row_id)} />
+                <div className="mt-1 type-caption text-text-secondary">{pluralizePackagingType(packagingTypeLabel(sku), item.quantity || 0)}</div>
+                {message && <div className="mt-1 type-caption text-danger">{message}</div>}
+              </div>;
+            } },
+            { key: "batch", label: "Batch Allocation", render: item => <DispatchAllocationSummary item={item}
+              sku={activeSkus.find(row => row.id === item.finished_good_id)}
+              onEdit={validDispatchPackQty(item.quantity) && item.finished_good_id ? () => openBatchAllocation(item) : null} /> },
+            { key: "remarks", label: "Remarks", className: "w-28", render: item => <input className={inputClass()}
+              aria-label="Item Remarks" value={item.remarks || ""} onChange={event => updateItem(item.row_id, { remarks: event.target.value })} /> },
+            { key: "actions", label: "Actions", mobileLabel: "", className: "w-10", align: "right", render: item =>
+              <button className="icon-btn" type="button" aria-label="Remove item" title="Remove item" onClick={() => removeItem(item.row_id)}><Trash2 size={15} /></button> },
+          ]} />
+        </FactoryDataSurface>
+      </DashboardSection>
 
       {discardPrompt ? <div className="flex flex-wrap items-center justify-between gap-3 border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"><span className="font-semibold">Discard unsaved Dispatch changes?</span><span className="flex shrink-0 items-center gap-2"><button className="btn-secondary h-8 px-3 text-xs" type="button" onClick={() => setDiscardPrompt(false)}>Keep editing</button><button className="btn-danger h-8 px-3 text-xs" type="button" onClick={onClose}>Discard changes</button></span></div> : null}
 
       {embedded && !isReadOnly ? (
         <div className="space-y-2 border-t border-border pt-4">
           {completeBlockReason ? <div className="text-right text-xs font-semibold text-amber-800">{completeBlockReason}</div> : null}
-          <div className="flex items-center justify-end gap-2 overflow-x-auto whitespace-nowrap">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <button className="btn-secondary shrink-0" type="button" disabled={saving} onClick={requestClose}>Cancel</button>
             <button className="btn-secondary shrink-0" type="submit" disabled={saving || Boolean(saveDraftBlockReason)}>{submittingAction === "draft" ? "Saving..." : "Save Draft"}</button>
-            {onComplete ? <button className="btn-primary shrink-0 bg-emerald-600 hover:bg-emerald-700" type="button" disabled={saving || Boolean(completeBlockReason)} onClick={() => submit(null, "complete")}>{submittingAction === "complete" ? "Completing..." : "Complete Dispatch"}</button> : null}
+            {onComplete ? <button className="btn-primary shrink-0" type="button" disabled={saving || Boolean(completeBlockReason)} onClick={() => submit(null, "complete")}>{submittingAction === "complete" ? "Completing…" : "Complete Dispatch"}</button> : null}
           </div>
         </div>
       ) : null}
@@ -825,10 +688,10 @@ export default function FinishedGoodDispatchModal({ initialValue, finishedGoods 
         size="xl"
         onClose={saving ? undefined : requestClose}
         footer={(
-          <div className="flex w-full items-center justify-end gap-2 overflow-x-auto whitespace-nowrap">
+          <div className="flex w-full flex-wrap items-center justify-end gap-2">
             <button className="btn-secondary shrink-0" type="button" disabled={saving} onClick={requestClose}>{isReadOnly ? "Close" : "Cancel"}</button>
             {!isReadOnly ? <button className="btn-secondary shrink-0" type="submit" form="factory-finished-good-dispatch-form" disabled={saving || Boolean(saveDraftBlockReason)}>{submittingAction === "draft" ? "Saving..." : "Save Draft"}</button> : null}
-            {!isReadOnly && onComplete ? <button className="btn-primary shrink-0 bg-emerald-600 hover:bg-emerald-700" type="button" disabled={saving || Boolean(completeBlockReason)} onClick={() => submit(null, "complete")}>{submittingAction === "complete" ? "Completing..." : "Complete Dispatch"}</button> : null}
+            {!isReadOnly && onComplete ? <button className="btn-primary shrink-0" type="button" disabled={saving || Boolean(completeBlockReason)} onClick={() => submit(null, "complete")}>{submittingAction === "complete" ? "Completing…" : "Complete Dispatch"}</button> : null}
             {!isReadOnly && completeBlockReason ? <div className="basis-full text-right text-xs font-semibold text-amber-800">{completeBlockReason}</div> : null}
           </div>
         )}

@@ -2,14 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import FactoryProductionActionBoundary from "../components/FactoryProductionActionBoundary.jsx";
 import AsyncDataSurface from "../../../components/feedback/AsyncDataSurface.jsx";
 import { factoryBootstrap } from "../utils/factoryBootstrap.js";
-import { Activity, AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, BookOpen, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleOff, ClipboardCheck, ClipboardList, Clock3, Copy, DollarSign, Factory, FileText, Package, PackageCheck, Play, Plus, RefreshCw, RotateCcw, Tag, Trash2, Truck, Warehouse, X } from "lucide-react";
+import { Activity, AlertTriangle, ArrowDown, ArrowUp, BookOpen, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleOff, ClipboardCheck, ClipboardList, Clock3, Copy, DollarSign, Factory, FileText, Package, PackageCheck, Play, Plus, RefreshCw, RotateCcw, Tag, Trash2, Truck, Warehouse, X } from "lucide-react";
 import EmptyState from "../../../components/feedback/EmptyState.jsx";
 import Modal from "../../../components/feedback/Modal.jsx";
 import PageHeader from "../../../components/layout/PageHeader.jsx";
+import AdminUnderlineTabs from "../../../components/navigation/AdminUnderlineTabs.jsx";
+import AdminSummaryGrid from "../../../components/ui/AdminSummaryGrid.jsx";
+import OrderFulfilmentQueue from "../components/dispatch/OrderFulfilmentQueue.jsx";
+import OrderFulfilmentDrawer from "../components/dispatch/OrderFulfilmentDrawer.jsx";
+import { FulfilmentMethodBadge } from "../components/dispatch/fulfilmentPresentation.jsx";
 import FactoryPagination, { FactoryTableLoadState, useFactoryClientPagination, useFactoryPagedQuery } from "../components/FactoryPagination.jsx";
 import JobOrderModal from "../components/JobOrderModal.jsx";
 import { createJobOrdersListingBridge } from "../hooks/jobOrdersListingBridge.js";
-import { AccessIssueNotice, FactoryTable } from "../components/FactoryDataDisplay.jsx";
+import { AccessIssueNotice, FactoryDataSurface, FactoryTable } from "../components/FactoryDataDisplay.jsx";
 import FactoryFilterBar from "../components/FactoryFilterBar.jsx";
 import FactoryRowActions from "../components/FactoryRowActions.jsx";
 import FactoryBulkSelectionModal, { CompactSelect, Field, inputClass } from "../components/FactoryBulkSelectionModal.jsx";
@@ -1116,8 +1121,19 @@ export default function FactoryWorkspaceRuntime({ initialTab = "dashboard", ui, 
   const [modal, setModal] = useState(null);
   const [receivingTab, setReceivingTab] = useState("history");
   const [editingReceiving, setEditingReceiving] = useState(null);
-  const [dispatchTab, setDispatchTab] = useState("history");
+  const [fulfilmentRevision, setFulfilmentRevision] = useState(0);
+  const [fulfilmentSelection, setFulfilmentSelection] = useState(() => {
+    if (initialTab !== "finished-goods-dispatch") return null;
+    const query = new URLSearchParams(window.location.search);
+    const id = query.get("fulfilment");
+    const reference = query.get("agentshipReference");
+    if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id || "")) return { id };
+    return /^(AG-[CDW]|ID)-[0-9]+$/.test(reference || "") ? { reference } : null;
+  });
+  const [dispatchTab, setDispatchTab] = useState(() =>
+    !fulfilmentSelection && new URLSearchParams(window.location.search).get("dispatchView") === "history" ? "history" : "pending");
   const [dispatchCloseRequestNonce, setDispatchCloseRequestNonce] = useState(0);
+  const dispatchReturnView = useRef("history");
   const [receivingHistoryFilters, setReceivingHistoryFilters] = useState({ dateFrom: "", dateTo: "", supplier: "" });
   const [dispatchHistoryFilters, setDispatchHistoryFilters] = useState({ dateFrom: "", dateTo: "", customer: "", status: "" });
   const [dispatchCustomersTodayUpdating, setDispatchCustomersTodayUpdating] = useState(false);
@@ -3391,13 +3407,22 @@ export default function FactoryWorkspaceRuntime({ initialTab = "dashboard", ui, 
     const dispatchSummaryReady = dispatchSnapshotReady && !factoryListingPage.summaryError;
     const dispatchRows = dispatchSnapshotReady ? factoryListingPage.rows : [];
     const customersTodayUpdating = dispatchCustomersTodayUpdating;
-    const renderDispatchActions = (row) => <FactoryRowActions onView={() => setModal({ type: "finished-good-dispatch", value: row, mode: "view" })} primaryAction={row.status === "draft" && can("factory_finished_goods_dispatch.complete") ? { label: "Complete", onClick: () => completeFinishedGoodDispatch(row) } : null} secondaryActions={[row.status === "draft" && can("factory_finished_goods_dispatch.edit") ? { label: "Edit", onClick: () => setModal({ type: "finished-good-dispatch", value: row, mode: "edit" }) } : null, row.status === "draft" && can("factory_finished_goods_dispatch.delete") ? { label: "Cancel", destructive: true, onClick: () => cancelFinishedGoodDispatch(row) } : null]} />;
+    const openFulfilment = id => setFulfilmentSelection({ id });
+    const renderDispatchActions = (row) => row.agentship_order_id && row.status !== "cancelled"
+      ? <FactoryRowActions onView={() => openFulfilment(row.agentship_order_id)} />
+      : <FactoryRowActions onView={() => setModal({ type: "finished-good-dispatch", value: row, mode: "view" })}
+        primaryAction={row.status === "draft" && can("factory_finished_goods_dispatch.complete") ? { label: "Complete", onClick: () => completeFinishedGoodDispatch(row) } : null}
+        secondaryActions={[
+          row.status === "draft" && can("factory_finished_goods_dispatch.edit") ? { label: "Edit", onClick: () => setModal({ type: "finished-good-dispatch", value: row, mode: "edit" }) } : null,
+          row.status === "draft" && can("factory_finished_goods_dispatch.delete") ? { label: "Cancel", destructive: true, onClick: () => cancelFinishedGoodDispatch(row) } : null,
+        ]} />;
     const dispatchColumns = [
       { key: "dispatch_date", label: "Date", render: (row) => formatFactoryDate(row.dispatch_date) },
       { key: "dispatch_no", label: "Dispatch No.", render: (row) => <div className="font-bold text-text-primary">{row.dispatch_no}</div> },
       { key: "customer_name", label: "Customer", render: (row) => <div><div className="font-semibold text-text-primary">{row.customer_name || "—"}</div><div className="text-xs text-text-secondary">{row.customer_code || row.customer_type || "Dispatch destination"}</div></div> },
+      { key: "method", label: "Delivery Method", render: row => <FulfilmentMethodBadge method={row.fulfilment_method} fallback={row.fulfilment_method_unavailable ? "Unavailable" : "—"} /> },
       { key: "items_count", label: "Items", render: (row) => Number(row.items_count || 0).toLocaleString("en-MY") },
-      { key: "total_qty", label: "Total Dispatch", render: (row) => dispatchTotalLabel(row) },
+      { key: "total_qty", label: "Dispatched Quantity", render: (row) => dispatchTotalLabel(row) },
       { key: "created_by", label: "Created By", render: (row) => row.created_by_name || row.created_by || "—" },
       { key: "status", label: "Status", render: (row) => <Badge tone={row.status === "completed" ? "success" : row.status === "cancelled" ? "neutral" : "warning"}>{jobStatusLabel(row.status)}</Badge> },
       { key: "actions", label: "Actions", align: "right", render: renderDispatchActions },
@@ -3408,83 +3433,52 @@ export default function FactoryWorkspaceRuntime({ initialTab = "dashboard", ui, 
         <PageHeader
           section="Warehouse"
           title="Finished Goods Dispatch"
-          description="Record outbound Packaging SKU dispatches to customers or outlets. Completion creates finished goods stock-out movements."
-          actions={dispatchTab === "history"
-            ? <button className="btn-primary" type="button" disabled={!can("factory_finished_goods_dispatch.create")} onClick={() => setDispatchTab("create")}><Plus size={15} /> Create Dispatch</button>
-            : <button className="btn-secondary" type="button" onClick={() => setDispatchCloseRequestNonce((current) => current + 1)}><ArrowLeft size={15} /> Back to History</button>}
+          description="Prepare linked shipments and collections, or record a manual dispatch."
         />
-        <div className="grid gap-3 md:grid-cols-4">
-          <MetricCard icon={ClipboardCheck} label="Draft" value={dispatchSummaryReady ? Number(factoryListingPage.summary.draft || 0) : "—"} helper={dispatchSummaryReady ? "Awaiting completion" : "Updating…"} tone={dispatchSummaryReady && Number(factoryListingPage.summary.draft || 0) ? "warning" : "success"} />
-          <MetricCard icon={CheckCircle2} label="Completed Today" value={dispatchSummaryReady ? Number(factoryListingPage.summary.completed_today || 0) : "—"} helper={dispatchSummaryReady ? "Finished dispatches" : "Updating…"} tone="success" />
-          <MetricCard icon={PackageCheck} label="Dispatched Today" value={dispatchSummaryReady ? Number(factoryListingPage.summary.completed_today || 0) : "—"} helper={dispatchSummaryReady ? "Completed dispatch records" : "Updating…"} />
-          <MetricCard icon={Truck} label="Customers Today" value={dispatchSummaryReady && !customersTodayUpdating ? Number(factoryListingPage.summary.customers_today || 0) : "—"} helper={!dispatchSummaryReady || customersTodayUpdating ? "Updating…" : "Unique dispatch customers"} />
-        </div>
-        {dispatchTab === "history" ? dispatchHistoryFilterControls() : null}
-        <Card>
-          <div className={dispatchTab === "create" ? "p-4" : ""}>
-            {dispatchTab === "create" ? (
-              can("factory_finished_goods_dispatch.create") ? (
-                <FinishedGoodDispatchModal
-                  finishedGoods={data.finishedGoods}
-                  customers={data.factoryCustomers}
-                  onClose={() => setDispatchTab("history")}
-                  onSave={saveFinishedGoodDispatch}
-                  onComplete={can("factory_finished_goods_dispatch.complete") ? saveAndCompleteFinishedGoodDispatch : undefined}
-                  onReverse={can("factory_finished_goods_dispatch.reverse") ? reverseFinishedGoodDispatch : undefined}
-                  closeRequestNonce={dispatchCloseRequestNonce}
-                  embedded
-                />
-              ) : (
-                <EmptyState title="Create permission required" description="Your role can view dispatch history but cannot create new dispatch drafts." />
-              )
-            ) : (
-              <>
-                {listingLoadState("dispatch-history", "Dispatch History")}
-                <div className="md:hidden">
-                  {!dispatchSnapshotReady ? (
-                    <div className="p-4"><EmptyState title={factoryListingPage.errorKind === "permission" ? "Dispatch History hidden" : "Loading Dispatch History"} description={factoryListingPage.errorKind === "permission" ? "Your current role cannot view these records." : "Loading the latest Dispatch records."} /></div>
-                  ) : !dispatchRows.length ? (
-                    <div className="p-4"><EmptyState title="No finished goods dispatches" description="Create a dispatch draft to record outbound Packaging SKU delivery." /></div>
-                  ) : (
-                    <div className="divide-y divide-border">
-                      {dispatchRows.map((row) => (
-                        <div key={row.id} className="space-y-3 p-4">
-                          <div className="flex items-start justify-between gap-3">
-                            <div>
-                              <div className="text-xs font-semibold text-text-muted">{formatFactoryDate(row.dispatch_date)}</div>
-                              <div className="mt-1 font-bold text-text-primary">{row.dispatch_no || "—"}</div>
-                              <div className="text-sm font-semibold text-text-secondary">{row.customer_name || "—"}</div>
-                            </div>
-                            <Badge tone={row.status === "completed" ? "success" : row.status === "cancelled" ? "neutral" : "warning"}>{jobStatusLabel(row.status)}</Badge>
-                          </div>
-                          <div className="grid grid-cols-2 gap-3 text-sm">
-                            <div><div className="text-[10.5px] font-semibold text-text-muted">Items</div><div className="font-bold text-text-primary">{Number(row.items_count || 0).toLocaleString("en-MY")}</div></div>
-                            <div><div className="text-[10.5px] font-semibold text-text-muted">Total Dispatch</div><div className="font-bold text-text-primary">{dispatchTotalLabel(row)}</div></div>
-                            <div><div className="text-[10.5px] font-semibold text-text-muted">Created By</div><div className="font-bold text-text-primary">{row.created_by_name || row.created_by || "—"}</div></div>
-                          </div>
-                          <div className="flex justify-end">{renderDispatchActions(row)}</div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <div className="hidden md:block">
-                  {!dispatchSnapshotReady ? (
-                    <div className="p-6"><EmptyState title={factoryListingPage.errorKind === "permission" ? "Dispatch History hidden" : "Loading Dispatch History"} description={factoryListingPage.errorKind === "permission" ? "Your current role cannot view these records." : "Loading the latest Dispatch records."} /></div>
-                  ) : (
-                    <FactoryTable
-                      columns={dispatchColumns}
-                      rows={dispatchRows}
-                      emptyTitle="No finished goods dispatches"
-                      emptyDescription="Create a dispatch draft to record outbound Packaging SKU delivery."
-                    />
-                  )}
-                </div>
-                {listingPagination("dispatch-history")}
-              </>
-            )}
-          </div>
-        </Card>
+        <AdminUnderlineTabs ariaLabel="Finished Goods Dispatch views" value={dispatchTab}
+          tabs={[{ value: "pending", label: "Pending Fulfilment" }, { value: "history", label: "Dispatch History" },
+            { value: "create", label: "Manual Dispatch" }]}
+          onChange={value => {
+            if (dispatchTab === "create" && value !== "create") {
+              dispatchReturnView.current = value;
+              setDispatchCloseRequestNonce(current => current + 1);
+              return;
+            }
+            setDispatchTab(value);
+          }} />
+        {dispatchTab === "pending" ? <OrderFulfilmentQueue revision={fulfilmentRevision} can={can} onOpen={setFulfilmentSelection} />
+        : dispatchTab === "create" ? <Card className="p-4">
+          {can("factory_finished_goods_dispatch.create") ? <FinishedGoodDispatchModal
+            finishedGoods={data.finishedGoods}
+            customers={data.factoryCustomers}
+            onClose={() => setDispatchTab(dispatchReturnView.current)}
+            onSave={saveFinishedGoodDispatch}
+            onComplete={can("factory_finished_goods_dispatch.complete") ? saveAndCompleteFinishedGoodDispatch : undefined}
+            closeRequestNonce={dispatchCloseRequestNonce}
+            embedded
+          /> : <EmptyState title="Create permission required" description="Your role can view dispatch history but cannot create new dispatch drafts." />}
+        </Card> : <>
+          <AdminSummaryGrid variant="compact" mobileColumns={3} ariaLabel="Dispatch History summary" items={[
+            { icon: ClipboardCheck, label: "Drafts", wrapLabel: true, value: dispatchSummaryReady ? Number(factoryListingPage.summary.draft || 0) : "—" },
+            { icon: CheckCircle2, label: "Completed Today", wrapLabel: true, value: dispatchSummaryReady ? Number(factoryListingPage.summary.completed_today || 0) : "—", tone: "success" },
+            { icon: Truck, label: "Customers Today", wrapLabel: true, value: dispatchSummaryReady && !customersTodayUpdating ? Number(factoryListingPage.summary.customers_today || 0) : "—" },
+          ]} />
+          {dispatchHistoryFilterControls()}
+          <FactoryDataSurface>
+            {listingLoadState("dispatch-history", "Dispatch History")}
+            {dispatchSnapshotReady && <FactoryTable mobileLayout="stack" columns={dispatchColumns} rows={dispatchRows}
+              emptyTitle={Object.values(dispatchHistoryFilters).some(Boolean) ? "No matching dispatches" : "No finished goods dispatches"}
+              emptyDescription={Object.values(dispatchHistoryFilters).some(Boolean) ? "Try different dates or filters." : undefined} />}
+            {listingPagination("dispatch-history")}
+          </FactoryDataSurface>
+        </>}
+        {fulfilmentSelection && <OrderFulfilmentDrawer key={fulfilmentSelection.id || fulfilmentSelection.reference}
+          selection={fulfilmentSelection} finishedGoods={data.finishedGoods} can={can} ui={ui}
+          close={() => setFulfilmentSelection(null)} changed={completed => {
+            setFulfilmentRevision(value => value + 1);
+            if (completed || dispatchTab === "history") void refreshFinishedGoodsDispatches({ page: factoryListingPage.loadedPage, reason: "linked fulfilment" });
+            if (completed) void loadData({ silent: true });
+          }} />}
       </div>
     );
   }

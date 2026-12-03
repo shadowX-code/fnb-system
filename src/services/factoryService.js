@@ -6,6 +6,7 @@ import { uploadOptimizedImage } from "../utils/imageUpload.js";
 import { preparePrivateDocument } from "../utils/privateDocumentUpload.js";
 import { productionSopStructure } from "../features/factory/utils/productionSop.js";
 import { sopTotalEstimatedMinutes } from "../features/factory/utils/factoryFormatters.js";
+import { operatorFinishedGoodBatchNo } from "../features/factory/utils/factoryReferences.js";
 import { instrumentFactoryService, traceFactoryRequest } from "../features/factory/utils/factoryRuntimePerformance.js";
 
 function normalizeNumber(value, fallback = 0) {
@@ -709,9 +710,8 @@ function mapProductMovement(row) {
     storage_location_type: allocation.storage_location_type || "",
   })) : [];
   const hasExactBatchMetadata = batchAllocations.length > 0;
-  const singleOperatorBatchNo = batchAllocations.length === 1
-    && batchAllocations[0].batch_type === "production"
-    ? batchAllocations[0].batch_no
+  const singleOperatorBatchNo = batchAllocations.length === 1 && batchAllocations[0].batch_balance_id
+    ? operatorFinishedGoodBatchNo(batchAllocations[0])
     : "";
   const operatorBatchSummary = batchAllocations.length > 1
     ? `${batchAllocations.length} Batches`
@@ -825,6 +825,9 @@ function mapFinishedGoodDispatch(row) {
     customer_code: row.customer?.customer_code || "",
     customer_type: row.customer?.customer_type || row.customer_type || "",
     reference_no: row.reference_no || "",
+    agentship_order_id: row.agentship_order_id || "",
+    packing_verified_at: row.packing_verified_at || "",
+    pickup_ready_at: row.pickup_ready_at || "",
     status: row.status || "draft",
     remarks: row.remarks || "",
     created_by: row.created_by || "",
@@ -907,6 +910,10 @@ function mapFinishedGoodBatchTraceability(row) {
     adjustment_approved_by: row.adjustment_approved_by || "",
     adjustment_date: row.adjustment_date || "",
     positive_adjustment_events: positiveAdjustmentEvents,
+    transfer_events: Array.isArray(row.transfer_events) ? row.transfer_events : [],
+    return_events: Array.isArray(row.return_events) ? row.return_events : [],
+    date_evidence: row.date_evidence || "",
+    can_correct_dates: Boolean(row.can_correct_dates),
     adjustment_carried_forward_qty: normalizeNumber(row.adjustment_carried_forward_qty),
     reconciliation_status: row.reconciliation_status || "mismatch",
     dispatch_allocations: dispatchAllocations,
@@ -975,6 +982,9 @@ function normalizeStockCheckItem(row, stockType) {
     variance_reason: row.variance_reason || "",
     adjustment_storage_location_id: row.adjustment_storage_location_id || "",
     positive_adjustment_confirmed: Boolean(row.positive_adjustment_confirmed),
+    adjustment_manufacturing_date: row.adjustment_manufacturing_date || "",
+    adjustment_expiry_date: row.adjustment_expiry_date || "",
+    adjustment_date_evidence: row.adjustment_date_evidence || "",
     positive_adjustment_batch_balance_id: row.positive_adjustment_batch_balance_id || "",
     positive_adjustment_batch_no: positiveAdjustmentBatch?.batch_no || "",
     positive_adjustment_batch_source_type: positiveAdjustmentBatch?.source_type || "",
@@ -1340,11 +1350,11 @@ const sopStepSelect = "id,sop_id,step_no,instruction,process_name,description,co
 const sopSubStepSelect = "id,sop_step_id,sequence_no,instruction,estimated_minutes,remarks,created_at,updated_at";
 const sopQcCheckSelect = "id,sop_step_id,sequence_no,qc_type,checklist_template_id,qc_name,instructions,is_required,created_at,updated_at,checklist_template:factory_qc_checklist_templates(name,result_mode)";
 const rawMaterialStockCheckSelect = `id,check_no,check_date,category_id,status,notes,created_by,submitted_by,submitted_at,approved_by,approved_at,created_at,updated_at,created_by_employee:employees!factory_raw_material_stock_checks_created_by_fkey(id,nickname,full_name,email),submitted_by_employee:employees!factory_raw_material_stock_checks_submitted_by_fkey(id,nickname,full_name,email),approved_by_employee:employees!factory_raw_material_stock_checks_approved_by_fkey(id,nickname,full_name,email),category:factory_raw_material_categories(name),items:factory_raw_material_stock_check_items(id,stock_check_id,raw_material_id,system_qty,physical_qty,variance_qty,variance_percent,count_status,variance_status,variance_reason,uom,created_at,updated_at,raw_material:factory_raw_materials(${rawMaterialRelationSelect}),batch_allocations:factory_raw_material_stock_check_batch_allocations(id,raw_material_batch_balance_id,allocated_qty,batch:factory_raw_material_batch_balances(internal_batch_no,supplier_lot_no,expiry_date,storage_location_id,storage_location_ref:factory_storage_locations(location_name,location_type,status))))`;
-const productStockCheckSelect = `id,check_no,check_date,status,notes,created_by,submitted_by,submitted_at,approved_by,approved_at,created_at,updated_at,created_by_employee:employees!factory_product_stock_checks_created_by_fkey(id,nickname,full_name,email),submitted_by_employee:employees!factory_product_stock_checks_submitted_by_fkey(id,nickname,full_name,email),approved_by_employee:employees!factory_product_stock_checks_approved_by_fkey(id,nickname,full_name,email),items:factory_product_stock_check_items(id,stock_check_id,finished_good_id,system_qty,physical_qty,variance_qty,variance_percent,count_status,variance_status,variance_reason,uom,adjustment_storage_location_id,positive_adjustment_confirmed,positive_adjustment_batch_balance_id,positive_adjustment_batch:factory_finished_good_batch_balances!factory_product_stock_check_i_positive_adjustment_batch_ba_fkey(batch_no,source_type,storage_location_ref:factory_storage_locations(location_name)),created_at,updated_at,finished_good:factory_finished_goods(product_code,product_name,packaging_type,pack_size_qty,pack_size_uom,base_qty,base_uom,uom,product_family:factory_product_families(name_en)),batch_allocations:factory_product_stock_check_batch_adjustments(id,batch_balance_id,quantity,batch:factory_finished_good_batch_balances(batch_no,manufacturing_date,expiry_date,storage_location_id,storage_location,storage_location_type,storage_location_ref:factory_storage_locations(location_name,location_type,status,is_storage_location))))`;
+const productStockCheckSelect = `id,check_no,check_date,status,notes,created_by,submitted_by,submitted_at,approved_by,approved_at,created_at,updated_at,created_by_employee:employees!factory_product_stock_checks_created_by_fkey(id,nickname,full_name,email),submitted_by_employee:employees!factory_product_stock_checks_submitted_by_fkey(id,nickname,full_name,email),approved_by_employee:employees!factory_product_stock_checks_approved_by_fkey(id,nickname,full_name,email),items:factory_product_stock_check_items(id,stock_check_id,finished_good_id,system_qty,physical_qty,variance_qty,variance_percent,count_status,variance_status,variance_reason,uom,adjustment_storage_location_id,adjustment_manufacturing_date,adjustment_expiry_date,adjustment_date_evidence,positive_adjustment_confirmed,positive_adjustment_batch_balance_id,positive_adjustment_batch:factory_finished_good_batch_balances!factory_product_stock_check_i_positive_adjustment_batch_ba_fkey(batch_no,source_type,storage_location_ref:factory_storage_locations(location_name)),created_at,updated_at,finished_good:factory_finished_goods(product_code,product_name,packaging_type,pack_size_qty,pack_size_uom,base_qty,base_uom,uom,product_family:factory_product_families(name_en)),batch_allocations:factory_product_stock_check_batch_adjustments(id,batch_balance_id,quantity,batch:factory_finished_good_batch_balances(batch_no,manufacturing_date,expiry_date,storage_location_id,storage_location,storage_location_type,storage_location_ref:factory_storage_locations(location_name,location_type,status,is_storage_location))))`;
 const jobOrderSelect = `id,job_order_no,finished_good_id,product_name,target_pack_qty,target_production_qty,target_quantity,produced_quantity,uom,planned_date,due_date,priority,status,assigned_team,remarks,created_by,released_at,released_by,started_at,started_by,production_operator_id,production_operator_name,production_date,start_time,production_sop_id,sop_version,qc_snapshot_created_at,completed_at,completed_by,created_at,updated_at,finished_good:factory_finished_goods(${finishedGoodSelect}),step_executions:factory_production_step_executions(id,job_order_id,production_id,production_sop_id,sop_step_id,step_no,step_name,description,sub_steps,status,completed_by,completed_at,qc_results:factory_production_qc_results(id,job_order_id,production_id,production_step_execution_id,sop_qc_check_id,sequence_no,qc_type,qc_name,instructions,is_required,checklist_result,remarks,checked_by,checked_by_name,checked_at))`;
 const productionSelectBasic = `id,job_order_id,finished_good_id,product_name,batch_no,actual_pack_qty,actual_output_qty,produced_quantity,actual_produced_qty,good_output_qty,wastage_qty,uom,production_date,manufacturing_date,end_date,expiry_date,storage_location_id,shelf_life_days_snapshot,expiry_override_reason,operator_id,operator_name,start_time,end_time,qc_status,production_sop_id,sop_version,status,notes,created_by,completed_at,verification_status,verified_by,verified_at,created_at,updated_at,storage_location_ref:factory_storage_locations(location_name,location_code,location_type,status),finished_good:factory_finished_goods(${finishedGoodSelect}),job_order:factory_job_orders(job_order_no,finished_good_id,product_name,target_pack_qty,target_production_qty,finished_good:factory_finished_goods(product_code,product_name,product_family_id,variant_name,packaging_type,pack_size_qty,pack_size_uom,base_qty,base_uom,shelf_life_days))`;
 const productionSelectDetailed = `${productionSelectBasic},material_usage:factory_production_material_usage(id,production_id,raw_material_id,raw_material_receiving_id,raw_material_lot_no,quantity_used,standard_usage,actual_usage,variance_qty,variance_percent,variance_reason,uom,wastage_quantity,notes,created_at,updated_at,raw_material:factory_raw_materials(${rawMaterialRelationSelect}),raw_receiving:factory_raw_material_receivings(receipt_no,batch_no,supplier_name,received_date,unit_cost,receiving_batch:factory_raw_material_receiving_batches(batch_no)),allocations:factory_production_material_usage_batch_allocations(id,raw_material_batch_balance_id,allocated_qty,batch:factory_raw_material_batch_balances(internal_batch_no,supplier_lot_no,expiry_date,storage_location:factory_storage_locations(location_name)))),qc_checkpoints:factory_production_qc_checkpoints(id,production_id,production_sop_id,sop_step_id,step_no,process_name,control_point,qc_status,notes,created_at,updated_at),step_executions:factory_production_step_executions(id,job_order_id,production_id,production_sop_id,sop_step_id,step_no,step_name,description,sub_steps,status,completed_by,completed_at,qc_results:factory_production_qc_results(id,job_order_id,production_id,production_step_execution_id,sop_qc_check_id,sequence_no,qc_type,qc_name,instructions,is_required,checklist_result,remarks,checked_by,checked_by_name,checked_at))`;
-const finishedGoodDispatchSelect = `id,dispatch_no,dispatch_date,customer_id,customer_name,reference_no,status,remarks,created_by,completed_by,completion_request_id,created_at,updated_at,completed_at,cancelled_at,reversal_id,reversal_request_id,reversal_reason,reversed_by,reversed_at,creator:employees!factory_finished_good_dispatches_created_by_fkey(nickname,full_name),completer:employees!factory_finished_good_dispatches_completed_by_fkey(id,nickname,full_name),reverser:employees!factory_finished_good_dispatches_reversed_by_fkey(id,nickname,full_name),customer:factory_customers(${factoryCustomerSelect}),items:factory_finished_good_dispatch_items(id,dispatch_id,finished_good_id,quantity,batch_no,remarks,created_at,finished_good:factory_finished_goods(${finishedGoodFullSelect}),allocations:factory_finished_good_dispatch_batch_allocations(id,batch_balance_id,production_id,quantity,batch_no,manufacturing_date,expiry_date,storage_location_id,storage_location,storage_location_type,batch:factory_finished_good_batch_balances(id,source_type,current_balance,batch_no,manufacturing_date,expiry_date,storage_location_id,storage_location,storage_location_type,storage_location_ref:factory_storage_locations(location_name,location_type,is_storage_location,status))))`;
+const finishedGoodDispatchSelect = `id,dispatch_no,dispatch_date,customer_id,customer_name,reference_no,agentship_order_id,packing_verified_at,pickup_ready_at,status,remarks,created_by,completed_by,completion_request_id,created_at,updated_at,completed_at,cancelled_at,reversal_id,reversal_request_id,reversal_reason,reversed_by,reversed_at,creator:employees!factory_finished_good_dispatches_created_by_fkey(nickname,full_name),completer:employees!factory_finished_good_dispatches_completed_by_fkey(id,nickname,full_name),reverser:employees!factory_finished_good_dispatches_reversed_by_fkey(id,nickname,full_name),customer:factory_customers(${factoryCustomerSelect}),items:factory_finished_good_dispatch_items(id,dispatch_id,finished_good_id,quantity,batch_no,remarks,created_at,finished_good:factory_finished_goods(${finishedGoodFullSelect}),allocations:factory_finished_good_dispatch_batch_allocations(id,batch_balance_id,production_id,quantity,batch_no,manufacturing_date,expiry_date,storage_location_id,storage_location,storage_location_type,batch:factory_finished_good_batch_balances(id,source_type,current_balance,batch_no,manufacturing_date,expiry_date,storage_location_id,storage_location,storage_location_type,storage_location_ref:factory_storage_locations(location_name,location_type,is_storage_location,status))))`;
 
 const FACTORY_MASTER_ID_BATCH_SIZE = 300;
 
@@ -1966,6 +1976,157 @@ const factoryServiceDefinition = {
     const { data, error } = await supabase.storage.from("factory-petty-cash-receipts").createSignedUrl(path, 300);
     throwFactorySupabaseError("factory.getPettyCashReceiptUrl", error);
     return data?.signedUrl || data?.signedURL || "";
+  },
+
+  async readFactoryAgents({ programme = null, view = "applications", page = 1, search = "", customerSearch = null } = {}) {
+    const { data, error } = await supabase.rpc("factory_agents_admin_read", {
+      p_programme: programme, p_view: view, p_page: page, p_search: search, p_customer_search: customerSearch,
+    });
+    throwFactorySupabaseError("factory.readFactoryAgents", error);
+    return data;
+  },
+
+  async readRegisteredFactoryAgents({ programme, page, search, filters }) {
+    const { data, error } = await supabase.rpc("factory_agents_registered", {
+      p_programme: programme, p_page: page, p_search: search, p_filters: filters,
+    });
+    throwFactorySupabaseError("factory.readRegisteredAgents", error);
+    return data;
+  },
+
+  async factoryAgentshipAccount(programme, action, payload = {}) {
+    const { data, error } = await supabase.rpc("factory_agentship_membership_admin", {
+      p_programme: programme, p_action: action, p_data: payload,
+    });
+    throwFactorySupabaseError("factory.agentshipAccount", error);
+    return data;
+  },
+
+  async readFactoryAgentDetails(programme, agent) {
+    const { data, error } = await supabase.rpc("factory_agents_admin_member_details", {
+      p_programme: programme, p_agent: agent,
+    });
+    throwFactorySupabaseError("factory.readFactoryAgentDetails", error);
+    return data;
+  },
+
+  async readAgentCustomerResolution(programme, kind, id, search = null) {
+    const { data, error } = await supabase.rpc("factory_agents_customer_resolution", {
+      p_programme: programme, p_kind: kind, p_id: id, p_search: search,
+    });
+    throwFactorySupabaseError("factory.readAgentCustomerResolution", error);
+    return data;
+  },
+
+  async updateFactoryAgent(programme, action, row, payload) {
+    const { data, error } = await supabase.rpc("factory_agents_admin_command", {
+      p_programme: programme, p_action: action, p_id: row?.id ?? null, p_revision: row?.revision ?? null, p_data: payload,
+    });
+    throwFactorySupabaseError("factory.updateFactoryAgent", error);
+    return data;
+  },
+
+  async agentPaymentSettings(programme, changes = null) {
+    const { data, error } = await supabase.rpc("factory_agentship_payment_settings", {
+      p_programme: programme, p_changes: changes,
+    });
+    throwFactorySupabaseError("factory.agentPaymentSettings", error);
+    return data;
+  },
+
+  async agentFulfilmentSettings(programme, changes = null) {
+    const { data, error } = await supabase.rpc("factory_agentship_fulfilment_settings", {
+      p_programme: programme, p_changes: changes,
+    });
+    throwFactorySupabaseError("factory.agentFulfilmentSettings", error);
+    return data;
+  },
+
+  async listCouriers() {
+    const { data, error } = await supabase.rpc("factory_courier_options");
+    throwFactorySupabaseError("factory.listCouriers", error);
+    return (data || []).map(({ id, name }) => ({ value: id, label: name }));
+  },
+
+  async factoryAgentshipFulfilment(action, order = null, payload = {}) {
+    const { data, error } = await supabase.rpc("factory_agentship_fulfilment", {
+      p_action: action, p_order: order, p_data: payload,
+    });
+    throwFactorySupabaseError("factory.agentshipFulfilment", error);
+    return data?.dispatch ? { ...data, dispatch: mapFinishedGoodDispatch(data.dispatch) } : data;
+  },
+
+  async factoryAgentshipTrade(programme, action, payload = {}) {
+    const { data, error } = await supabase.rpc("factory_agentship_trade_admin", {
+      p_programme: programme, p_action: action, p_data: payload,
+    });
+    throwFactorySupabaseError("factory.agentshipTrade", error);
+    return data;
+  },
+
+  async readAgentshipStorefront(programme) {
+    const { data, error } = await supabase.rpc("factory_agentship_storefront_admin", { p_programme: programme });
+    throwFactorySupabaseError("factory.agentshipStorefront", error);
+    return data;
+  },
+
+  async factoryAgentshipEarnings(programme, action, payload = {}) {
+    const { data, error } = await supabase.rpc("factory_agentship_earnings_admin", {
+      p_programme: programme, p_action: action, p_data: payload,
+    });
+    throwFactorySupabaseError("factory.agentshipEarnings", error);
+    return data;
+  },
+
+  async factoryAgentshipSettlements(programme, action, payload = {}) {
+    const { data, error } = await supabase.rpc("factory_agentship_settlement_admin", {
+      p_programme: programme, p_action: action, p_data: payload,
+    });
+    throwFactorySupabaseError("factory.agentshipSettlements", error);
+    return data;
+  },
+
+  async readAgentPayoutPreview(policy, sku, channel, quantity, draft, rebateScenario) {
+    const { data, error } = await supabase.rpc("factory_agent_programme_payout_preview", {
+      p_policy: policy, p_sku: sku, p_channel: channel, p_quantity: quantity, p_draft: draft, p_rebate_scenario: rebateScenario,
+    });
+    throwFactorySupabaseError("factory.readAgentPayoutPreview", error);
+    return data;
+  },
+
+  async readAgentRankPrices(policy, sku, draft) {
+    const { data, error } = await supabase.rpc("factory_agent_programme_rank_preview", { p_policy: policy, p_sku: sku, p_draft: draft });
+    throwFactorySupabaseError("factory.readAgentRankPrices", error);
+    return data;
+  },
+
+  async readAgentProgrammePrices(policy, draft) {
+    const { data, error } = await supabase.rpc("factory_agent_programme_admin_prices", { p_policy: policy, p_draft: draft });
+    throwFactorySupabaseError("factory.readAgentProgrammePrices", error);
+    return data;
+  },
+
+  async readAgentProgrammeSettings() {
+    const { data, error } = await supabase.rpc("factory_agent_programme_admin_read");
+    throwFactorySupabaseError("factory.readAgentProgrammeSettings", error);
+    return data;
+  },
+
+  async saveAgentProgrammePolicy(action, programmeId, policy, payload) {
+    const { data, error } = await supabase.rpc("factory_agent_programme_admin_save", {
+      p_action: action, p_programme_id: programmeId, p_policy_id: policy?.id ?? null,
+      p_revision: policy?.revision ?? null, p_payload: payload ?? {},
+    });
+    throwFactorySupabaseError("factory.saveAgentProgrammePolicy", error);
+    return data;
+  },
+
+  async previewAgentProgrammePrice(programmeId, skuId, mode, date) {
+    const { data, error } = await supabase.rpc("factory_agent_programme_admin_preview", {
+      p_programme_id: programmeId, p_sku_id: skuId, p_mode: mode, p_on: date,
+    });
+    throwFactorySupabaseError("factory.previewAgentProgrammePrice", error);
+    return data;
   },
 
   async listProductFeedbackAdmin() {
@@ -2604,10 +2765,16 @@ const factoryServiceDefinition = {
     }
     let rows = mapper(pageResult.data || []);
     if (listing === "dispatch-history" && rows.length) {
-      const { data: allocationData, error: allocationError } = await supabase.rpc("factory_get_finished_good_dispatch_allocation_details", {
-        p_dispatch_ids: rows.map((row) => row.id),
-      });
+      const ids = { p_dispatch_ids: rows.map(row => row.id) };
+      const [
+        { data: allocationData, error: allocationError },
+        { data: methodData, error: methodError },
+      ] = await Promise.all([
+        supabase.rpc("factory_get_finished_good_dispatch_allocation_details", ids),
+        supabase.rpc("factory_finished_good_dispatch_methods", ids),
+      ]);
       throwSupabaseError("factory.finished_good_dispatch.allocations", allocationError);
+      const methodByDispatch = new Map((methodData || []).map(row => [row.dispatch_id, row.method]));
       const allocationsByItem = (Array.isArray(allocationData) ? allocationData : []).reduce((groups, allocation) => {
         const list = groups.get(allocation.dispatch_item_id) || [];
         list.push({
@@ -2632,6 +2799,8 @@ const factoryServiceDefinition = {
       }, new Map());
       rows = rows.map((dispatch) => ({
         ...dispatch,
+        fulfilment_method: methodByDispatch.get(dispatch.id),
+        fulfilment_method_unavailable: Boolean(methodError),
         items: dispatch.items.map((item) => ({ ...item, allocations: allocationsByItem.get(item.id) || [] })),
       }));
     }
@@ -4313,6 +4482,14 @@ const factoryServiceDefinition = {
     return mapFinishedGoodBatchTraceability({ ...batch, ...data });
   },
 
+  async correctFinishedGoodBatchDates(batchId, { manufacturing, expiry, evidence }) {
+    const { error } = await supabase.rpc("factory_correct_finished_good_batch_dates", {
+      p_batch_balance_id: batchId, p_manufactured: manufacturing || null,
+      p_expiry: expiry || null, p_evidence: evidence.trim(),
+    });
+    throwFactorySupabaseError("factory.batch-traceability.correct-dates", error);
+  },
+
   async getFinishedGoodBatchAvailability({ finishedGoodId, dispatchId = null, dispatchDate = null }) {
     if (!finishedGoodId) return {
       finished_good_id: "",
@@ -4353,6 +4530,9 @@ const factoryServiceDefinition = {
       finished_good_id: payload.finished_good_id || finishedGoodId,
       aggregate_balance: normalizeNumber(payload.aggregate_balance),
       allocatable_batch_balance: normalizeNumber(payload.allocatable_batch_balance),
+      agentship_reserved_quantity: normalizeNumber(payload.agentship_reserved_quantity),
+      own_reserved_quantity: normalizeNumber(payload.own_reserved_quantity),
+      available_to_commit: normalizeNumber(payload.available_to_commit ?? payload.allocatable_batch_balance),
       unavailable_balance: normalizeNumber(payload.unavailable_balance),
       batches: (Array.isArray(payload.batches) ? payload.batches : []).map(mapBatch),
       unavailable_batches: (Array.isArray(payload.unavailable_batches) ? payload.unavailable_batches : []).map(mapBatch),
@@ -4831,6 +5011,9 @@ const factoryServiceDefinition = {
           quantity: normalizeNumber(allocation.quantity),
         })),
         positive_adjustment_confirmed: Boolean(item.positive_adjustment_confirmed),
+        adjustment_manufacturing_date: item.adjustment_manufacturing_date || null,
+        adjustment_expiry_date: item.adjustment_expiry_date || null,
+        adjustment_date_evidence: item.adjustment_date_evidence || null,
         positive_adjustment_batch_balance_id: item.positive_adjustment_batch_balance_id || null,
         uom: isRaw ? item.uom || "" : "Packs",
       };
@@ -4866,6 +5049,9 @@ const factoryServiceDefinition = {
           physical_qty: item.physical_qty_input === "" ? null : item.physical_qty,
           variance_reason: item.variance_reason,
           positive_adjustment_confirmed: item.positive_adjustment_confirmed,
+          adjustment_manufacturing_date: item.adjustment_manufacturing_date,
+          adjustment_expiry_date: item.adjustment_expiry_date,
+          adjustment_date_evidence: item.adjustment_date_evidence,
           positive_adjustment_batch_balance_id: item.positive_adjustment_batch_balance_id,
           allocations: item.batch_allocations,
         })),

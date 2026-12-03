@@ -13,6 +13,8 @@ Choose by durable ownership: architecture docs own cross-domain foundations; dom
 - [`architecture/platform.md`](architecture/platform.md): workspace/module ownership, shared shell, canonical and compatibility routes, delivery/worktree procedures, and major system boundaries.
 - [`architecture/trusted-authorities.md`](architecture/trusted-authorities.md): server authority, RLS, grants, Admin and Crew security boundaries, immutability, versions, snapshots, and audit.
 
+- [`architecture/payment-integrations.md`](architecture/payment-integrations.md): Legal Entity payment connections, Billplz sandbox setup, expiry and reconciliation.
+
 ## Canonical Domains
 
 ### Restaurant And Shared Administration
@@ -36,6 +38,7 @@ Choose by durable ownership: architecture docs own cross-domain foundations; dom
 - [`domains/factory-production.md`](domains/factory-production.md): production planning, overview, job orders, execution, batches, and traceability.
 - [`domains/factory-warehouse.md`](domains/factory-warehouse.md): finished goods, dispatch, product movements, stock checks, raw receiving, and raw inventory.
 - [`domains/factory-master-data.md`](domains/factory-master-data.md): recipes/BOM, production SOP, storage/master data, MeSTI requirements/evidence and redacted external inspection, suppliers, and customers owned by Factory. External MCP setup and QA: [`testing/factory-mesti-mcp-staging.md`](testing/factory-mesti-mcp-staging.md).
+- [`domains/factory-agent-programme.md`](domains/factory-agent-programme.md): Factory Agent Programme, effective-dated commercial settings, pricing evidence and the external Agent Portal boundary.
 - [`domains/factory-product-feedback.md`](domains/factory-product-feedback.md): Factory tasting/R&D campaigns, anonymous token-bound response evidence, and analytics.
 
 ### Bounded Prototype

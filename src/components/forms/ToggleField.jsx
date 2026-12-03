@@ -1,11 +1,15 @@
-export default function ToggleField({ label, helper, checked, onChange, disabled = false, className = "" }) {
+export default function ToggleField({ label, ariaLabel, helper, checked, onChange, disabled = false, density = "standard", className = "" }) {
   return (
     <button
       type="button"
       role="switch"
+      aria-label={ariaLabel}
       aria-checked={checked}
       disabled={disabled}
-      className={`flex w-full items-center justify-between gap-4 rounded-xl border border-border bg-white p-3 text-left transition hover:border-slate-300 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-60 ${className}`.trim()}
+      className={`flex items-center justify-between text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-ink disabled:cursor-not-allowed disabled:opacity-60 ${
+        density === "compact" ? "min-h-9 gap-2 rounded-control px-2 hover:bg-surface-nested"
+          : "w-full gap-4 rounded-xl border border-border bg-white p-3 hover:border-slate-300 disabled:bg-slate-50"
+      } ${className}`.trim()}
       onClick={() => onChange(!checked)}
     >
       <span className="min-w-0">

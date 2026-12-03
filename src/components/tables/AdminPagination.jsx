@@ -496,6 +496,15 @@ export function AdminTableLoadState({ state, label, onRetry, permissionMessage =
   );
 }
 
+export function AdminCursorPagination({ page, hasNext, loading, onPrevious, onNext }) {
+  if (page === 1 && !hasNext) return null;
+  return <nav aria-label="List pages" className="flex items-center justify-end gap-3 border-t border-border px-4 py-3">
+    <button type="button" className="btn-secondary" disabled={loading || page <= 1} onClick={onPrevious}>Previous</button>
+    <span className="type-caption text-text-secondary">Page {page}</span>
+    <button type="button" className="btn-secondary" disabled={loading || !hasNext} onClick={onNext}>Next</button>
+  </nav>;
+}
+
 export default function AdminPagination({ page = 1, pageSize = 20, total = 0, loading = false, noun = "records", onPageChange, onPageSizeChange, compact = false }) {
   const safeTotal = nonNegativeTotal(total);
   if (!safeTotal) return null;

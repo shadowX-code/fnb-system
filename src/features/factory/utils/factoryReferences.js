@@ -13,5 +13,5 @@ export function productionBatchReference(production) {
 
 export function operatorFinishedGoodBatchNo(batch) {
   const sourceType = String(batch?.batch_type || batch?.source_type || "").toLowerCase();
-  return sourceType && sourceType !== "production" ? "—" : batch?.batch_no || "—";
+  return sourceType && !["production", "adjustment", "transfer"].includes(sourceType) ? "—" : batch?.batch_no || "—";
 }

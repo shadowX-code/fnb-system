@@ -34,6 +34,7 @@ import JobPositionsPage from "../features/company-users/pages/JobPositionsPage.j
 import DepartmentsPage from "../features/company-users/pages/DepartmentsPage.jsx";
 import RolesPage from "../features/company-users/pages/RolesPage.jsx";
 import AuditLogsPage from "../features/company-users/pages/AuditLogsPage.jsx";
+const TransactionalEmailPage = lazy(() => import("../features/company-users/pages/TransactionalEmailPage.jsx"));
 import CrewWorkspacePage from "../features/crew/pages/CrewWorkspacePage.jsx";
 import CrewAttendanceAdminPage from "../features/crew/pages/CrewAttendanceAdminPage.jsx";
 import CrewLearningAdminResetPage from "../features/crew/pages/CrewLearningAdminResetPage.jsx";
@@ -55,6 +56,7 @@ const AssetTrackingPage = lazy(() => import("../features/sales-purchase/pages/As
 const HrDashboardPage = lazy(() => import("../features/hr/HrDashboardPage.jsx"));
 
 const ExternalAgentsPage = lazy(() => import("../features/integrations/ExternalAgentsPage.jsx"));
+const PaymentIntegrationsPage = lazy(() => import("../features/integrations/PaymentIntegrationsPage.jsx"));
 
 function ModulePlaceholderPage({ moduleId = "", moduleLabel = "Module", moduleSection = "Workspace" }) {
   const isFactoryModule = String(moduleId).startsWith("factory_");
@@ -75,6 +77,7 @@ export const routeDetails = {
   operations_network: { component: OperationsNetworkPage, permission: "", description: "Read-only network of accessible FeedX modules and recorded operational evidence." },
   hr_dashboard: { component: HrDashboardPage, description: "Scoped People and Payroll workforce overview." },
   external_agents: { component: ExternalAgentsPage, permission: "roles.view OR roles_permissions.view", description: "External Agent Gateway connections, credentials and safe access history." },
+  payment_integrations: { component: PaymentIntegrationsPage, permission: "factory_agents.view OR roles.view OR roles_permissions.view", description: "Agentship collections, transactions and provider settings by Legal Entity." },
   marketing_creators: { component: CreatorsPage, permission: "marketing_workspace.access AND marketing_creators.view", description: "Creator relationships, collaborations, post records and performance evidence." },
   marketing_ads: { component: MarketingAdsPage, permission: "marketing_workspace.access AND marketing_ads.view", description: "Brand Ad Accounts and verified Meta advertising performance." },
   marketing_crm_legacy: { component: MarketingOutreachPage, props: { section: "legacy" }, permission: "marketing_workspace.access AND marketing_campaigns.view OR marketing_workspace.access AND marketing_audience.view", description: "Compatibility entry for existing CRM bookmarks." },
@@ -275,6 +278,7 @@ export const routeDetails = {
     description: "Month lock, completeness checks and data freshness controls.",
     component: DataHealthPage,
   },
+  transactional_email: { component: TransactionalEmailPage, permission: "audit_logs.view", description: "Operational email and Auth delivery monitoring." },
   "audit-logs": {
     description: "Review authentication, access, employee and operational audit events.",
     component: AuditLogsPage,
@@ -409,6 +413,12 @@ export const routeDetails = {
   factory_mesti_waste_disposal: { component: FactoryWorkspacePage, permission: "factory_mesti_waste_disposal.view", props: { initialTab: "mesti-waste-disposal" } },
   factory_mesti_raw_material_control: { component: FactoryWorkspacePage, permission: "factory_raw_receiving.view", props: { initialTab: "mesti-raw-material-control" } },
   factory_mesti_food_processing_control: { component: FactoryWorkspacePage, permission: "factory_production.view", props: { initialTab: "mesti-food-processing-control" } },
+  factory_agentship_overview: { component: FactoryWorkspacePage, permission: "factory_agents.view", props: { initialTab: "agentship-overview" } },
+  factory_agents: { component: FactoryWorkspacePage, permission: "factory_agents.view", props: { initialTab: "agents" } },
+  factory_agentship_orders: { component: FactoryWorkspacePage, permission: "factory_agents.view", props: { initialTab: "agentship-orders" } },
+  factory_agentship_consignment: { component: FactoryWorkspacePage, permission: "factory_agents.view", props: { initialTab: "agentship-consignment" } },
+  factory_agentship_settlements: { component: FactoryWorkspacePage, permission: "factory_agents.view", props: { initialTab: "agentship-settlements" } },
+  factory_agent_programme: { component: FactoryWorkspacePage, permission: "factory_agent_programme.view OR factory_agents.view", props: { initialTab: "agent-programme" } },
   factory_product_feedback: { component: FactoryWorkspacePage, permission: "factory_product_feedback.view", props: { initialTab: "product-feedback" } },
   factory_petty_cash: {
     description: "Manage the Factory physical-cash ledger, draft transactions and posted corrections.",

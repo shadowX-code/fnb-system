@@ -146,8 +146,8 @@ export default function AlertsInsightsPage({ store, ui, auth }) {
         compact
         actions={
           <>
-            <SelectField className="w-40" value={severity === "all" ? "" : severity} placeholder="All Severity" options={["danger", "warning", "info", "success"].map((item) => ({ value: item, label: item[0].toUpperCase() + item.slice(1) }))} onChange={(nextValue) => setSeverity(nextValue || "all")} />
-            <SelectField className="w-44" value={typeFilter === "all" ? "" : typeFilter} placeholder="All Alert Types" options={["COGS", "Supplier", "Sales", "SST", "Purchase"].map((item) => ({ value: item, label: item }))} onChange={(nextValue) => setTypeFilter(nextValue || "all")} />
+            <SelectField label="Severity" className="w-40" value={severity === "all" ? "" : severity} placeholder="All" options={[{ value: "", label: "All" }, ...["danger", "warning", "info", "success"].map((item) => ({ value: item, label: item[0].toUpperCase() + item.slice(1) }))]} onChange={(nextValue) => setSeverity(nextValue || "all")} />
+            <SelectField label="Alert type" className="w-44" value={typeFilter === "all" ? "" : typeFilter} placeholder="All" options={[{ value: "", label: "All" }, ...["COGS", "Supplier", "Sales", "SST", "Purchase"].map((item) => ({ value: item, label: item }))]} onChange={(nextValue) => setTypeFilter(nextValue || "all")} />
           </>
         }
       />

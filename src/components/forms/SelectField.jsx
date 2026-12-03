@@ -14,6 +14,7 @@ export default function SelectField({
   helper,
   required = false,
   searchable = false,
+  onSearchChange,
   searchPlaceholder = "Search…",
   emptyText = "No options found",
   buttonRef,
@@ -34,19 +35,21 @@ export default function SelectField({
   );
   const filteredOptions = useMemo(
     () =>
-      options.filter((option) =>
+      onSearchChange ? options : options.filter((option) =>
         `${option.searchText ?? option.label} ${option.description || ""}`
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
       ),
-    [options, query],
+    [options, query, onSearchChange],
   );
   useEffect(() => {
-    if (!isOpen) setQuery("");
-  }, [isOpen]);
+    if (!isOpen && query) {
+      setQuery("");
+      onSearchChange?.("");
+    }
+  }, [isOpen, query, onSearchChange]);
   function closeSelect() {
     setIsOpen(false);
-    setQuery("");
     triggerRef.current?.focus();
   }
   function selectOption(option) {
@@ -112,6 +115,7 @@ export default function SelectField({
         }}
         type="button"
         className={`admin-select-trigger control ${buttonClassName}`}
+        title={selectedOption?.selectedLabel ? selectedOption.label : undefined}
         aria-label={ariaLabel}
         aria-labelledby={!ariaLabel && label ? `${id}-label` : undefined}
         aria-haspopup="listbox"
@@ -132,7 +136,10 @@ export default function SelectField({
           id={`${id}-value`}
           className={!selectedOption ? "text-text-secondary" : ""}
         >
-          {selectedOption?.label ?? placeholder}
+          {selectedOption?.selectedLabel ? <>
+            <span aria-hidden="true">{selectedOption.selectedLabel}</span>
+            <span className="sr-only">{selectedOption.label}</span>
+          </> : selectedOption?.label ?? placeholder}
         </span>
         <ChevronDown
           size={15}
@@ -184,7 +191,10 @@ export default function SelectField({
               className="control"
               value={query}
               aria-label={`Search ${ariaLabel || label || "options"}`}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                onSearchChange?.(event.target.value);
+              }}
               placeholder={searchPlaceholder}
               onKeyDown={(event) => {
                 if (event.key === "ArrowDown") {

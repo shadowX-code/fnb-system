@@ -15,7 +15,7 @@ describe('HR workspace composition',()=>{
    expect(getAdminRouteDefinition(id).ownership.workspace).toBe('hr');
    expect(getSidebarSections('restaurant').flatMap(s=>s.items).some(i=>i.id===id)).toBe(false);
   }
-  expect(getPermissionDefinitions().filter(p=>p.code.startsWith('hr_'))).toEqual([]);
+  expect(getPermissionDefinitions().filter(p=>p.code.startsWith('hr_')&&!p.code.startsWith('hr_agent_'))).toEqual([]);
   const permissions=getPermissionDefinitions().map(p=>p.code);
   expect(new Set(permissions).size).toBe(permissions.length);
  });
@@ -24,6 +24,7 @@ describe('HR workspace composition',()=>{
   expect(getAdminRouteDefinition(resolveCanonicalPath('/people/payroll').routeId).ownership.workspace).toBe('hr');
   expect(resolveCanonicalPath('/people/legal-entities/abc/contract-templates').routeId).toBe('legal-entities');
   expect(resolveCanonicalPath('/system/settings/integrations/external-agents').routeId).toBe('external_agents');
+  expect(resolveCanonicalPath('/system/settings/payment-integrations')).toMatchObject({ routeId:'payment_integrations', query:{ paymentTab:'settings' } });
   expect(canonicalPathForRoute('external_agents')).toBe('/system/settings/ai-integrations');
   expect(getAdminRouteDefinition(resolveCanonicalPath('/people/roles').routeId).ownership.domain).toBe('system');
  });

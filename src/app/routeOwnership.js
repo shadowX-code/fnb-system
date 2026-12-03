@@ -27,6 +27,10 @@ export function canonicalRouteId(routeId = "") {
 
 const productQueryStateByRouteId = Object.freeze({
   roles: [{ key: "permission_workspace" }],
+  factory_agent_programme: [{ key: "programme" }, { key: "section" }],
+  payment_integrations: [{ key: "paymentTab" }, { key: "legalEntity" }],
+  factory_agentship_orders: [{ key: "order" }],
+  factory_finished_goods_dispatch: [{ key: "fulfilment" }, { key: "agentshipReference" }, { key: "dispatchView" }],
   factory_label_management: [{ key: "section" }, { key: "sku" }, { key: "label" }, { key: "template" }],
   hr_dashboard: [{ key: "company" }],
   employees: [{ key: "company" }],
@@ -74,6 +78,12 @@ const canonicalPathByModuleId = Object.freeze({
   factory_mesti_waste_disposal: "/factory/mesti/waste-disposal-record",
   factory_mesti_raw_material_control: "/factory/mesti/raw-material-control",
   factory_mesti_food_processing_control: "/factory/mesti/food-processing-control",
+  factory_agentship_overview: "/factory/agent-programme/overview",
+  factory_agents: "/factory/agent-programme/agents",
+  factory_agentship_orders: "/factory/agent-programme/orders",
+  factory_agentship_consignment: "/factory/agent-programme/consignment",
+  factory_agentship_settlements: "/factory/agent-programme/settlements",
+  factory_agent_programme: "/factory/agent-programme/settings",
   factory_product_feedback: "/factory/product-feedback",
   factory_petty_cash: "/factory/petty-cash",
   factory_product_recipes: "/factory/master-data/product-recipes",
@@ -156,7 +166,7 @@ function moduleRouteDefinition(module) {
     routeId,
     canonicalPath: canonicalPathForModule(module),
     pathPattern: canonicalPathForModule(module),
-    pathAliases: Object.freeze(module.id === "roles" ? ["/system/roles", "/system/settings"] : module.id === "hr_dashboard" ? ["/hr/settings"] : module.id === "external_agents" ? ["/system/settings/integrations/external-agents"] : module.id === "crew_learning" ? ["/crew/journeys", "/crew/learning/journeys"] : module.id === "marketing_audience" ? ["/marketing/audience"] : module.id === "marketing_calendar" ? ["/marketing/content"] : []),
+    pathAliases: Object.freeze(module.id === "roles" ? ["/system/roles", "/system/settings"] : module.id === "hr_dashboard" ? ["/hr/settings"] : module.id === "external_agents" ? ["/system/settings/integrations/external-agents"] : module.id === "payment_integrations" ? ["/system/settings/payment-integrations"] : module.id === "crew_learning" ? ["/crew/journeys", "/crew/learning/journeys"] : module.id === "marketing_audience" ? ["/marketing/audience"] : module.id === "marketing_calendar" ? ["/marketing/content"] : []),
     legacyHashPattern: routeId,
     legacyHashAliases: legacyHashAliasesFor(routeId, routeId),
     params: Object.freeze([]),
@@ -354,7 +364,11 @@ export function resolveCanonicalPath(pathname = "/", search = "") {
   for (const definition of feedxRouteDefinitions) {
     for (const pattern of [definition.pathPattern, ...(definition.pathAliases ?? [])]) {
       const params = patternMatch(pattern, path);
-      if (params) return resolution(definition, params, ownedQuery(definition, rawQuery), "pathname");
+      if (params) {
+        const query = ownedQuery(definition, rawQuery);
+        if (path === "/system/settings/payment-integrations") query.paymentTab ??= "settings";
+        return resolution(definition, params, query, "pathname");
+      }
     }
   }
   return null;
@@ -372,7 +386,10 @@ export function resolveLegacyHash(hash = "", search = "") {
   }
   const routeId = canonicalRouteId(path.split("/")[0]);
   const definition = defaultDefinitionByRouteId.get(routeId);
-  return definition ? resolution(definition, {}, ownedQuery(definition, query, search), "legacy-hash") : null;
+  if (!definition) return null;
+  const state = ownedQuery(definition, query, search);
+  if (routeId === "payment_integrations") state.paymentTab ??= "settings";
+  return resolution(definition, {}, state, "legacy-hash");
 }
 
 export function resolveAdminLocation({ pathname = "/", search = "", hash = "" } = {}) {
@@ -420,7 +437,8 @@ export function canonicalAdminUrlForLegacyLocation({ pathname = "/", search = ""
   if (!hash && normalizePath(pathname) === "/system/settings") {
     return canonicalAdminUrlForRoute("roles", {}, {}, search);
   }
-  const route = resolveLegacyHash(hash, search);
+  const route = !hash && normalizePath(pathname) === "/system/settings/payment-integrations"
+    ? resolveCanonicalPath(pathname, search) : resolveLegacyHash(hash, search);
   if (route?.definition.ownership.surface !== "admin") return null;
   return canonicalAdminUrlForRoute(route.definitionId, route.params, route.query, search);
 }

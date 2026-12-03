@@ -259,6 +259,7 @@ export const moduleSectionOrder = [
   "Factory",
   "Warehouse",
   "Raw Material",
+  "Agentship",
   "MeSTI",
   "Master Data",
   "People",
@@ -676,7 +677,9 @@ export const moduleRegistry: AppModule[] = [
     sidebar: true,
     permissions: { view: true, export: true },
   },
-{
+  { id: "transactional_email", section: "System", label: "Transactional Email", route: "/system/transactional-email",
+    icon: "transactional-email", sidebar: true, readPermission: "audit_logs.view", permissions: {} },
+  {
     id: "factory_dashboard",
     section: "Factory",
     label: "Dashboard",
@@ -837,7 +840,14 @@ export const moduleRegistry: AppModule[] = [
     workspace: "factory",
     permissions: { view: true, create: true, edit: true, delete: true, submit: true, approve: true, export: true },
   },
-{
+  { id: "factory_agentship_overview", section: "Agentship", label: "Overview", route: "/factory/agent-programme/overview", icon: "gauge", sidebar: true, workspace: "factory", readPermission: "factory_agents.view", permissions: {} },
+  { id: "factory_agents", section: "Agentship", label: "Agents", route: "/factory/agent-programme/agents", icon: "users", sidebar: true, workspace: "factory", permissions: { view: true, record: true, manage: true } },
+  { id: "factory_agentship_orders", section: "Agentship", label: "Orders", route: "/factory/agent-programme/orders", icon: "shopping-cart", sidebar: true, workspace: "factory", readPermission: "factory_agents.view", permissions: {} },
+  { id: "factory_agentship_consignment", section: "Agentship", label: "Consignment", route: "/factory/agent-programme/consignment", icon: "boxes", sidebar: true, workspace: "factory", readPermission: "factory_agents.view", permissions: {} },
+  { id: "payment_integrations", section: "Agentship", label: "Payments", route: "/factory/agent-programme/payments", icon: "wallet", sidebar: true, workspace: "factory", readPermission: "factory_agents.view OR roles.view OR roles_permissions.view", permissions: {} },
+  { id: "factory_agentship_settlements", section: "Agentship", label: "Settlements", route: "/factory/agent-programme/settlements", icon: "wallet", sidebar: true, workspace: "factory", readPermission: "factory_agents.view", permissions: {} },
+  { id: "factory_agent_programme", section: "Agentship", label: "Programme Settings", route: "/factory/agent-programme/settings", icon: "settings", sidebar: true, workspace: "factory", permissions: { view: true, manage: true } },
+  {
     id: "factory_mesti_cleaning",
     section: "MeSTI",
     label: "Cleaning of Area",
@@ -1300,6 +1310,10 @@ export const permissionPresentationOverrides: Record<string, { label: string; de
     label: "Configure Petty Cash Categories",
     description: "Configure Factory Petty Cash categories.",
   },
+  "factory_agents.record": {
+    label: "Record Consignment Sales",
+    description: "Record sales on behalf of an Agent for review.",
+  },
 };
 
 export function getPermissionLabel(moduleId: string, action: ModuleAction) {
@@ -1355,7 +1369,7 @@ export function getSidebarSections(workspace: WorkspaceKey = "restaurant") {
     }, [] as Array<{ label: string; items: Array<{ id: string; label: string }> }>);
 
   const order = workspace === "hr" ? ["Overview", "People", "Organization", "Compliance", "Settings"]
-    : workspace === "factory" ? ["Factory", "Warehouse", "Raw Material", "MeSTI", "Master Data", "Settings", "System"]
+    : workspace === "factory" ? ["Factory", "Warehouse", "Raw Material", "Agentship", "MeSTI", "Master Data", "Settings", "System"]
     : moduleSectionOrder;
   if (workspace === "hr") {
     const organization = sections.find(section => section.label === "Organization");

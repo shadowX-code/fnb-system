@@ -1006,7 +1006,7 @@ export default function PurchaseComparisonPage({ store, setStore, ui, auth }) {
         ) : null}
         <FieldLabel label="Abnormal">
           <button className={`h-9 rounded-control border px-3 text-xs font-bold transition ${abnormalOnly ? "border-amber-300 bg-amber-50 text-amber-700" : "border-border bg-white text-text-secondary hover:text-text-primary"}`} type="button" onClick={() => setAbnormalOnly((value) => !value)}>
-            {abnormalOnly ? "Abnormal only" : "All rows"}
+            {abnormalOnly ? "Abnormal only" : "All"}
           </button>
         </FieldLabel>
       </FilterBar>

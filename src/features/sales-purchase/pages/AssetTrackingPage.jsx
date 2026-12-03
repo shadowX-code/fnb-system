@@ -38,7 +38,7 @@ const inspectionTypeOptions = [
   { value: "incident_follow_up", label: "Incident Follow-up", helper: "Prioritizes assets that need attention, are damaged, missing, or low quantity." },
 ];
 const quickFilterLabels = {
-  all: "All Assets",
+  all: "All",
   scheduled_maintenance: "Scheduled Maintenance",
   maintenance_due: "Maintenance Due",
   under_maintenance: "Under Maintenance",
@@ -2525,8 +2525,8 @@ export default function AssetTrackingPage({ store, ui, auth }) {
       <Card className="p-4">
         <div className="grid gap-3 xl:grid-cols-[1fr_1fr_1fr_1.4fr] xl:items-end">
           <FieldLabel label="Outlet"><SelectField value={outletId} options={activeOutlets.map((outlet) => ({ value: outlet.id, label: outlet.name }))} onChange={setOutletId} /></FieldLabel>
-          <FieldLabel label="Category"><SelectField value={categoryFilter} options={[{ value: "all", label: "All Categories" }, ...categories.filter((category) => category.is_active).map((category) => ({ value: category.id, label: category.name }))]} onChange={setCategoryFilter} searchable /></FieldLabel>
-          <FieldLabel label="Condition"><SelectField value={statusFilter} options={[{ value: "all", label: "All Conditions" }, ...assetConditions.map((condition) => ({ value: condition, label: assetConditionLabel(condition) }))]} onChange={(value) => { setQuickFilter("all"); setStatusFilter(value); }} /></FieldLabel>
+          <FieldLabel label="Category"><SelectField value={categoryFilter} options={[{ value: "all", label: "All" }, ...categories.filter((category) => category.is_active).map((category) => ({ value: category.id, label: category.name }))]} onChange={setCategoryFilter} searchable /></FieldLabel>
+          <FieldLabel label="Condition"><SelectField value={statusFilter} options={[{ value: "all", label: "All" }, ...assetConditions.map((condition) => ({ value: condition, label: assetConditionLabel(condition) }))]} onChange={(value) => { setQuickFilter("all"); setStatusFilter(value); }} /></FieldLabel>
           <FieldLabel label="Search Asset"><div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" size={15} /><input className="control h-10 pl-9" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search asset name..." /></div></FieldLabel>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">

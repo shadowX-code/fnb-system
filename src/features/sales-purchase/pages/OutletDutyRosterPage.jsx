@@ -641,7 +641,7 @@ export default function OutletDutyRosterPage({ store, ui, auth }) {
             <SelectField
               value={groupFilter}
               options={[
-                { value: "all", label: "All Groups" },
+                { value: "all", label: "All" },
                 { value: "floor", label: "Floor" },
                 { value: "kitchen", label: "Kitchen" },
                 { value: "other", label: "Other" },
@@ -650,7 +650,7 @@ export default function OutletDutyRosterPage({ store, ui, auth }) {
             />
           </FieldLabel>
           <FieldLabel label="Position">
-            <SelectField value={positionFilter} options={[{ value: "all", label: "All Positions" }, ...employeePositions.map((position) => ({ value: position, label: position }))]} onChange={setPositionFilter} />
+            <SelectField value={positionFilter} options={[{ value: "all", label: "All" }, ...employeePositions.map((position) => ({ value: position, label: position }))]} onChange={setPositionFilter} />
           </FieldLabel>
           <FieldLabel label="Employee Search">
             <div className="relative">

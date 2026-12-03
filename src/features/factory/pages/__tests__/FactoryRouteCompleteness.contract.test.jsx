@@ -1,5 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { canonicalPathForRoute } from "../../../../app/routeOwnership.js";
 import { salesPurchaseRoutes } from "../../../../app/routes.jsx";
 import { getSidebarSections, moduleRegistry } from "../../../../../config/modules.ts";
 import { factoryService } from "../../../../services/factoryService.js";
@@ -12,7 +13,7 @@ const emptyFactoryData = {
   equipment: [], equipmentCategories: [], mestiCleaningRequirements: [], mestiEquipmentCleaningRequirements: [], mestiCalibrationRequirements: [], auditLogs: [], accessIssues: [],
 };
 const factoryModules = moduleRegistry.filter((module) => module.workspace === "factory" && module.routable !== false);
-const factoryRoutes = salesPurchaseRoutes.filter((route) => route.id.startsWith("factory_"));
+const factoryRoutes = salesPurchaseRoutes.filter(route => factoryModules.some(module => module.id === route.id));
 const auth = { permissions: [], hasPermission: () => true, profile: { id: "employee-1", nickname: "Isaac" } };
 const ui = { notify: vi.fn(), confirm: vi.fn().mockResolvedValue(true) };
 const canonicalHeadingLabel = (module) => module.label === "Production Reports" ? "Factory Reports" : module.label;
@@ -43,6 +44,8 @@ function setup() {
   vi.spyOn(factoryService, "listMestiRawMaterialControlStandards").mockResolvedValue([]);
   vi.spyOn(factoryService, "listMestiRawMaterialControlReceivingReport").mockResolvedValue([]);
   vi.spyOn(factoryService, "listMestiFoodProcessingControl").mockResolvedValue([]);
+  vi.spyOn(factoryService, "readFactoryAgents").mockResolvedValue({ programmes: [], rows: [], agreements: [] });
+  vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue({ programmes: [], operators: [], skus: [] });
   vi.spyOn(factoryService, "listProductFeedbackAdmin").mockResolvedValue({ campaigns: [], finished_goods: [] });
 }
 
@@ -51,8 +54,31 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 describe("Factory route completeness contract", () => {
   it("keeps the canonical Factory sidebar section order without duplicate sections", () => {
     const labels = getSidebarSections("factory").map((section) => section.label);
-    expect(labels.slice(0, 4)).toEqual(["Factory", "Warehouse", "Raw Material", "MeSTI"]);
+    expect(labels.slice(0, 5)).toEqual(["Factory", "Warehouse", "Raw Material", "Agentship", "MeSTI"]);
     expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it("exposes the implemented Agentship routes in order with canonical permissions", () => {
+    const sections = getSidebarSections("factory");
+    const settings = { id: "factory_agent_programme", label: "Programme Settings" };
+    expect(sections.find((section) => section.label === "Agentship")?.items).toEqual([
+      { id: "factory_agentship_overview", label: "Overview" }, { id: "factory_agents", label: "Agents" },
+      { id: "factory_agentship_orders", label: "Orders" }, { id: "factory_agentship_consignment", label: "Consignment" },
+      { id: "payment_integrations", label: "Payments" }, { id: "factory_agentship_settlements", label: "Settlements" }, settings,
+    ]);
+    for (const view of ["overview", "orders", "consignment", "settlements"]) {
+      const id = `factory_agentship_${view}`;
+      expect(canonicalPathForRoute(id)).toBe(`/factory/agent-programme/${view}`);
+      expect(salesPurchaseRoutes.find((route) => route.id === id)).toMatchObject({ permission: "factory_agents.view" });
+    }
+    expect(canonicalPathForRoute("factory_agents")).toBe("/factory/agent-programme/agents");
+    expect(salesPurchaseRoutes.find((route) => route.id === "factory_agents")).toMatchObject({ permission: "factory_agents.view" });
+    expect(sections.flatMap((section) => section.items).filter((item) => item.id === settings.id)).toEqual([settings]);
+    expect(canonicalPathForRoute(settings.id)).toBe("/factory/agent-programme/settings");
+    expect(salesPurchaseRoutes.find((route) => route.id === settings.id)).toMatchObject({
+      permission: "factory_agent_programme.view OR factory_agents.view",
+      props: { initialTab: "agent-programme" },
+    });
   });
 
   it("exposes one unified Health Declaration MeSTI route with Employee as its default workflow", () => {
@@ -73,14 +99,14 @@ describe("Factory route completeness contract", () => {
   });
 
   it("resolves every registered Factory route to its own labeled page instead of the generic Dashboard fallback", async () => {
-    expect(factoryModules).toHaveLength(35);
-    expect(factoryRoutes).toHaveLength(35);
+    expect(factoryModules).toHaveLength(42);
+    expect(factoryRoutes).toHaveLength(42);
 
     for (const module of factoryModules) {
       const route = factoryRoutes.find((candidate) => candidate.id === module.id);
       expect(route, `${module.id} must remain registered in salesPurchaseRoutes`).toBeTruthy();
       expect(module.route).toMatch(/^\/factory\//);
-      expect(route.props.initialTab, `${module.id} must expose an initialTab`).toEqual(expect.any(String));
+      if (module.id !== "payment_integrations") expect(route.props?.initialTab, `${module.id} must expose an initialTab`).toEqual(expect.any(String));
 
       setup();
       const RouteComponent = route.component;

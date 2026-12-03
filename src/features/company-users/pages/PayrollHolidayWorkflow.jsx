@@ -81,7 +81,7 @@ export default function PayrollHolidayWorkflow({ year, annual, editable, canPubl
   return <section className="p-4" aria-label="Public Holiday setup">
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div><h4 className="font-bold">{geography ? `${malaysiaStateName(geography)} · ${year}` : "Choose a verified operation"}</h4><p className="text-sm text-text-secondary">Official dates → Company holidays → Review &amp; publish</p></div>
-      <SelectField label="Operation" value={operation} onChange={onOperationChanged} options={[{value:"",label:"All workplaces"}, ...operations.map(o => ({value:o.id,label:o.name}))]} />
+      <SelectField label="Operation" value={operation} onChange={onOperationChanged} options={[{value:"",label:"All"}, ...operations.map(o => ({value:o.id,label:o.name}))]} />
     </div>
     {context && !geographyReady && <p role="status" className="mb-4 text-sm text-amber-800">{context.unverified_count ? "Statutory geography is missing for this operation. Confirm workplace state in outlet settings before publishing." : "Workplaces span states. Select one workplace to prepare its applicable calendar."}</p>}
     <nav aria-label="Holiday setup steps" className="mb-4 flex flex-wrap gap-2">{["Official Calendar","Select Company Holidays","Review & Publish"].map((name,index) => <button type="button" key={name} className={step === index+1 ? "btn-primary" : "btn-secondary"} disabled={!geography || index>0 && !rows.length} onClick={() => setStep(index+1)} aria-current={step === index+1 ? "step" : undefined}>{index+1}. {name}</button>)}</nav>

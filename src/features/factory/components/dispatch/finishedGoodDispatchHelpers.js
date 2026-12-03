@@ -24,6 +24,13 @@ export function finishedGoodDispatchOperatorError(error, fallback = "Unable to s
     "This Dispatch request is already linked to another Dispatch.",
     "This Dispatch is linked to another request.",
     "Packaging SKU is no longer active.",
+    "Fulfilment changed in another session.",
+    "Available stock no longer covers this order.",
+    "Consignment stock shortage for ",
+    "This batch has no expiry date and cannot be used for Consignment.",
+    "The picking list includes an undated or expired batch.",
+    "Packed products and quantities must match the order.",
+    "Reopen packing before making changes.",
   ];
   return safeMessages.some((value) => message.startsWith(value)) ? message : fallback;
 }

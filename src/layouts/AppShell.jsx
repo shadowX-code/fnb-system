@@ -1,6 +1,6 @@
 import "../components/layout/workspace.css";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeftRight, BarChart3, Bell, Bot, Boxes, Building2, CalendarDays, Check, ChevronsDownUp, ChevronsUpDown, ChevronDown, ClipboardCheck, ClipboardList, Clock3, Download, Eye, EyeOff, Factory, FileText, FlaskConical, Gauge, KeyRound, LogOut, Link2, Menu, MessageSquareText, Monitor, Moon, PackageCheck, PackagePlus, PieChart, RefreshCw, Settings, Share2, Shield, ShieldCheck, ShoppingCart, Sparkles, Sun, Truck, UserRound, Users, Wallet, Warehouse, X } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, BarChart3, Bell, Bot, Boxes, Building2, CalendarDays, Check, ChevronsDownUp, ChevronsUpDown, ChevronDown, ClipboardCheck, ClipboardList, Clock3, Download, Eye, EyeOff, Factory, FileText, FlaskConical, Gauge, KeyRound, LogOut, Link2, Mail, Menu, MessageSquareText, Monitor, Moon, PackageCheck, PackagePlus, PieChart, RefreshCw, Settings, Share2, Shield, ShieldCheck, ShoppingCart, Sparkles, Sun, Truck, UserRound, Users, Wallet, Warehouse, X } from "lucide-react";
 import useNotificationSound from '../components/notifications/useNotificationSound.js';
 import {NotificationSoundSettings} from '../components/notifications/NotificationSoundControls.jsx';
 import useConversationReplyCount from "../features/marketing/useConversationReplyCount.js";
@@ -46,6 +46,7 @@ const iconMap = {
   "data-import": Download,
   "data-health": BarChart3,
   "audit-logs": KeyRound,
+  transactional_email: Mail,
   employees: Users,
   users: Users,
   "job-positions": ClipboardList,
@@ -67,6 +68,12 @@ const iconMap = {
   "factory-raw-inventory": Warehouse,
   "factory-raw-movements": RefreshCw,
   "factory-raw-stock-check": ClipboardList,
+  factory_agentship_overview: Gauge,
+  factory_agents: Users,
+  factory_agentship_orders: ShoppingCart,
+  factory_agentship_consignment: Boxes,
+  factory_agentship_settlements: Wallet,
+  factory_agent_programme: Settings,
   "factory-product-recipes": FlaskConical,
   "factory-sop": FileText,
   "factory-equipment": Factory,
