@@ -144,7 +144,9 @@ function PaymentDetail({ record, entity, configured, canManage, canReadTrade, cl
           </AdminSettingsSection>
           {row.attempt_id && <AdminSettingsSection title="Provider attempt">
             <AdminDetailGrid items={[
-              ["Provider","Billplz"],["Provider status",statusText(row.provider_state)],["Bill ID",row.provider_id || "Unlinked"],
+              ["Provider","Billplz"],
+              ["Provider status",row.provider_state === "paid" && row.kind === "payment" ? "Paid · linked to verified receipt" : statusText(row.provider_state)],
+              ["Bill ID",row.provider_id || "Unlinked"],
               ["FeedX payment reference",row.attempt_id],["Reported receipt",money(row.received_amount)],
               ["Last checked",row.checked_at && date(row.checked_at)],
             ]} />
