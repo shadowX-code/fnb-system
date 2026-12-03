@@ -62,7 +62,9 @@ it("keeps the legacy link on Settings and renders empty credential inputs only i
 
 it("allows Agentship staff to inspect payments with no provider settings access", async () => {
   mount("/factory/agent-programme/payments?paymentTab=transactions", false);
-  fireEvent.click(within(await screen.findByRole("row",{ name:/ID-1/ })).getByRole("button",{ name:"View details" }));
+  const order = within(await screen.findByRole("row",{ name:/ID-1/ }));
+  expect(order.getByText("Online Shop")).toBeTruthy();
+  fireEvent.click(order.getByRole("button",{ name:"View details" }));
   expect(await screen.findByText("Paid · linked to verified receipt")).toBeTruthy();
   expect(screen.queryByRole("button",{ name:"Reconcile" })).toBeNull();
   expect(screen.queryByRole("tab",{ name:"Settings" })).toBeNull();

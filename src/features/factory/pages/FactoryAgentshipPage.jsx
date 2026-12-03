@@ -5,7 +5,7 @@ import AgentshipAuditHistory from "../components/AgentshipAuditHistory.jsx";
 import { useEffect, useRef, useState } from "react";
 import FulfilmentDestinationCard from "../components/dispatch/FulfilmentDestinationCard.jsx";
 import { AdminDetailGrid } from "../../../components/layout/AdminSettingsSection.jsx";
-import { salesModes } from "../utils/agentshipLabels.js";
+import { salesChannels } from "../utils/agentshipLabels.js";
 import useResource from "../hooks/useAgentshipResource.js";
 import AgentshipOverview from "./AgentshipOverview.jsx";
 import SettlementsWorkspace from "./SettlementsWorkspace.jsx";
@@ -29,19 +29,20 @@ import { formatOperationalMoment } from "../../../lib/dateTime.js";
 import { factoryService } from "../../../services/factoryService.js";
 import Field from "../../../components/forms/AdminFormField.jsx";
 import { FactoryDataSurface, FactoryTable } from "../components/FactoryDataDisplay.jsx";
+import { FactoryCellEntity, FactoryCellMuted } from "../components/FactoryTableCell.jsx";
 import FactoryRowActions from "../components/FactoryRowActions.jsx";
 import SearchableSelect from "../components/SearchableSelect.jsx";
 import useFactoryPermissions from "../hooks/useFactoryPermissions.js";
 import { earningsActions, settlementActions, tradeActions } from "./factoryAgentshipActions.js";
 
 const pages = {
-  orders: ["Orders", "Review payment, fulfilment and delivery for Wholesale, Dropshipping, Direct Sales and Affiliate Sales."],
+  orders: ["Orders", "Review payment, fulfilment and delivery across your sales channels."],
   consignment: ["Consignment", "Track requests, batch custody, confirmed sales and stock adjustments."],
 };
 const path = "/factory/agent-programme/";
 const moneyFormatter = new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" });
 const money = (value) => value == null ? "—" : moneyFormatter.format(Number(value));
-const modeLabels = { ...salesModes, customer_referral: salesModes.referral, direct: "Direct Sales", agent_referral: "Agent Referral" };
+const modeLabels = { ...salesChannels, customer_referral: salesChannels.referral, agent_referral: "Agent Referral" };
 const label = (value) => modeLabels[value] || (value ? String(value).replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase()) : "—");
 const wholesaleReview = {
   shipping_quote_required: ["Shipping quote under review", "Confirm the shipping fee. FeedX will recheck eligibility automatically."],
@@ -473,7 +474,37 @@ function openWarehouse(row) {
   window.location.assign("/factory/warehouse/dispatch?" + query);
 }
 
-const orderTabs = [{ value: "wholesale", label: "Wholesale" }, { value: "dropshipping", label: "Dropshipping" }, { value: "direct", label: "Direct Sales" }, { value: "referral", label: salesModes.referral }];
+const orderTabs = [
+  { value: "all", label: "All Orders" },
+  ...["wholesale", "dropshipping", "direct", "referral"].map(value => ({ value, label: salesChannels[value] })),
+];
+
+function OrderItemsCell({ order }) {
+  const [showItems, setShowItems] = useState(false);
+  const items = order.items || [];
+  const [first] = items;
+  if (!first) return <FactoryCellMuted />;
+
+  const itemName = item => item.label || item.sku_code || "Product name unavailable";
+  const compact = text => text?.toLowerCase().replace(/\s+/g, "");
+  const variantAlreadyShown = first.variant && compact(itemName(first)).includes(compact(first.variant));
+  return <div className="min-w-0 max-w-64 break-words">
+    <FactoryCellEntity name={itemName(first)} code={variantAlreadyShown ? undefined : first.variant} />
+    {items.length > 1 && <>
+      <button type="button" className="rounded-sm text-left type-caption font-semibold text-primary-ink underline underline-offset-2"
+        aria-haspopup="dialog" aria-label={`+${items.length - 1} more, view all items for ${number(order)}`}
+        onClick={() => setShowItems(true)}>+{items.length - 1} more</button>
+      {showItems && <Modal title={`Items for ${number(order)}`} size="sm" onClose={() => setShowItems(false)}>
+        <ul className="divide-y divide-border" aria-label="Order items">
+          {items.map(item => <li key={item.id} className="flex min-w-0 justify-between gap-3 py-2">
+            <FactoryCellEntity name={itemName(item)} code={[item.variant, item.sku_code].filter(Boolean).join(" · ")} className="min-w-0 break-words" />
+            <span className="shrink-0 type-body-sm tabular-nums">{item.quantity} {Number(item.quantity) === 1 ? "pack" : "packs"}</span>
+          </li>)}
+        </ul>
+      </Modal>}
+    </>}
+  </div>;
+}
 const lists = {
   orders: { list: "order_list", detail: "order_detail", noun: "orders" },
   consignment: { list: "consignment_list", detail: "consignment_detail", noun: "consignment requests" },
@@ -519,13 +550,14 @@ function TradeWorkspace({ view, onNotify }) {
   const requestedProgramme = selectedProgramme || new URLSearchParams(window.location.search).get("programme");
   const programme = programmes.data?.programmes?.find((item) => item.id === requestedProgramme)?.id || programmes.data?.programme_id || programmes.data?.programmes?.[0]?.id;
   const selectedTab = selection?.view === view ? selection.tab : view === "orders" ? "wholesale" : "consignment";
+  const mixedOrders = view === "orders" && selectedTab === "all";
   const currentList = lists[view];
   const family = "trade";
   const listPayload = {
     ...(status && { status }), ...(search.trim() && { search: search.trim() }),
     ...(queue && { queue }), ...(cursors.length && { after: cursors.at(-1) }),
     ...(view === "consignment" && agentFilter && { agent_id:agentFilter }),
-    ...(view === "orders" && { mode: selectedTab,
+    ...(view === "orders" && { ...(!mixedOrders && { mode: selectedTab }),
       ...(deliveryFilter && { delivery_method: deliveryFilter }), ...(paymentFilter && { payment_status: paymentFilter }) }),
   };
   const records = useResource(() => factoryService.factoryAgentshipTrade(programme, currentList.list, listPayload),
@@ -643,7 +675,7 @@ function TradeWorkspace({ view, onNotify }) {
   }
   return <div className="space-y-5">
     <PageHeader section="Agentship" title={pages[view][0]} description={pages[view][1]}
-      actions={manage && programme && (view === "consignment" || (view === "orders" && selectedTab !== "direct"))
+      actions={manage && programme && (view === "consignment" || (view === "orders" && !mixedOrders && selectedTab !== "direct"))
         ? <button className="btn-primary" onClick={() => setCreating(true)}>{view === "consignment" ? "Create Consignment" : "Create Order"}</button>
         : null} />
     {view === "orders" ? <AdminUnderlineTabs tabs={orderTabs}
@@ -718,9 +750,10 @@ function TradeWorkspace({ view, onNotify }) {
       columns={[
         { key: "number", label: view === "orders" ? "Order Reference" : "Reference", render: number },
         { key: "agent", label: view === "orders" ? "Agent / Customer" : "Agent or customer", render: row => view === "orders" ? <>{agent(row)}{row.customer_name && agent(row) !== row.customer_name && <small className="block text-text-secondary">{row.customer_name}</small>}</> : agent(row) },
+        ...(view === "orders" ? [{ key: "items", label: "Items", render: row => <OrderItemsCell order={row} /> }] : []),
         { key: "quantity", label: "Packs", align: "right" },
+        ...(mixedOrders ? [{ key: "sales_source", label: "Sales Source", render: row => label(row.mode) }] : []),
         ...(view === "orders" ? [
-          { key: "sales_source", label: "Sales Source", render: (row) => label(row.mode) },
           { key: "delivery", label: "Delivery Method", render: (row) => <FulfilmentMethodBadge method={row.delivery_method} fallback="Not recorded" /> },
           { key: "amount", label: "Total Payable", align: "right", render: (row) => row.payable_total == null ? "Shipping fee unconfirmed" : money(row.payable_total) },
         ] : []),

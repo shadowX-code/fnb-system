@@ -38,6 +38,7 @@ describe("Factory Agentship operations", () => {
     expect(screen.getByRole("link", { name: /Follow up overdue statements/ }).getAttribute("href"))
       .toBe("/factory/agent-programme/settlements?programme=programme&status=overdue");
     expect(screen.getByText("Active agents")).toBeTruthy();
+    expect(screen.getByRole("cell", { name: "Online Shop" })).toBeTruthy();
     expect(screen.getByText(/5\.00 estimated .*4\.00 paid/)).toBeTruthy();
     expect(trade).toHaveBeenCalledWith("programme", "trade_overview", { month:"2026-11" });
   });
@@ -55,7 +56,7 @@ describe("Factory Agentship operations", () => {
       channels: { direct: { available: true }, referral: { available: false, blocker: "online_payment" } },
     });
     mount({ id: "order", number: "ID-001", status: "approved" });
-    fireEvent.click(await screen.findByRole("tab", { name: "Direct Sales" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Online Shop" }));
     await waitFor(() => expect(settings).toHaveBeenCalledWith("programme"));
     expect(screen.queryByRole("link", { name: "Review Operations" })).toBeNull();
 
@@ -64,6 +65,32 @@ describe("Factory Agentship operations", () => {
     expect(link.getAttribute("href")).toBe("/factory/agent-programme/settings?programme=programme&section=operations");
     expect(screen.queryByRole("heading", { name: /Public Shop Checkout|Marketing Materials/i })).toBeNull();
     expect(settings).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows saved item previews in every tab and keeps Sales Source on All Orders", async () => {
+    const order = { id: "order-items", number: "AG-W-ITEMS", mode: "wholesale", status: "approved", quantity: 7,
+      items: [
+        { id: "line-1", label: "Saved sambal", variant: "6 × 20 g sachets", sku_code: "S40", quantity: 6 },
+        { id: "line-2", label: "Saved sauce", variant: "250 g bottle", sku_code: "B25", quantity: 1 },
+      ] };
+    const trade = mount(order);
+    await screen.findByText("Saved sambal");
+    const headers = () => screen.getAllByRole("columnheader").map(header => header.textContent);
+    expect(headers().slice(0, 4)).toEqual(["Order Reference", "Agent / Customer", "Items", "Packs"]);
+    expect(screen.queryByRole("columnheader", { name: "Sales Source" })).toBeNull();
+    expect(screen.getByText("6 × 20 g sachets")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /\+1 more, view all items for AG-W-ITEMS/ }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Items for AG-W-ITEMS" }));
+    expect(dialog.getByText("Saved sauce")).toBeTruthy();
+    expect(dialog.getByText(/250 g bottle/)).toBeTruthy();
+    expect(dialog.getByText("1 pack")).toBeTruthy();
+    expect(trade.mock.calls.some(([, action]) => action === "order_detail")).toBe(false);
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Items for AG-W-ITEMS" }), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Items for AG-W-ITEMS" })).toBeNull());
+    fireEvent.click(screen.getByRole("tab", { name: "All Orders" }));
+    await waitFor(() => expect(trade).toHaveBeenCalledWith("programme", "order_list", {}));
+    expect(screen.getByRole("columnheader", { name: "Sales Source" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "View details" })).toBeTruthy();
   });
 
   it("opens Review Payment directly from the row and uses the canonical trade command", async () => {

@@ -5,7 +5,7 @@ import SelectField from "../../../../components/forms/SelectField.jsx";
 import AdminFilterToolbar, { allFilterOption } from "../../../../components/layout/AdminFilterToolbar.jsx";
 import { AdminCursorPagination } from "../../../../components/tables/AdminPagination.jsx";
 import { factoryService } from "../../../../services/factoryService.js";
-import { salesModes } from "../../utils/agentshipLabels.js";
+import { salesChannels } from "../../utils/agentshipLabels.js";
 import useResource from "../../hooks/useAgentshipResource.js";
 import { FactoryDataSurface, FactoryTable } from "../FactoryDataDisplay.jsx";
 import FactoryRowActions from "../FactoryRowActions.jsx";
@@ -14,7 +14,7 @@ import { dispatchScope, FulfilmentMethodBadge, FulfilmentStatus, fulfilmentActio
 export { fulfilmentActionLabel, stageLabel };
 
 const filterOptions = [
-  { key: "mode", label: "Sales Channel", options: Object.entries({ ...salesModes, direct: "Direct Sales" }) },
+  { key: "mode", label: "Sales Channel", options: Object.entries(salesChannels) },
   { key: "method", label: "Delivery Method", options: ["delivery", "pickup"].map(value => [value, methodLabel(value)]) },
   { key: "progress", label: "Fulfilment Status", options: ["pending", "preparing", "packed", "ready_for_collection"].map(value => [value, stageLabel[value]]) },
 ];

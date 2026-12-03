@@ -5,6 +5,7 @@ import StatusBadge from "../../../components/ui/StatusBadge.jsx";
 import Drawer from "../../../components/ui/Drawer.jsx";
 import { factoryService } from "../../../services/factoryService.js";
 import useResource from "../hooks/useAgentshipResource.js";
+import { salesChannels } from "../utils/agentshipLabels.js";
 
 const commonChecks = [
   ["retail_customer", "Active retail customer"],
@@ -60,7 +61,7 @@ function RetailCustomerDrawer({ programme, current, close, saved }) {
     footer={<button form="agentship-storefront" type="submit" className="btn-primary"
       disabled={busy || !selected || selected.value === current.customer_id}>Save</button>}>
     <form id="agentship-storefront" className="space-y-3" onSubmit={save}>
-      <p className="type-body-sm text-text-secondary">Direct and Affiliate Sales use the same Factory retail customer.</p>
+      <p className="type-body-sm text-text-secondary">{salesChannels.direct} and {salesChannels.referral} use the same Factory retail customer.</p>
       <SelectField label="Factory retail customer" required searchable searchPlaceholder="Search customer name or code"
         emptyText={matches.loading ? "Searching…" : "No matching active customers"} onSearchChange={setSearch}
         value={selected?.value || ""} options={options}
@@ -85,9 +86,9 @@ export default function ProgrammeStorefrontSettings({ programme, manage }) {
     </div>}
     {data && <AdminDetailGrid items={[
       ["Factory retail customer", data.customer_name ? [data.customer_name, data.customer_code].filter(Boolean).join(" · ") : "Unlinked"],
-      ...[["direct", "Direct Sales"], ["referral", "Affiliate Sales"]].map(([key, label]) => {
+      ...["direct", "referral"].map((key) => {
         const channel = data.channels[key];
-        return [label, <Readiness ready={channel.available} reason={blockers[channel.blocker]} />];
+        return [salesChannels[key], <Readiness ready={channel.available} reason={blockers[channel.blocker]} />];
       }),
       ...commonChecks.map(([key, label]) => [label, <Readiness ready={data.checks[key]} />]),
     ]} />}

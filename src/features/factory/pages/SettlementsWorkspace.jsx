@@ -1,6 +1,6 @@
 import AgentshipAuditHistory from "../components/AgentshipAuditHistory.jsx";
 import { useState } from "react";
-import { affiliateCommission, salesModes } from "../utils/agentshipLabels.js";
+import { affiliateCommission, salesChannels } from "../utils/agentshipLabels.js";
 import MonthPickerField from "../../../components/forms/MonthPickerField.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
 import AdminSearchField from "../../../components/forms/AdminSearchField.jsx";
@@ -99,7 +99,7 @@ function RecordDrawer({ detail, programme, rewards, close, rowAction, adjust, Do
         <FactoryTable mobileLayout="stack" rows={rewards ? row.lines || [] : row.items || []}
           rowKey={line => line.id || [line.source_id,line.mode,line.source_statement_id].join(":")}
           emptyTitle={rewards ? "No qualifying transactions" : "No confirmed sales"} columns={[
-            { key:"source",label:"Transaction",render:l => <><strong>{l.order_number || salesModes[l.mode] || "Confirmed sale"}</strong>
+            { key:"source",label:"Transaction",render:l => <><strong>{l.order_number || salesChannels[l.mode] || "Confirmed sale"}</strong>
               {l.line_type === "late_return" && <small className="block text-text-secondary">Late return · {l.source_period?.slice(0,7)}</small>}</> },
             { key:"quantity",label:"Packs",render:l => l.quantity ?? l.quantity_packs ?? "—" },
             { key:"rank",label:"Rank",render:l => l.rank || "—" },
@@ -347,7 +347,7 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
             {l.order_id ? <a className="font-semibold text-primary-ink underline" href={
               "/factory/agent-programme/" + (l.mode === "consignment" ? "consignment" : "orders") + "?" +
               new URLSearchParams({ programme, order:l.order_id, ...(l.mode !== "consignment" && { mode:l.mode }) })
-            }>{l.order_number}</a> : salesModes[l.mode] || "Trade activity"}
+            }>{l.order_number}</a> : salesChannels[l.mode] || "Trade activity"}
             {l.line_type === "late_return" && <small className="block">Return adjustment · {l.source_period?.slice(0,7)}</small>}</> },
           { key:"reward_kind",label:"Basis",render:l => l.reward_kind === "rank" ? "Rank qualification" : rewardLabels[l.reward_kind] },
           { key:"quantity_packs",label:"Packs",align:"right" },

@@ -354,7 +354,7 @@ it("opens the shared storefront setup from the Orders deep link and saves throug
     renderPage(true);
 
     const section = await screen.findByRole("region", { name: "Public Shop Checkout" });
-    expect(await within(section).findByText("Direct Sales")).toBeTruthy();
+    expect(await within(section).findByText("Online Shop")).toBeTruthy();
     expect(within(section).getByText("Affiliate Sales")).toBeTruthy();
     fireEvent.click(await within(section).findByRole("button", { name: "Edit" }));
     fireEvent.click(await screen.findByRole("button", { name: /Factory retail customer/ }));

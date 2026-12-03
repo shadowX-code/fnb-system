@@ -411,7 +411,7 @@ paths:
         - stagingStorefrontWorkload: []
       summary: Shop, check out and track a guest retail order.
       description: >
-        A missing code selects Direct Sales. A supplied code must be a valid Customer Referral
+        A missing code selects Online Shop. A supplied code must be a valid Customer Referral
         link and its attribution is bound to that order. Both use the same published retail catalogue.
         Use a fresh quote_token for checkout. Keep the request_id and lookup_token stable across retries.
         When published consumer terms apply, catalogue and quote include legal_terms with the UUID id,

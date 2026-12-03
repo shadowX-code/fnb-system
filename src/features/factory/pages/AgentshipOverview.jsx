@@ -11,10 +11,9 @@ import AdminSummaryGrid from "../../../components/ui/AdminSummaryGrid.jsx";
 import { factoryService } from "../../../services/factoryService.js";
 import { FactoryDataSurface, FactoryTable } from "../components/FactoryDataDisplay.jsx";
 import useResource from "../hooks/useAgentshipResource.js";
-import { salesModes } from "../utils/agentshipLabels.js";
+import { salesChannels } from "../utils/agentshipLabels.js";
 import { factoryMonthLabel, formatFactoryDate, malaysiaBusinessMonthInput } from "../utils/factoryDates.js";
 
-const modes = { ...salesModes, direct: "Direct Sales" };
 const currency = new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" });
 const monthShort = new Intl.DateTimeFormat("en-MY", { month: "short", timeZone: "UTC" });
 const money = value => value == null ? "—" : currency.format(value);
@@ -42,7 +41,7 @@ function rewardTotals(reward, available) {
 
 function PendingWork({ data, programme }) {
   const tasks = Object.entries(data.order_queues || {}).flatMap(([mode, queues]) =>
-    orderTasks.map(([key, label]) => [mode + key, label, modes[mode], queues[key], "orders", { mode, queue: key }]));
+    orderTasks.map(([key, label]) => [mode + key, label, salesChannels[mode], queues[key], "orders", { mode, queue: key }]));
   tasks.push(...stockTasks.map(([key, label, page, filters]) =>
     [key, label, page === "settlements" ? "Settlements" : "Consignment", data[key], page, filters]));
   const rows = tasks.filter(([, , , value]) => Number(value) > 0);
@@ -73,7 +72,7 @@ function SalesPerformance({ data }) {
       <FactoryDataSurface>
         <FactoryTable mobileLayout="stack" rowKey={row => row.mode} rows={data.channels || []}
           emptyTitle="Channel history unavailable" columns={[
-            { key: "mode", label: "Sales Channel", render: row => modes[row.mode] },
+            { key: "mode", label: "Sales Channel", render: row => salesChannels[row.mode] },
             { key: "completed_packs", label: "Completed Packs", align: "right", render: row => count(row.completed_packs) },
             { key: "net_sales", label: "Net Product Sales", align: "right", render: row => money(row.net_sales) },
           ]} />
