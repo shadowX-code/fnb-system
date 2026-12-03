@@ -6,7 +6,8 @@ export default function useResource(load, key) {
   const [state, setState] = useState(null);
   useEffect(() => {
     let active = true;
-    if (key !== null) Promise.resolve().then(() => owner.current()).then(
+    const request = owner.current;
+    if (key !== null) Promise.resolve().then(request).then(
       (data) => { if (active) setState({ key, data }); },
       (error) => { if (active) setState({ key, error: error.message }); },
     );

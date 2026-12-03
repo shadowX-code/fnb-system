@@ -727,7 +727,6 @@ export const moduleRegistry: AppModule[] = [
   },
   { id: "brands", section: "System", label: "Brands", route: "/system/brands", icon: "outlets", sidebar: true, workspace: "restaurant", readPermission: "platform_organizations.manage", permissions: {} },
   { id: "external_agents", section: "Settings", label: "AI Integrations", route: "/system/settings/ai-integrations", icon: "settings", sidebar: false, workspace: "restaurant", readPermission: "roles.view OR roles_permissions.view", permissions: {} },
-  { id: "payment_integrations", section: "Settings", label: "Payment Integrations", route: "/system/settings/payment-integrations", icon: "settings", sidebar: false, workspace: "restaurant", readPermission: "roles.view OR roles_permissions.view", permissions: {} },
   {
     id: "outlets",
     section: "System",
@@ -940,6 +939,7 @@ export const moduleRegistry: AppModule[] = [
   { id: "factory_agents", section: "Agentship", label: "Agents", route: "/factory/agent-programme/agents", icon: "users", sidebar: true, workspace: "factory", permissions: { view: true, manage: true } },
   { id: "factory_agentship_orders", section: "Agentship", label: "Orders", route: "/factory/agent-programme/orders", icon: "shopping-cart", sidebar: true, workspace: "factory", readPermission: "factory_agents.view", permissions: {} },
   { id: "factory_agentship_consignment", section: "Agentship", label: "Consignment", route: "/factory/agent-programme/consignment", icon: "boxes", sidebar: true, workspace: "factory", readPermission: "factory_agents.view", permissions: {} },
+  { id: "payment_integrations", section: "Agentship", label: "Payments", route: "/factory/agent-programme/payments", icon: "wallet", sidebar: true, workspace: "factory", readPermission: "factory_agents.view OR roles.view OR roles_permissions.view", permissions: {} },
   { id: "factory_agentship_settlements", section: "Agentship", label: "Settlements", route: "/factory/agent-programme/settlements", icon: "wallet", sidebar: true, workspace: "factory", readPermission: "factory_agents.view", permissions: {} },
   { id: "factory_agent_programme", section: "Agentship", label: "Programme Settings", route: "/factory/agent-programme/settings", icon: "settings", sidebar: true, workspace: "factory", permissions: { view: true, manage: true } },
   {
@@ -1449,9 +1449,9 @@ export function getPermissionGroups() {
 
 export function getSidebarSections(workspace: WorkspaceKey = "restaurant") {
   const sections = moduleRegistry
-    .filter((module) => (module.sidebar && moduleWorkspace(module) === workspace) || (workspace === "hr" && ["roles", "external_agents", "payment_integrations"].includes(module.id)))
+    .filter((module) => (module.sidebar && moduleWorkspace(module) === workspace) || (workspace === "hr" && ["roles", "external_agents"].includes(module.id)))
     .reduce((sections, module) => {
-      const sectionLabel = workspace === "hr" && ["roles", "external_agents", "payment_integrations"].includes(module.id) ? "Settings" : module.section;
+      const sectionLabel = workspace === "hr" && ["roles", "external_agents"].includes(module.id) ? "Settings" : module.section;
       const section = sections.find((item) => item.label === sectionLabel);
       const item = { id: module.id, label: module.label };
       if (section) section.items.push(item);

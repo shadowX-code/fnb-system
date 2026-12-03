@@ -14,3 +14,14 @@ export const paymentGatewayGroups = {
   duitnow_qr: "DuitNow QR",
   simulator: "Sandbox Simulator",
 };
+
+export async function readAgentshipPayments(action, data = {}) {
+  const { data: result, error } = await supabase.rpc("factory_agentship_payment_monitor", { p_action: action, p_data: data });
+  if (error) throw new Error(error.message);
+  return result;
+}
+
+export async function runPaymentProviderAction(action, body) {
+  const { error } = await supabase.functions.invoke("payment-integrations/admin/" + action, { body });
+  if (error) throw new Error("Billplz could not verify the connection or transaction. Check the sandbox collection and bill reference.");
+}

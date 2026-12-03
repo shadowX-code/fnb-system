@@ -26,7 +26,7 @@ export default function ProgrammeOnlinePayment({ entity, entityName, canView }) 
   const methods = (data?.available_groups ?? []).map(group => paymentGatewayGroups[group]).filter(Boolean);
 
   return <AdminSettingsSection title="Online Payment" status={status && <Badge tone={tone}>{status}</Badge>}
-    action={canView && <a className="btn-secondary btn-sm" href="/system/settings/payment-integrations"
+    action={canView && <a className="btn-secondary btn-sm" href={`/factory/agent-programme/payments?${new URLSearchParams({ paymentTab: "settings", ...(entity && { legalEntity: entity }) })}`}
       target="_blank" rel="noopener noreferrer" aria-description="Opens in a new tab">
       Payment Integrations <ArrowUpRight size={15} aria-hidden="true" />
     </a>}>

@@ -13,7 +13,7 @@ const emptyFactoryData = {
   equipment: [], equipmentCategories: [], mestiCleaningRequirements: [], mestiEquipmentCleaningRequirements: [], mestiCalibrationRequirements: [], auditLogs: [], accessIssues: [],
 };
 const factoryModules = moduleRegistry.filter((module) => module.workspace === "factory" && module.routable !== false);
-const factoryRoutes = salesPurchaseRoutes.filter((route) => route.id.startsWith("factory_"));
+const factoryRoutes = salesPurchaseRoutes.filter(route => factoryModules.some(module => module.id === route.id));
 const auth = { permissions: [], hasPermission: () => true, profile: { id: "employee-1", nickname: "Isaac" } };
 const ui = { notify: vi.fn(), confirm: vi.fn().mockResolvedValue(true) };
 const canonicalHeadingLabel = (module) => module.label === "Production Reports" ? "Factory Reports" : module.label;
@@ -64,7 +64,7 @@ describe("Factory route completeness contract", () => {
     expect(sections.find((section) => section.label === "Agentship")?.items).toEqual([
       { id: "factory_agentship_overview", label: "Overview" }, { id: "factory_agents", label: "Agents" },
       { id: "factory_agentship_orders", label: "Orders" }, { id: "factory_agentship_consignment", label: "Consignment" },
-      { id: "factory_agentship_settlements", label: "Settlements" }, settings,
+      { id: "payment_integrations", label: "Payments" }, { id: "factory_agentship_settlements", label: "Settlements" }, settings,
     ]);
     for (const view of ["overview", "orders", "consignment", "settlements"]) {
       const id = `factory_agentship_${view}`;
@@ -99,14 +99,14 @@ describe("Factory route completeness contract", () => {
   });
 
   it("resolves every registered Factory route to its own labeled page instead of the generic Dashboard fallback", async () => {
-    expect(factoryModules).toHaveLength(41);
-    expect(factoryRoutes).toHaveLength(41);
+    expect(factoryModules).toHaveLength(42);
+    expect(factoryRoutes).toHaveLength(42);
 
     for (const module of factoryModules) {
       const route = factoryRoutes.find((candidate) => candidate.id === module.id);
       expect(route, `${module.id} must remain registered in salesPurchaseRoutes`).toBeTruthy();
       expect(module.route).toMatch(/^\/factory\//);
-      expect(route.props.initialTab, `${module.id} must expose an initialTab`).toEqual(expect.any(String));
+      if (module.id !== "payment_integrations") expect(route.props?.initialTab, `${module.id} must expose an initialTab`).toEqual(expect.any(String));
 
       setup();
       const RouteComponent = route.component;

@@ -463,8 +463,8 @@ export const assistantCoverageReview = {
   },
   "payment_integrations": {
     "classification": "not_applicable",
-    "available": "Payment Integrations is an Admin-only merchant and reconciliation surface.",
-    "missing": "Merchant configuration, credentials and provider reconciliation are outside Native Assistant access.",
+    "available": "Agentship Payments is an Admin-only collection monitoring, merchant configuration and reconciliation surface.",
+    "missing": "Payments monitoring, merchant configuration, credentials and provider reconciliation are outside Native Assistant access.",
     "reads": [],
     "evidence": ["src/features/integrations/PaymentIntegrationsPage.jsx"]
   },

@@ -8,7 +8,7 @@ describe('HR workspace composition',()=>{
   expect(getSidebarSections('hr').map(s=>[s.label,s.items.map(i=>i.label)])).toEqual([
    ['Overview',['Dashboard']],['People',['Employees','Recruitment','Payroll']],
    ['Organization',['Legal Entities','Departments','Job Positions']],['Compliance',['Food Handling Compliance']],
-   ['Settings',['Roles & Permissions','AI Integrations','Payment Integrations']],
+   ['Settings',['Roles & Permissions','AI Integrations']],
   ]);
   for(const id of ['employees','recruitment','payroll','legal-entities','departments','job-positions','employee_compliance']){
    expect(moduleRegistry.filter(m=>m.id===id)).toHaveLength(1);
@@ -25,7 +25,7 @@ describe('HR workspace composition',()=>{
   expect(getAdminRouteDefinition(resolveCanonicalPath('/people/payroll').routeId).ownership.workspace).toBe('hr');
   expect(resolveCanonicalPath('/people/legal-entities/abc/contract-templates').routeId).toBe('legal-entities');
   expect(resolveCanonicalPath('/system/settings/integrations/external-agents').routeId).toBe('external_agents');
-  expect(resolveCanonicalPath('/system/settings/payment-integrations').routeId).toBe('payment_integrations');
+  expect(resolveCanonicalPath('/system/settings/payment-integrations')).toMatchObject({ routeId:'payment_integrations', query:{ paymentTab:'settings' } });
   expect(canonicalPathForRoute('external_agents')).toBe('/system/settings/ai-integrations');
   expect(getAdminRouteDefinition(resolveCanonicalPath('/people/roles').routeId).ownership.domain).toBe('system');
  });

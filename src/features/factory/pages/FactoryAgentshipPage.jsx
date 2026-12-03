@@ -1,7 +1,10 @@
-import { FulfilmentMethodBadge, fulfilmentActionLabel, methodLabel, stageLabel } from "../components/dispatch/fulfilmentPresentation.jsx";
+import { FulfilmentMethodBadge, FulfilmentStatus, fulfilmentActionLabel, methodLabel, stageLabel } from "../components/dispatch/fulfilmentPresentation.jsx";
 import { fulfilmentSlipLines } from "../components/dispatch/fulfilmentSlip.js";
+import DownloadPaymentSlip from "../components/DownloadPaymentSlip.jsx";
 import AgentshipAuditHistory from "../components/AgentshipAuditHistory.jsx";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import FulfilmentDestinationCard from "../components/dispatch/FulfilmentDestinationCard.jsx";
+import { AdminDetailGrid } from "../../../components/layout/AdminSettingsSection.jsx";
 import { salesModes } from "../utils/agentshipLabels.js";
 import useResource from "../hooks/useAgentshipResource.js";
 import AgentshipOverview from "./AgentshipOverview.jsx";
@@ -194,65 +197,85 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
   </Modal>;
 }
 
+function ConsignmentSettlements({ row, manage, onStatement, onDraft }) {
+  const sales = (row.events || []).filter(event => event.kind === "sale" && event.status === "approved");
+  const pending = sales.filter(event => !event.settlement_id);
+  const statements = [...new Set(sales.map(event => event.settlement_id).filter(Boolean))];
+  const sum = events => events.reduce((total,event) => total + Number(event.amount),0);
+  return <DashboardSection title="Consignment settlements" presentation="inline" contentClassName="space-y-2">
+    {sales.length ? <>
+      <AdminDetailGrid items={[
+        ["Confirmed sales",money(sum(sales))],
+        ["Awaiting statement",money(sum(pending))],
+        ["Issued statements",statements.length],
+      ]} />
+      <div className="flex flex-wrap gap-2">
+        {statements.map((id,index) => <button type="button" className="btn-secondary" key={id}
+          onClick={() => onStatement(id)}>View statement {index + 1}</button>)}
+        {manage && pending.length > 0 && <button type="button" className="btn-secondary" onClick={() => onDraft({
+          family:"settlements",action:"select_sales",payload:{ family:"consignment",agent_id:row.agent_id },
+          events:pending.map(event => ({ ...event,quantity:event.items.reduce((count,item) => count + item.quantity,0) })),
+        })}>Prepare statement draft</button>}
+      </div>
+    </> : <p className="type-body-sm text-text-secondary">No confirmed sales to settle.</p>}
+  </DashboardSection>;
+}
+
 function Detail({ family, detailAction, id, programme, refresh, manage, canViewDispatch, canDispatch, onAction, onStatement, close }) {
-  const call = family === "trade" ? factoryService.factoryAgentshipTrade : factoryService.factoryAgentshipEarnings;
   const [retry, setRetry] = useState(0);
-  const detail = useResource(() => call(programme, detailAction, { id }), JSON.stringify([programme, id, refresh, retry]));
+  const detail = useResource(() => factoryService.factoryAgentshipTrade(programme, detailAction, { id }),
+    JSON.stringify([programme, id, refresh, retry]));
   const row = detail.data;
-  const state = row?.status;
-  const payment = row?.payment;
-  const actions = row ? recordActions(detailAction, row).filter((action) => !action.endsWith("dispatch_link") || canViewDispatch) : [];
-  const pickup = row?.fulfilment?.pickup;
-  const deliveryAddress = row?.fulfilment?.address;
-  const config = family === "trade" ? tradeActions : earningsActions;
-  const show = (action, extra, canRestock) => onAction(recordCommand(family, action, row, extra, canRestock));
   const isOrder = detailAction === "order_detail";
-  const primary = orderPrimary(actions, canDispatch && structuredFulfilment(row) && row?.fulfilment_eligible !== false);
-  const Container = isOrder ? Drawer : Modal;
-  return <Container title={row ? number(row) : "Record details"} onClose={close} {...(isOrder ? {
-    width: "lg", eyebrow: "Order details", description: row && agent(row),
-    footer: <><button type="button" className="btn-secondary" onClick={close}>Close</button>
-      {primary && (manage || primary === "dispatch") && <button type="button" className="btn-primary" onClick={() => primary === "dispatch" ? openWarehouse(row) : show(primary)}>
-        {primary === "dispatch" ? prepareLabel(row) : actionLabel(primary,row)}
-      </button>}</>,
-  } : { size: "xl" })}>
+  const actions = row ? recordActions(detailAction, row).filter(action => !action.endsWith("dispatch_link") || canViewDispatch) : [];
+  const prepare = canDispatch && structuredFulfilment(row) && row?.fulfilment_eligible !== false;
+  const primary = isOrder ? orderPrimary(actions, prepare) : consignmentPrimary(actions, prepare);
+  const show = (action, extra, canRestock) => onAction(action, row, extra, canRestock);
+  const secondary = actions.filter(action => action !== primary && (!structuredFulfilment(row) || !action.endsWith("dispatch_link")));
+  return <Drawer title={row ? number(row) : "Record details"} onClose={close} width="lg"
+    eyebrow={isOrder ? "Order details" : "Consignment request"}
+    status={row && (isOrder ? <OrderBadge row={row} /> : <StatusBadge status={row.status}>{label(row.status)}</StatusBadge>)}
+    footer={<><button type="button" className="btn-secondary" onClick={close}>Close</button>
+      {row && <FactoryRowActions primaryAction={primary && (manage || primary === "dispatch") ? {
+        label: primary === "dispatch" ? prepareLabel(row) : actionLabel(primary,row), onClick: () => show(primary),
+      } : null} secondaryActions={manage ? secondary.map(action => ({
+        key: action, label: actionLabel(action,row), onClick: () => show(action), destructive: /_(cancel|reject)$/.test(action),
+      })) : []} />}</>}>
     {detail.loading && <p role="status">Loading details…</p>}
-    <LoadingError error={detail.error} retry={() => setRetry((current) => current + 1)} />
-    {row && <div className="space-y-5">
-      {isOrder ? <OrderDetailSections row={row} programme={programme} /> : <dl className="grid gap-3 sm:grid-cols-3">
-        {[["Agent", agent(row)], ["Buyer",row.customer_snapshot?.name], ["Created by",row.staff_name], ["Source",row.assistance && label(row.assistance.source)], ["Fulfilment details",row.assistance?.fulfilment], ["Notes",row.assistance?.notes], ["Affiliate attribution evidence",row.assistance?.attribution_evidence], ["Status", <StatusBadge status={tradeStatus(row)} />],
-          [row.mode === "consignment" ? "Stock value" : row.fulfilment ? "Product subtotal" : "Amount", money(row.total ?? row.total_amount ?? row.amount)], ["Created", date(row.created_at)],
-          ["Outstanding", money(row.outstanding)], ["Fulfilment status", row.mode && (stageLabel[row.fulfilment_status] || label(row.fulfilment_status || state))],
-          ["Fulfilment method", row.fulfilment && (pickup ? "Self Pickup" : "Delivery")],
-          ["Delivery fee", row.fulfilment && (row.delivery_fee == null ? "Awaiting quotation" : money(row.delivery_fee))],
-          ["Total payable", row.fulfilment && row.mode !== "consignment" && (row.payable_total == null ? "Awaiting delivery fee" : money(row.payable_total))],
-          ["Collection location", pickup && [pickup.name, pickup.address].join(" · ")], ["Collection hours", pickup?.hours],
-          ["Collection contact", pickup?.contact], ["Collection instructions", pickup?.instructions],
-          ["Payment date", payment?.paid_on], ["Method", payment?.method && label(payment.method)], ["Payment notes", payment?.notes], ["Recorded by", payment?.recorded_by],
-          ["Payment", label(row.payment_status ?? payment?.status)],
-          ["Payment deadline", row.payment_readiness === "ready_to_pay" && row.payment_due_at && date(row.payment_due_at)],
-          ["Payment expired", row.payment_expired_at && date(row.payment_expired_at)], ["Payment reference", payment?.reference || row.payment_reference || row.settlement_reference],
-          ["Payment evidence", payment?.has_slip ? <DownloadPaymentSlip programme={programme} payment={payment} /> : payment?.evidence || row.payment_evidence], ["Payment rejection reason", payment?.rejection_reason], ["Dispatch", row.dispatch_number || row.dispatch_no],
-          ["Settled", row.settled_at && date(row.settled_at)], ["Due", row.due_date || row.due_on], ["Reason", row.reason], ["Customer contact", row.customer_snapshot?.contact_name || row.customer_snapshot?.email],
-          ["Delivery address", deliveryAddress ? [deliveryAddress.recipient, deliveryAddress.phone, deliveryAddress.line1, deliveryAddress.line2,
-            deliveryAddress.postcode + " " + deliveryAddress.city, deliveryAddress.state].filter(Boolean).join(", ") : row.customer_snapshot?.address || row.buyer?.address],
-        ].filter(([, value]) => value && value !== "—").map(([title, value]) => <div key={title}>
-          <dt className="type-caption text-text-secondary">{title}</dt><dd className="break-words type-body-sm font-medium">{value}</dd>
-        </div>)}
-      </dl>}
-      {["wholesale","referral","dropshipping"].includes(row.mode) && row.status === "submitted" &&
+    <LoadingError error={detail.error} retry={() => setRetry(current => current + 1)} />
+    {row && <div className="space-y-4">
+      {isOrder ? <OrderDetailSections row={row} programme={programme} /> : <>
+        <AdminSummaryGrid variant="compact" mobileColumns={2} ariaLabel="Consignment stock" items={[
+          { label:"Requested packs", value:row.quantity },
+          { label:"Stock value", value:money(row.amount), helper:"Settlement applies to confirmed sales" },
+          ...(row.lots?.length ? [{ label:"Packs in custody", value:row.lots.reduce((count, lot) => count + Number(lot.custody_quantity), 0) }] : []),
+        ]} />
+        <FulfilmentDestinationCard shipment={row.fulfilment} />
+        <DashboardSection title="Agent and request" presentation="inline">
+          <AdminDetailGrid items={[
+            ["Agent",agent(row)], ["Created",date(row.created_at)], ["Recorded by",row.staff_name],
+            ["Rank",row.eligibility?.rank], ["Fulfilment",row.fulfilment_status && <FulfilmentStatus value={row.fulfilment_status} />],
+            ["Dispatch reference",row.dispatch_number], ["Notes",row.assistance?.notes],
+          ].filter(([, value]) => value && value !== "—")} />
+        </DashboardSection>
+        <DetailsTable title="Products" items={row.items} />
+        {row.eligibility && <DashboardSection title="Current eligibility" presentation="inline">
+          <AdminDetailGrid items={[
+            ["Membership",label(row.eligibility.membership)], ["Consignment approval",label(row.eligibility.approval)],
+            ["Approved limit",row.eligibility.limit_packs == null ? "—" : row.eligibility.limit_packs + " packs"],
+            ["Stock exposure",row.eligibility.exposure_packs + " packs"],
+            ["Delivery fee",row.delivery_rule === "manual" && row.delivery_fee == null ? "Awaiting quotation" : money(row.delivery_fee)],
+          ]} />
+          {(row.eligibility.blocker || row.fulfilment_blocker) && <p role="status" className="mt-2 type-body-sm text-text-secondary">{row.eligibility.blocker || row.fulfilment_blocker}</p>}
+        </DashboardSection>}
+      </>}
+      {isOrder && ["wholesale","referral","dropshipping"].includes(row.mode) && row.status === "submitted" &&
         <p className="type-body-sm text-text-secondary">{wholesaleReview[row.confirmation_review_reason]?.[1] ||
           (row.fulfilment?.delivery_rule === "manual" && row.delivery_fee == null
             ? "Confirm the shipping fee before confirming the order." : "Review this pending order and confirm it to release it for payment.")}</p>}
-      {!isOrder && canDispatch && structuredFulfilment(row) && actions.includes("consignment_dispatch_link") &&
-        <button className="btn-primary" type="button" onClick={() => openWarehouse(row)}>{prepareLabel(row)}</button>}
-      {!structuredFulfilment(row) && actions.some((action) => action.endsWith("dispatch_link")) && <p className="type-body-sm text-text-secondary">
+      {!structuredFulfilment(row) && actions.some(action => action.endsWith("dispatch_link")) && <p className="type-body-sm text-text-secondary">
         Complete the <a className="underline" href="/factory/warehouse/dispatch">Factory dispatch</a> using {number(row)} as the reference.
       </p>}
-      {manage && <div className="flex flex-wrap gap-2">{actions.filter((action) => config[action] && (!isOrder || action !== primary) && (!structuredFulfilment(row) || !action.endsWith("dispatch_link"))).map((action) => <button key={action} type="button"
-        className="btn-secondary" onClick={() => show(action)}>{pickup && action === "order_deliver" ? "Confirm collection" :
-          ["wholesale","dropshipping"].includes(row.mode) && action === "order_approve" ? "Confirm Order" : config[action].label}</button>)}</div>}
-      {!isOrder && <DetailsTable title={family === "earnings" ? "Calculation breakdown" : detailAction === "consignment_settlement_detail" ? "Confirmed sales" : "Products"} items={row.items || row.lines} />}
       {!!row.retail_receipts?.length && <section><h3 className="type-heading-sm">Wholesale retail sales evidence</h3>
         <ul className="divide-y">{row.retail_receipts.map((receipt) => <li key={receipt.id} className="space-y-2 py-3">
           <strong>{receipt.reference}</strong> · {receipt.sold_on} · {receipt.packs} packs · <StatusBadge status={label(receipt.status)} />
@@ -260,7 +283,7 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
           {receipt.refunded_packs > 0 && <p>{receipt.refunded_packs} refunded</p>}
           {manage && <div className="flex flex-wrap gap-2">{(receipt.status === "submitted" ? ["retail_approve","retail_reject"] :
             receipt.status === "approved" && receipt.packs > receipt.refunded_packs ? ["retail_refund"] : []).map(action =>
-              <button type="button" className="btn-secondary" key={action} onClick={() => show(action,{receipt_id:receipt.id})}>{config[action].label}</button>)}</div>}
+              <button type="button" className="btn-secondary" key={action} onClick={() => show(action,{receipt_id:receipt.id})}>{tradeActions[action].label}</button>)}</div>}
         </li>)}</ul></section>}
       {!!row.lots?.length && <section><h3 className="type-heading-sm">Batch custody</h3>
         <FactoryTable mobileLayout="stack" rows={row.lots} columns={[
@@ -268,22 +291,14 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
           { key: "available_quantity", label: "Available (packs)" }, { key: "expiry_date", label: "Expiry",
             render: (lot) => <>{lot.expiry_date || "—"} {lot.expired && <StatusBadge status="Expired" />}</> },
         ]} /></section>}
-      {detailAction === "consignment_detail" && <section className="space-y-2">
-        <h3 className="type-heading-sm">Settlement of confirmed sales</h3>
-        {Array.from(new Set((row.events || []).map((e) => e.settlement_id).filter(Boolean))).map((key, i) =>
-          <button className="btn-secondary mr-2" key={key} onClick={() => onStatement(key)}>View statement {i + 1}</button>)}
-        {manage && row.events?.some((e) => e.kind === "sale" && e.status === "approved" && !e.settlement_id) &&
-          <button className="btn-secondary" onClick={() => onAction({ family: "settlements", action: "select_sales",
-            payload: { family: "consignment", agent_id: row.agent_id }, events: row.events.filter((e) => e.kind === "sale" && e.status === "approved" && !e.settlement_id)
-              .map((e) => ({ ...e, quantity: e.items.reduce((sum, item) => sum + item.quantity, 0) })) })}>Prepare statement draft</button>}
-        {!row.events?.some((e) => e.kind === "sale" && e.status === "approved") && <p className="type-body-sm">No confirmed sales to settle.</p>}
-      </section>}
+      {!isOrder && (["received","closed"].includes(row.status) || row.events?.some(event => event.kind === "sale"))
+        && <ConsignmentSettlements row={row} manage={manage} onStatement={onStatement} onDraft={onAction} />}
       <DetailsTable title="Approved adjustments" items={row.adjustments} />
       <DetailsTable title={detailAction === "order_detail" ? "Returns and adjustments" : "Stock and sales activity"} items={row.events} eventAction={manage ? show : null} />
       <DetailsTable title="Returns" items={row.returns} eventAction={manage ? show : null} />
       <AgentshipAuditHistory programme={programme} record={id} kind={isOrder ? "order" : "consignment"} refresh={refresh} />
     </div>}
-  </Container>;
+  </Drawer>;
 }
 
 function OrderFacts({ values }) {
@@ -365,7 +380,7 @@ function DetailsTable({ title, items, eventAction }) {
       { key: "record", label: "Record", render: (item) => item.batch_no || item.label || item.product_name || item.name || item.order_number || item.sku_snapshot?.name || item.snapshot?.sku?.name || label(item.kind || item.mode) },
       { key: "quantity", label: "Packs", render: (item) => item.quantity ?? item.quantity_packs ?? item.packs ?? item.remaining_packs ?? (item.items?.length ? item.items.reduce((sum, line) => sum + line.quantity, 0) : "—") },
       ...(title === "Order items" ? [{ key: "unit_price", label: "Unit price", align: "right", render: (item) => money(item.unit_price) }] : []),
-      { key: "amount", label: title === "Order items" ? "Line total" : "Amount", align: "right", render: (item) => money(item.amount ?? item.net_amount ?? item.line_total) },
+      { key: "amount", label: title === "Order items" ? "Line total" : title === "Products" ? "Stock value" : "Amount", align: "right", render: (item) => money(item.amount ?? item.net_amount ?? item.line_total) },
       ...(items.some((item) => item.status) ? [{ key: "status", label: "Status", render: (item) => item.status ? <StatusBadge status={label(item.status)} /> : "—" }] : []),
       ...(items.some((item) => item.reason || item.reference || item.policy_version) ? [{ key: "reason", label: "Notes", render: (item) => item.reason || item.reference || item.policy_version && `Policy v${item.policy_version}` || "—" }] : []),
       ...(eventAction && items.some((item) => ["submitted", "pending"].includes(item.status)) ? [{ key: "actions", label: "Actions", render: (item) => {
@@ -382,31 +397,11 @@ function DetailsTable({ title, items, eventAction }) {
   </section>;
 }
 
-function DownloadPaymentSlip({ programme, payment }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  async function download() {
-    setBusy(true);
-    setError("");
-    try {
-      const file = await factoryService.factoryAgentshipTrade(programme, "trade_payment_slip", { id: payment.id });
-      const extension = { "image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf" }[file.mime];
-      if (!extension) throw Error("The payment slip format is unavailable.");
-      const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(file.content), value => value.charCodeAt(0))], { type: file.mime }));
-      const link = Object.assign(document.createElement("a"), { href: url, download: "payment-slip." + extension });
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (cause) { setError(cause.message); }
-    finally { setBusy(false); }
-  }
-  return <><button type="button" className="btn-secondary" disabled={busy} onClick={download}>Download payment slip</button>
-    {error && <p className={errorClass} role="alert">{error}</p>}</>;
-}
-
 function recordActions(detailAction, row) {
   const status = row.status;
   const payment = row.payment_status ?? row.payment?.status;
-  const pendingFee = row.mode !== "consignment" && row.payable_total === null || row.fulfilment?.delivery_rule === "manual" && row.delivery_fee == null;
+  const pendingFee = row.mode !== "consignment" && row.payable_total === null
+    || (row.fulfilment?.delivery_rule || row.delivery_rule) === "manual" && row.delivery_fee == null;
   if (detailAction === "earnings_statement") {
     if (status === "draft") return ["earnings_adjust", "earnings_approve"];
     if (status === "approved") return ["earnings_settle"];
@@ -430,7 +425,10 @@ function recordActions(detailAction, row) {
     ];
   }
   if (detailAction === "consignment_detail") {
-    if (status === "submitted") return ["consignment_approve", "consignment_reject", "consignment_cancel", ...(pendingFee ? ["consignment_confirm_delivery_fee"] : [])];
+    if (status === "submitted") return [
+      ...(pendingFee ? ["consignment_confirm_delivery_fee"] : []),
+      ...(!row.eligibility?.blocker ? ["consignment_approve"] : []), "consignment_reject", "consignment_cancel",
+    ];
     if (status === "approved") return [pendingFee ? "consignment_confirm_delivery_fee" : "consignment_dispatch_link", "consignment_cancel"];
     if (status === "received") return ["consignment_close"];
   }
@@ -445,6 +443,11 @@ function orderPrimary(actions, canDispatch) {
   return ["review_order_payment","order_confirm_delivery_fee","order_approve","staff_order_payment",
     canDispatch && actions.includes("order_dispatch_link") ? "dispatch" : null,"order_deliver"]
     .find(action => action && (action === "dispatch" || actions.includes(action)));
+}
+
+function consignmentPrimary(actions, canDispatch) {
+  return actions.find(action => ["consignment_confirm_delivery_fee", "consignment_approve"].includes(action))
+    || (canDispatch && actions.includes("consignment_dispatch_link") ? "dispatch" : null);
 }
 
 function structuredFulfilment(row) {
@@ -466,7 +469,7 @@ const lists = {
   consignment: { list: "consignment_list", detail: "consignment_detail", noun: "consignment requests" },
 };
 
-function TradeWorkspace({ view }) {
+function TradeWorkspace({ view, onNotify }) {
   const { can } = useFactoryPermissions();
   const manage = can("factory_agents.manage");
   const canViewDispatch = can("factory_finished_goods_dispatch.view");
@@ -481,7 +484,7 @@ function TradeWorkspace({ view }) {
   const [status, setStatus] = useState(() => params.get("status") === "submitted" ? "submitted" : "");
   const [cursors, setCursors] = useState([]);
   const [refresh, setRefresh] = useState(0);
-  const [detail, setDetail] = useState(null);
+  const [detail, setDetail] = useState(() => params.get("order") ? { id: params.get("order"), family: "trade", action: lists[view].detail } : null);
   const [command, setCommand] = useState(null);
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -493,7 +496,6 @@ function TradeWorkspace({ view }) {
   const [rowError, setRowError] = useState("");
 
   const [mutationError, setMutationError] = useState("");
-  const [notice, setNotice] = useState("");
 
   const reload = () => setRefresh((current) => current + 1);
   const [directoryAttempt, setDirectoryAttempt] = useState(0);
@@ -519,7 +521,6 @@ function TradeWorkspace({ view }) {
 
   function open(entry) {
     setMutationError("");
-    setNotice("");
     setCommand(entry);
   }
 
@@ -535,7 +536,7 @@ function TradeWorkspace({ view }) {
         return;
       }
       setCommand(null);
-      setNotice("Record updated.");
+      onNotify?.({ title: "Record updated", tone: "success" });
       reload();
     } catch (error) {
       setMutationError(error.message);
@@ -547,38 +548,62 @@ function TradeWorkspace({ view }) {
   const matched = records.data?.items || [];
   const filtered = Boolean(search.trim() || status || queue || (view === "orders" && (deliveryFilter || paymentFilter)));
   const statuses = view === "orders" ? ["submitted","approved","dispatched","delivered","expired","cancelled","rejected"]
-    : [...new Set([status, ...matched.map((row) => row.status)].filter(Boolean))].sort();
+    : ["submitted","approved","dispatched","received","closed","cancelled","rejected"];
   function resetOrderFilters() {
-    setCursors([]); setStatus(""); setSearch(""); setDeliveryFilter(""); setPaymentFilter(""); setQueue(""); setNotice(""); setRowError("");
+    setCursors([]); setStatus(""); setSearch(""); setDeliveryFilter(""); setPaymentFilter(""); setQueue(""); setRowError("");
   }
 
-  async function openOrderAction(action, row) {
-    if (action === "dispatch") { openWarehouse(row); return; }
+  useEffect(() => {
+    if (!detail || command) return;
+    function refreshVisible() {
+      if (document.visibilityState === "visible") setRefresh(current => current + 1);
+    }
+    document.addEventListener("visibilitychange", refreshVisible);
+    window.addEventListener("focus", refreshVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", refreshVisible);
+      window.removeEventListener("focus", refreshVisible);
+    };
+  }, [detail, command]);
+
+  async function openRecordAction(action, row, extra, canRestock) {
+    if (typeof action === "object") { open(action); return; }
+    if (extra?.event_id || extra?.adjustment_id || extra?.receipt_id) {
+      open(recordCommand("trade",action,row,extra,canRestock));
+      return;
+    }
     if (actionLoading) return;
-    setActionLoading(row.id); setRowError("");
+    setActionLoading(row.id);
+    setRowError("");
     try {
-      const latest = await factoryService.factoryAgentshipTrade(programme,"order_detail",{ id: row.id });
-      if (!recordActions("order_detail",latest).includes(action)) {
+      const latest = await factoryService.factoryAgentshipTrade(programme,currentList.detail,{ id: row.id });
+      const current = recordActions(currentList.detail,latest);
+      const dispatch = canDispatch && structuredFulfilment(latest) && latest.fulfilment_eligible !== false
+        && current.some(item => item.endsWith("dispatch_link"));
+      if (action === "dispatch" ? !dispatch : !current.includes(action)) {
         reload();
-        throw Error("This order changed. Choose an action from the updated row.");
+        throw Error("This record changed. Choose an action from the updated record.");
       }
-      open(recordCommand("trade",action,latest));
-    } catch (cause) { setRowError(cause.message); }
-    finally { setActionLoading(null); }
+      if (action === "dispatch") openWarehouse(latest);
+      else open(recordCommand("trade",action,latest,extra));
+    } catch (cause) {
+      if (detail) onNotify?.({ title:"Action unavailable", message:cause.message, tone:"error" });
+      setRowError(cause.message);
+    } finally {
+      setActionLoading(null);
+    }
   }
 
   function rowActions(row) {
-    const viewDetails = () => setDetail({ id: row.id, family, action: currentList.detail });
+    const viewDetails = () => { setRowError(""); setDetail({ id: row.id, family, action: currentList.detail }); };
     const actions = recordActions(currentList.detail, row).filter(action => !action.endsWith("dispatch_link") || canViewDispatch);
     const prepare = canDispatch && structuredFulfilment(row) && row.fulfilment_eligible !== false && actions.some(action => action.endsWith("dispatch_link"));
-    if (view !== "orders" || !manage) return <FactoryRowActions onView={viewDetails} primaryAction={prepare
-      ? { label: prepareLabel(row), onClick: () => openWarehouse(row) } : null} />;
-    const primary = orderPrimary(actions, prepare);
+    const primary = view === "orders" ? orderPrimary(actions, prepare) : consignmentPrimary(actions, prepare);
     const asAction = action => ({ key:action, label:action === "dispatch" ? prepareLabel(row) : actionLabel(action,row),
-      disabled: !!actionLoading, destructive: action === "order_cancel" || action === "order_reject",
-      onClick: () => void openOrderAction(action,row) });
-    return <FactoryRowActions onView={viewDetails} primaryAction={primary && asAction(primary)}
-      secondaryActions={actions.filter(action => action !== primary && (!structuredFulfilment(row) || action !== "order_dispatch_link")).map(asAction)} />;
+      disabled: !!actionLoading, destructive: /_(cancel|reject)$/.test(action), onClick: () => void openRecordAction(action,row) });
+    return <FactoryRowActions onView={viewDetails}
+      primaryAction={manage && primary ? asAction(primary) : prepare ? asAction("dispatch") : null}
+      secondaryActions={manage ? actions.filter(action => action !== primary && (!structuredFulfilment(row) || !action.endsWith("dispatch_link"))).map(asAction) : []} />;
   }
   return <div className="space-y-5">
     <PageHeader section="Agentship" title={pages[view][0]} description={pages[view][1]}
@@ -594,7 +619,7 @@ function TradeWorkspace({ view }) {
         href={path + "settings?" + new URLSearchParams({ programme, section: "operations" })}>Review Operations</a>}
     </div>}
     <AdminFilterToolbar compact presentation={currentList ? "surface" : "inline"}
-      search={currentList && <AdminSearchField label={view === "orders" ? "Search orders" : "Search current list"} placeholder="Reference or name" value={search} maxLength={120} onChange={(value) => { setSearch(value); setCursors([]); }} />}
+      search={currentList && <AdminSearchField label={"Search"} placeholder="Reference or name" value={search} maxLength={120} onChange={(value) => { setSearch(value); setCursors([]); }} />}
       filters={<><SelectField label="Programme" value={programme || ""} options={(programmes.data?.programmes || []).map((item) => ({ value: item.id, label: item.name }))}
         onChange={(value) => { setProgramme(value); setDetail(null); resetOrderFilters(); }} />
         {currentList && <SelectField label={view === "orders" ? "Order Status" : "Status"} value={status} onChange={(value) => { setStatus(value); setCursors([]); }}
@@ -616,7 +641,6 @@ function TradeWorkspace({ view }) {
     {view === "orders" && records.data?.summary && <AdminSummaryGrid variant="compact" mobileColumns={2} ariaLabel="Programme order queues"
       items={queues.map(([key, metric]) => ({ key, label:metric, value:records.data.summary[key], active: queue === key,
         onClick: () => { const next = queue === key ? "" : key; resetOrderFilters(); setQueue(next); } }))} />}
-    {notice && <p className="type-body-sm font-semibold" role="status">{notice}</p>}
     {!programme && !programmes.loading && !programmes.error && <p className="type-body-sm text-text-secondary">Create a programme in Programme Settings to get started.</p>}
     {view === "consignment" && records.data && <Summary title="Consignment exposure" data={records.data} metrics={[
       ["exposure_packs", "Stock exposure (packs)"], ["overdue_amount", "Overdue balance", money],
@@ -633,12 +657,15 @@ function TradeWorkspace({ view }) {
           { key: "delivery", label: "Delivery Method", render: (row) => <FulfilmentMethodBadge method={row.delivery_method} fallback="Not recorded" /> },
           { key: "amount", label: "Total Payable", align: "right", render: (row) => row.payable_total == null ? "Shipping fee unconfirmed" : money(row.payable_total) },
         ] : []),
-        { key: "status", label: view === "orders" ? "Order Status" : "Status", render: (row) => view === "orders" ? <OrderBadge row={row} /> : <StatusBadge status={tradeStatus(row)} /> },
+        { key: "status", label: view === "orders" ? "Order Status" : "Status", render: (row) => view === "orders" ? <OrderBadge row={row} /> : <StatusBadge status={row.status}>{label(row.status)}</StatusBadge> },
         ...(view === "orders" ? [
           { key: "payment", label: "Payment Status", render: (row) => <StatusBadge status={row.payment_status}>{paymentLabel(row.payment_status)}</StatusBadge> },
           { key: "fulfilment", label: "Fulfilment", render: (row) => stageLabel[row.fulfilment_status] || "—" },
         ] : []),
-        ...(view !== "orders" ? [{ key: "amount", label: "Stock value", align: "right", render: (row) => money(row.total ?? row.total_amount ?? row.amount) }] : []),
+        ...(view === "consignment" ? [
+          { key: "method", label: "Delivery Method", render: row => <FulfilmentMethodBadge method={row.delivery_method} /> },
+          { key: "amount", label: "Stock value", align: "right", render: row => money(row.amount) },
+        ] : []),
         { key: "time", label: "Created", render: (row) => date(row.created_at) },
         { key: "actions", label: "Actions", align: "right", render: rowActions },
       ]} />
@@ -648,16 +675,16 @@ function TradeWorkspace({ view }) {
     </FactoryDataSurface>}
     {creating && <AssistedTradeDrawer programme={programme} mode={view === "consignment" ? view : selectedTab} close={() => setCreating(false)}
       completed={(result) => { setCreating(false); reload(); setDetail({ family: "trade", action: currentList.detail, id: result.id }); }} />}
-    {detail && !command && <Detail family={detail.family} detailAction={detail.action} id={detail.id} programme={programme} refresh={refresh}
-      manage={manage} canViewDispatch={canViewDispatch} canDispatch={canDispatch} onAction={open} onStatement={(id) => window.location.assign(path + "settlements?" + new URLSearchParams({ programme, statement:id }))} close={() => setDetail(null)} />}
+    {detail && programme && !command && <Detail family={detail.family} detailAction={detail.action} id={detail.id} programme={programme} refresh={refresh}
+      manage={manage} canViewDispatch={canViewDispatch} canDispatch={canDispatch} onAction={openRecordAction} onStatement={(id) => window.location.assign(path + "settlements?" + new URLSearchParams({ programme, statement:id }))} close={() => setDetail(null)} />}
     {command && <CommandDialog command={command} programme={programme} candidates={records.data?.candidates || []} busy={saving}
       error={mutationError} close={() => setCommand(null)} submit={submit} />}
   </div>;
 }
 
-export default function FactoryAgentshipPage({ view }) {
+export default function FactoryAgentshipPage({ view, onNotify }) {
   const { can } = useFactoryPermissions();
   if (view === "overview") return <AgentshipOverview />;
   return view === "settlements" ? <SettlementsWorkspace manage={can("factory_agents.manage")} CommandDialog={CommandDialog}
-    DownloadPaymentSlip={DownloadPaymentSlip} recordCommand={recordCommand} /> : <TradeWorkspace view={view} />;
+    DownloadPaymentSlip={DownloadPaymentSlip} recordCommand={recordCommand} /> : <TradeWorkspace view={view} onNotify={onNotify} />;
 }

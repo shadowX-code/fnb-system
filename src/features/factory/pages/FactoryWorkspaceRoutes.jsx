@@ -60,7 +60,7 @@ export default function FactoryWorkspaceRoutes({
   if (initialTab === "agents") return <LazyFactoryRoute route={initialTab} Page={FactoryAgentsPage} onReady={onReady} />;
   if (["agentship-overview", "agentship-orders", "agentship-consignment", "agentship-settlements"].includes(initialTab)) {
     return <LazyFactoryRoute route={initialTab} Page={FactoryAgentshipPage} onReady={onReady}>
-      <FactoryAgentshipPage key={initialTab} view={initialTab.slice("agentship-".length)} />
+      <FactoryAgentshipPage key={initialTab} view={initialTab.slice("agentship-".length)} onNotify={notify} />
     </LazyFactoryRoute>;
   }
   if (initialTab === "agent-programme") return <LazyFactoryRoute route={initialTab} Page={FactoryAgentProgrammePage} onReady={onReady}><FactoryAgentProgrammePage /></LazyFactoryRoute>;

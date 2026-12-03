@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { factoryService } from "../../../../services/factoryService.js";
 import AssistedTradeDrawer from "../AssistedTradeDrawer.jsx";
@@ -73,6 +73,34 @@ describe("Factory Agentship operations", () => {
     await waitFor(() => expect(trade).toHaveBeenCalledWith("programme", "order_verify_payment", {
       id: "order", approve: true, request_id: expect.stringMatching(/^[a-f0-9-]{36}$/),
     }));
+  });
+
+  it("refreshes an open Consignment drawer and prevents stale approval", async () => {
+    const entry = { id:"consignment", number:"AG-C-373", mode:"consignment", status:"submitted", quantity:4, amount:100,
+      delivery_method:"pickup", fulfilment:{ method:"pickup",pickup:{ name:"Factory collection",address:"Fixture address" } },
+      eligibility:{ membership:"active",approval:"approved",limit_packs:20,exposure_packs:4 } };
+    let status = "submitted";
+    vi.spyOn(factoryService,"readFactoryAgents").mockResolvedValue({ programme_id:"programme", programmes:[{ id:"programme",name:"Idamans" }] });
+    const trade = vi.spyOn(factoryService,"factoryAgentshipTrade").mockImplementation(async (_,action) => {
+      if (action === "consignment_list") return { items:[{ ...entry,status }] };
+      if (action === "consignment_detail") return { ...entry,status };
+      throw Error(action);
+    });
+    render(<FactoryAgentshipPage view="consignment" />);
+    fireEvent.click(await screen.findByRole("button",{ name:"View details" }));
+    const drawer = within(await screen.findByRole("dialog",{ name:"AG-C-373" }));
+    expect(await drawer.findByRole("button",{ name:"Approve stock request" })).toBeTruthy();
+    status = "approved";
+    fireEvent.click(drawer.getByRole("button",{ name:"Approve stock request" }));
+    await screen.findByText(/This record changed/);
+    expect(await drawer.findByText("Approved",{ exact:true, selector:"header .badge span" })).toBeTruthy();
+    expect(drawer.queryByRole("button",{ name:"Approve stock request" })).toBeNull();
+    expect(drawer.getByRole("button",{ name:"Prepare Shipment" })).toBeTruthy();
+    expect(trade.mock.calls.some(([,action]) => action === "consignment_approve")).toBe(false);
+    status = "cancelled";
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(await drawer.findByText("Cancelled",{ exact:true })).toBeTruthy();
+    expect(drawer.queryByRole("button",{ name:"Prepare Shipment" })).toBeNull();
   });
 
   it("creates an assisted wholesale order with the selected agent and canonical SKU", async () => {

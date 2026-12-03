@@ -316,7 +316,7 @@ it("preserves independent channel rules when saving from another policy tab and 
   expect(await screen.findByText("Billplz")).toBeTruthy();
   expect(screen.getByText("FPX · Online banking")).toBeTruthy();
   expect(payments.readPaymentIntegrationSettings).toHaveBeenCalledWith("summary", { legal_entity_id: draft.legal_entity_id });
-  expect(screen.getByRole("link", { name: "Payment Integrations" }).getAttribute("href")).toBe("/system/settings/payment-integrations");
+  expect(screen.getByRole("link", { name: "Payment Integrations" }).getAttribute("href")).toBe("/factory/agent-programme/payments?paymentTab=settings&legalEntity=legal-entity-1");
   expect(screen.queryByRole("button", { name: /Save Draft|Publish Policy|Policy version/ })).toBeNull();
   expect(factoryService.agentFulfilmentSettings).toHaveBeenCalledWith("programme-1");
   expect(factoryService.agentPaymentSettings).toHaveBeenCalledWith("programme-1");
@@ -354,7 +354,7 @@ it("opens the shared storefront setup from the Orders deep link and saves throug
     renderPage(true);
 
     const section = await screen.findByRole("region", { name: "Public Shop Checkout" });
-    expect(within(section).getByText("Direct Sales")).toBeTruthy();
+    expect(await within(section).findByText("Direct Sales")).toBeTruthy();
     expect(within(section).getByText("Affiliate Sales")).toBeTruthy();
     fireEvent.click(await within(section).findByRole("button", { name: "Edit" }));
     fireEvent.click(await screen.findByRole("button", { name: /Factory retail customer/ }));
