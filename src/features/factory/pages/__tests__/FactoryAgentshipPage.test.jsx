@@ -407,3 +407,31 @@ it("confirms from the received consignment and refreshes its details", async () 
   expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title:"Sale recorded" }));
   expect(await screen.findByRole("dialog",{ name:"AG-C-TEST" })).toBeTruthy();
 });
+
+it("shows return products once per SKU, filters the queue and keeps the combined receipt in More Actions", async () => {
+  const returned={id:"return-1",order_id:"consignment-1",reference:"CR-101",number:"AG-C-101",agent_name:"QA Agent",status:"requested",
+    method:"drop_off",reason:"Unsold Stock",created_at:"2026-12-01T08:00:00Z",receipts:[],
+    items:[{lot_id:"lot-a",sku_id:"sku",label:"Dried Shrimp Sambal",batch_no:"Batch A",quantity:2,received:0,remaining:2},
+      {lot_id:"lot-b",sku_id:"sku",label:"Dried Shrimp Sambal",batch_no:"Batch B",quantity:1,received:0,remaining:1}]};
+  vi.spyOn(factoryService,"readFactoryAgents").mockResolvedValue({programme_id:"programme",programmes:[{id:"programme",name:"Idamans"}]});
+  const trade=vi.spyOn(factoryService,"factoryAgentshipTrade").mockImplementation(async (_,action)=>{
+    if(action==="consignment_returns_queue")return {items:[returned],summary:{requested:1,awaiting_return:0,partial:0,completed:0},agents:[{id:"agent",name:"QA Agent"}]};
+    return {items:[]};
+  });
+  render(<FactoryAgentshipPage view="consignment"/>);
+  fireEvent.click(screen.getByRole("tab",{name:"Returns"}));
+  const button=await screen.findByRole("button",{name:"Requested 1"});
+  fireEvent.click(button);
+  await waitFor(()=>expect(trade).toHaveBeenLastCalledWith("programme","consignment_returns_queue",expect.objectContaining({status:"requested"})));
+  expect(button.getAttribute("aria-pressed")).toBe("true");
+  const row=within(await screen.findByRole("row",{name:/CR-101/}));
+  expect(row.getAllByText("Dried Shrimp Sambal")).toHaveLength(1);
+  fireEvent.click(row.getByRole("button",{name:"View details"}));
+  const drawer=within(screen.getByRole("dialog",{name:"Consignment Return"}));
+  expect(drawer.getByText("Activity History")).toBeTruthy();
+  expect(drawer.getByText("Batch A")).toBeTruthy();
+  expect(drawer.getByText("Batch B")).toBeTruthy();
+  fireEvent.click(drawer.getByRole("button",{name:"More row actions"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Receive & Complete Return"}));
+  expect(screen.getByText("I checked the printed batch codes against the stock received.")).toBeTruthy();
+});

@@ -798,6 +798,32 @@ begin
     end;
     response:=factory_agent_programme.trade_command(programme,agent,'consignment_list','{}');
     assert response#>>'{capacity,pending_return}'='10' and response#>>'{capacity,sellable}'='7' and response#>>'{capacity,used}'='17';
+    assert response#>>'{consignment_balances,pending_return_packs}'='10'
+      and response#>>'{consignment_balances,sellable_packs}'='7' and response#>>'{items,0,return_count}'='1';
+    declare
+      listed jsonb;
+      ref text;
+    begin
+      listed:=public.factory_agentship_trade_admin(programme,'consignment_returns_queue',
+        jsonb_build_object('status','requested','agent_id',agent,'search','Unsold Stock'));
+      assert listed#>>'{summary,requested}'='1' and listed#>>'{items,0,id}'=event_id::text;
+      assert listed#>>'{items,0,items,0,sku_id}'=sku::text;
+      ref:=listed#>>'{items,0,reference}';
+      assert public.factory_agentship_trade_admin(programme,'consignment_returns_queue',
+        jsonb_build_object('search',ref,'status','completed'))#>>'{summary,requested}'='1';
+      assert public.factory_agentship_trade_admin(programme,'consignment_returns_queue',
+        jsonb_build_object('search',ref,'agent_id',other_agent))->'items'='[]'::jsonb;
+      assert public.factory_agentship_trade_admin(programme,'consignment_returns_queue',
+        jsonb_build_object('search','no such return'))->'items'='[]'::jsonb;
+      listed:=public.factory_agentship_trade_admin(programme,'consignment_list','{"queue":"expiry"}');
+      assert listed->'items'='[]'::jsonb;
+      begin
+        update public.factory_finished_good_dispatch_batch_allocations set expiry_date=day+10 where id=lot;
+        listed:=public.factory_agentship_trade_admin(programme,'consignment_list','{"queue":"expiry"}');
+        assert listed#>>'{items,0,id}'=order_id::text and listed->>'expiring_lots'='1';
+        raise sqlstate 'P9005';
+      exception when sqlstate 'P9005' then null; end;
+    end;
     assert (select quantity from factory_agent_programme.trade_exposure where programme_id=programme and agent_id=agent)=17;
     begin
       perform factory_agent_programme.trade_command(programme,agent,'consignment_sale_declare',

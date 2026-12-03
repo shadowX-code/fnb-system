@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.24.0
+  version: 1.25.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -536,7 +536,7 @@ components:
         with lot items and sale_reference are accepted, and sale_reference is treated as external evidence.
         consignment_list includes balances, capacity segments and sales_progress across all received
         stock, independent of status filters and statement settlement. Individual rows carry saved
-        product lines, stock_activity, tracking and their own sales_progress.
+        product lines, stock_activity, tracking, return_count and their own sales_progress.
         consignment_disposition_request with kind return accepts the same product allocation fields
         and method, reason_code (unsold, near_expiry, damaged_packaging or other), optional notes and
         supporting evidence. Sold, damaged-packaging and other exceptions require evidence. Pending
@@ -554,6 +554,8 @@ components:
       required: [custody_packs, sales_to_review, reported_amount, unissued_amount, issued_outstanding, issued_overdue]
       properties:
         custody_packs: { type: integer, minimum: 0 }
+        sellable_packs: { type: integer, minimum: 0 }
+        pending_return_packs: { type: integer, minimum: 0 }
         sales_to_review: { type: integer, minimum: 0 }
         reported_amount: { type: number, description: Product amount still under review. }
         unissued_amount: { type: number, description: Confirmed sales awaiting statement issuance. }

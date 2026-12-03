@@ -1,4 +1,4 @@
-import { CheckCircle2, PackageCheck, Store, TriangleAlert, Truck, Wallet } from "lucide-react";
+import { Boxes, CheckCircle2, ClipboardList, PackageCheck, PackageMinus, Store, TriangleAlert, Truck, Wallet } from "lucide-react";
 import { FulfilmentMethodBadge, FulfilmentStatus, fulfilmentActionLabel, methodLabel, stageLabel } from "../components/dispatch/fulfilmentPresentation.jsx";
 import { fulfilmentSlipLines } from "../components/dispatch/fulfilmentSlip.js";
 import DownloadPaymentSlip from "../components/DownloadPaymentSlip.jsx";
@@ -109,14 +109,6 @@ function LoadingError({ error, retry }) {
   </div>;
 }
 
-function Summary({ metrics, data, title }) {
-  return <AdminSummaryGrid variant="compact" mobileColumns={2} ariaLabel={title}
-    items={metrics.map(([key, label, format], index) => ({
-      key, label, wrapLabel: true, emphasis: index === 0,
-      value: format ? format(data[key]) : data[key]?.toLocaleString("en-MY") ?? "—",
-    }))} />;
-}
-
 function DispatchPicker({ row, programme, value, change, disabled }) {
   const load = useResource(() => factoryService.factoryAgentshipTrade(programme, "trade_dispatch_candidates", { id: row.id }), row.id);
   return <><SearchableSelect ariaLabel="Completed Factory dispatch" value={value || ""} onChange={change}
@@ -214,6 +206,21 @@ const consignmentMetrics = [
   ["issued_overdue","Overdue within issued balance",money],
 ];
 
+const consignmentCards = [
+  ["exposure_packs","Stock Exposure",Boxes,"info"],
+  ["sellable_packs","Available to Sell",PackageCheck,"success"],
+  ["pending_return_packs","Pending Return",PackageMinus,"warning"],
+  ["unissued_amount","Awaiting Statement",ClipboardList,"neutral",money],
+  ["issued_outstanding","Outstanding",Wallet,"info",money],
+  ["issued_overdue","Overdue",TriangleAlert,"danger",money],
+];
+
+function ConsignmentBadge({row}) {
+  const names = {submitted:"Requested",dispatched:"In Transit",received:"Received",closed:"Closed"};
+  const tones = {submitted:"warning",dispatched:"info",received:"success",closed:"neutral"};
+  return <StatusBadge tone={tones[row.status]} status={row.status}>{names[row.status] || label(row.status)}</StatusBadge>;
+}
+
 function ConsignmentSettlements({ row, onStatement }) {
   const sales = (row.events || []).filter(event => event.kind === "sale" && event.status === "approved");
   const statements = [...new Set(sales.map(event => event.settlement_id).filter(Boolean))];
@@ -242,7 +249,7 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
   const secondary = actions.filter(action => action !== primary && (!structuredFulfilment(row) || !action.endsWith("dispatch_link")));
   return <Drawer title={row ? number(row) : "Record details"} onClose={close} width="lg"
     eyebrow={isOrder ? "Order details" : "Consignment request"}
-    status={row && (isOrder ? <OrderBadge row={row} /> : <StatusBadge status={row.status}>{label(row.status)}</StatusBadge>)}
+    status={row && (isOrder ? <OrderBadge row={row} /> : <ConsignmentBadge row={row} />)}
     footer={<><button type="button" className="btn-secondary" onClick={close}>Close</button>
       {canRecord && <button type="button" className="btn-primary" onClick={() => onRecordSales(row)}>Record Sales</button>}
       {row && <FactoryRowActions primaryAction={primary && (manage || primary === "dispatch") ? {
@@ -256,7 +263,11 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
       {isOrder ? <OrderDetailSections row={row} programme={programme} /> : <>
         <AdminSummaryGrid variant="compact" mobileColumns={2} ariaLabel="Consignment stock" items={[
           { label:"Requested packs", value:row.quantity },
-          { label:"Stock value", value:money(row.amount), helper:"Settlement applies to confirmed sales" },
+          { label:"Physical Custody", value:row.stock_activity?.in_hand ?? "—", icon:Boxes },
+          { label:"Available to Sell", value:row.stock_activity?.sellable ?? "—", tone:"success", icon:PackageCheck },
+          { label:"Pending Return", value:row.stock_activity?.pending_return ?? "—", tone:"warning", icon:PackageMinus },
+          { label:"Confirmed Sold", value:row.stock_activity?.sold ?? "—", tone:"info", icon:CheckCircle2 },
+          { label:"Stock Value", value:money(row.amount), icon:Wallet },
         ]} />
         <FulfilmentDestinationCard shipment={row.fulfilment} />
         <DashboardSection title="Agent and request" presentation="inline">
@@ -295,12 +306,16 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
             receipt.status === "approved" && receipt.packs > receipt.refunded_packs ? ["retail_refund"] : []).map(action =>
               <button type="button" className="btn-secondary" key={action} onClick={() => show(action,{receipt_id:receipt.id})}>{tradeActions[action].label}</button>)}</div>}
         </li>)}</ul></section>}
-      {!!row.lots?.length && <section><h3 className="type-heading-sm">Batch custody</h3>
+      {!!row.lots?.length && <DashboardSection title="Batch Custody" density="compact" presentation="inline">
         <FactoryTable mobileLayout="stack" rows={row.lots} columns={[
           { key: "batch_no", label: "Batch" }, { key: "label", label: "Product" }, { key: "custody_quantity", label: "In custody (packs)" },
-          { key: "available_quantity", label: "Available (packs)" }, { key: "expiry_date", label: "Expiry",
-            render: (lot) => <>{lot.expiry_date || "—"} {lot.expired && <StatusBadge status="Expired" />}</> },
-        ]} /></section>}
+          { key:"available_quantity", label:"Available to Sell", align:"right",
+            render:lot=>lot.expiry_date && !lot.expired ? lot.available_quantity : 0 },
+          { key:"pending_return_quantity", label:"Pending Return", align:"right" },
+          { key:"sold_quantity", label:"Confirmed Sold", align:"right" },
+          { key:"expiry_date", label:"Expiry",
+            render:lot=><>{lot.expiry_date ? date(lot.expiry_date).split(" · ")[0] : "Unknown"} {lot.expired && <StatusBadge status="expired">Expired</StatusBadge>}</> },
+        ]} /></DashboardSection>}
       {!isOrder && (["received","closed"].includes(row.status) || row.events?.some(event => event.kind === "sale"))
         && <ConsignmentSettlements row={row} onStatement={onStatement} />}
       <DetailsTable title="Approved adjustments" items={row.adjustments} />
@@ -541,7 +556,7 @@ function TradeWorkspace({ view, onNotify }) {
   const [deliveryFilter, setDeliveryFilter] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("");
   const [queue, setQueue] = useState(() => (view === "orders" ? orderQueueKeys.has(linkedQueue)
-    : ["sales", "adjustments"].includes(linkedQueue)) ? linkedQueue : "");
+    : ["sales", "adjustments", "expiry"].includes(linkedQueue)) ? linkedQueue : "");
   const [actionLoading, setActionLoading] = useState(null);
   const [rowError, setRowError] = useState("");
   const [agentFilter, setAgentFilter] = useState(() => view === "consignment" ? params.get("agent") || "" : "");
@@ -708,7 +723,8 @@ function TradeWorkspace({ view, onNotify }) {
       value={selectedTab} ariaLabel={pages[view][0]} onChange={(tab) => { setSelection({ view, tab }); resetOrderFilters(); }} /> : null}
     {view==="consignment" && <AdminUnderlineTabs ariaLabel="Consignment views" value={consignmentTab}
       tabs={[{value:"activity",label:"Stock Activity"},{value:"returns",label:"Returns"}]} onChange={setConsignmentTab}/>}
-    {returnsView ? <ConsignmentReturns programme={programme} manage={manage}
+    {returnsView ? <ConsignmentReturns key={programme} programme={programme}
+      programmes={programmes.data?.programmes || []} onProgramme={setProgramme} manage={manage}
       canReceive={can("factory_finished_goods_dispatch.complete")} notify={onNotify}/> : <>
     {channelReadiness?.available === false && <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 type-body-sm">
       <StatusBadge status="pending">Checkout unavailable</StatusBadge>
@@ -727,7 +743,7 @@ function TradeWorkspace({ view, onNotify }) {
             }))]} />}
         {view === "consignment" && <SelectField label="Work queue" value={queue}
           onChange={value => { setQueue(value); setCursors([]); setSaleSelection([]); setSaleResults([]); }}
-          options={[allFilterOption(""), ...(queue==="sales" ? [{value:"sales",label:"Historical sales"}] : []), { value: "adjustments", label: "Stock adjustments to review" }]} />}
+          options={[allFilterOption(""), ...(queue==="sales" ? [{value:"sales",label:"Historical sales"}] : []), { value:"expiry",label:"Expiry risks" }, { value: "adjustments", label: "Stock adjustments to review" }]} />}
         {view === "consignment" && <SelectField label="Agent" searchable value={agentFilter}
           onChange={value => { setAgentFilter(value); setCursors([]); setSaleSelection([]); setSaleResults([]); }}
           options={[allFilterOption(""), ...(records.data?.agents || []).map(item => ({ value:item.id,label:item.name }))]} />}
@@ -751,11 +767,21 @@ function TradeWorkspace({ view, onNotify }) {
       action={canRecordSales && <button type="button" className="btn-primary" onClick={() => setSaleDrawer({ agent:custodyAgent })}>Record Sales</button>}>
       <p className="type-body-sm text-text-secondary">{custodyAgent.name}</p>
     </DashboardSection>}
-    {view === "consignment" && records.data?.consignment_balances && <Summary title="Consignment account"
-      data={{ ...records.data,...records.data.consignment_balances }} metrics={[
-      ...consignmentMetrics, ["exposure_packs", "Stock exposure (packs)"],
-      ["expiring_lots", "Lots expiring within 30 days"], ["expired_lots", "Expired lots"],
-    ]} />}
+    {view==="consignment" && records.data?.consignment_balances && <>
+      <AdminSummaryGrid variant="compact" mobileColumns={2} ariaLabel="Stock activity summary"
+        items={consignmentCards.map(([key,label,icon,tone,format])=>{
+          const value=records.data.consignment_balances[key] ?? records.data[key];
+          return {key,label,icon,tone,wrapLabel:true,value:format ? format(value) : value ?? "—"};
+        })}/>
+      {Boolean(Number(records.data.expiring_lots) || Number(records.data.expired_lots)) &&
+        <div className="badge-warning flex flex-wrap items-center justify-between gap-2 rounded-control border px-3 py-2 type-body-sm">
+          <div className="flex items-center gap-2"><TriangleAlert size={16} aria-hidden/>
+            <span><strong>Expiry risks</strong> · {records.data.expired_lots} expired · {records.data.expiring_lots} expiring within 30 days</span></div>
+          <button type="button" className="btn-secondary" aria-pressed={queue==="expiry"} onClick={()=>{
+            setQueue(queue==="expiry"?"":"expiry");setCursors([]);setStatus("");
+          }}>{queue==="expiry"?"Show all stock":"Review expiry risks"}</button>
+        </div>}
+    </>}
     {view==="consignment" && records.data?.consignment_balances?.sales_to_review>0 && <details className="type-body-sm">
       <summary className="cursor-pointer text-text-secondary">Historical sales awaiting resolution</summary>
       <button type="button" className="btn-secondary mt-2" onClick={()=>{
@@ -797,21 +823,24 @@ function TradeWorkspace({ view, onNotify }) {
           { key: "delivery", label: "Delivery Method", render: (row) => <FulfilmentMethodBadge method={row.delivery_method} fallback="Not recorded" /> },
           { key: "amount", label: "Total Payable", align: "right", render: (row) => row.payable_total == null ? "Shipping fee unconfirmed" : money(row.payable_total) },
         ] : []),
-        { key: "status", label: view === "orders" ? "Order Status" : "Status", render: (row) => view === "orders" ? <OrderBadge row={row} /> : <StatusBadge status={row.status}>{label(row.status)}</StatusBadge> },
+        { key: "status", label: view === "orders" ? "Order Status" : "Status", render: (row) => view === "orders" ? <OrderBadge row={row} /> : <ConsignmentBadge row={row} /> },
         ...(view === "orders" ? [
           { key: "payment", label: "Payment Status", render: (row) => <StatusBadge status={row.payment_status}>{paymentLabel(row.payment_status)}</StatusBadge> },
           { key: "fulfilment", label: "Fulfilment", render: (row) => stageLabel[row.fulfilment_status] || "—" },
         ] : []),
         ...(view === "consignment" ? [
           { key: "method", label: "Delivery Method", render: row => <FulfilmentMethodBadge method={row.delivery_method} /> },
-          { key: "custody", label: "In hand", align: "right", render: row => row.consignment_balances?.custody_packs ?? "—" },
-          { key: "unissued", label: "Confirmed, unissued", align: "right", render: row => money(row.consignment_balances?.unissued_amount) },
-          { key: "outstanding", label: "Issued, unpaid", align: "right", render: row => <>
+          { key:"custody", label:"Physical Custody", align:"right", render:row=>row.stock_activity?.in_hand ?? "—" },
+          { key:"sellable", label:"Available to Sell", align:"right", render:row=>row.stock_activity?.sellable ?? "—" },
+          { key:"pending_return", label:"Pending Return", align:"right", render:row=>row.stock_activity?.pending_return ?? "—" },
+          { key:"sold", label:"Confirmed Sold", align:"right", render:row=>row.stock_activity?.sold ?? "—" },
+          { key:"unissued", label:"Awaiting Statement", align:"right", render:row=>money(row.consignment_balances?.unissued_amount) },
+          { key:"outstanding", label:"Outstanding", align:"right", render:row=><>
             {money(row.consignment_balances?.issued_outstanding)}
             {Number(row.consignment_balances?.issued_overdue)>0 && <small className="block text-danger">{money(row.consignment_balances.issued_overdue)} overdue</small>}
           </> },
         ] : []),
-        { key: "time", label: "Created", render: (row) => date(row.created_at) },
+        { key: "time", label: view==="consignment"?"Requested Date":"Created", render: (row) => date(row.created_at) },
         { key: "actions", label: "Actions", align: "right", render: rowActions },
       ]} />
       <AdminCursorPagination page={cursors.length + 1} hasNext={Boolean(records.data?.next_cursor)} loading={records.loading}
