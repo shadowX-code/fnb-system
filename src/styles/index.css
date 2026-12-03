@@ -2509,6 +2509,11 @@
     border-color: var(--theme-border);
   }
 
+  :root[data-resolved-theme="dark"] .card[data-admin-summary-card][aria-pressed="true"] {
+    background-color: var(--theme-primary-soft);
+    border-color: var(--theme-primary);
+  }
+
   :root[data-resolved-theme="dark"] .bg-white {
     background-color: var(--theme-surface-raised) !important;
   }
