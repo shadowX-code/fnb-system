@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.23.0
+  version: 1.24.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -528,24 +528,26 @@ components:
     TradeIntent:
       type: object
       description: >
-        consignment_sale_declare requires sold_on (Malaysia business date), sale_reference
-        (receipt or sales summary reference), and distinct dispatched lot items with positive whole-pack quantities.
-        Submit the batches for one reference in the same report. Reports enter review and do not create a payable.
-        Consignment lists and details include consignment_balances with stock in hand, reports in review,
-        confirmed unissued amounts, issued unpaid amounts and their overdue portion.
-        consignment_list accepts an optional status and includes product lines, stock_activity
-        (in_transit, in_hand, sellable, pending_return and sold), and recorded carrier/tracking details.
-        consignment_detail also includes consignment_returns and the currently offered return_methods.
-        For a physical return, consignment_disposition_request uses kind return, method, reason,
-        evidence (handover reference without customer personal data), and items with lot_id and
-        whole-pack quantity. Methods depend on the programme configuration. Pending unsold packs
-        are reserved until receipt or cancellation. consignment_return_cancel takes order_id, event_id
-        and reason, and cancels only outstanding packs on an open unsold return.
+        consignment_sale_declare confirms a sale atomically and generates a Sales Report reference.
+        It takes sold_on (Malaysia business date), products (sku_id and whole-pack quantity), and
+        optional external_reference. FeedX automatically allocates oldest-expiring eligible batches.
+        Clients can send expected_items to detect changed suggestions, or items (lot_id and quantity)
+        to record explicitly picked batches. Batches must match the product totals. Existing callers
+        with lot items and sale_reference are accepted, and sale_reference is treated as external evidence.
+        consignment_list includes balances, capacity segments and sales_progress across all received
+        stock, independent of status filters and statement settlement. Individual rows carry saved
+        product lines, stock_activity, tracking and their own sales_progress.
+        consignment_disposition_request with kind return accepts the same product allocation fields
+        and method, reason_code (unsold, near_expiry, damaged_packaging or other), optional notes and
+        supporting evidence. Sold, damaged-packaging and other exceptions require evidence. Pending
+        packs remain reserved until physical receipt or cancellation. consignment_return_cancel
+        takes id, event_id and reason. consignment_return_tracking takes id, event_id and
+        tracking_reference on approved courier returns.
       additionalProperties: false
       required: [action, data]
       properties:
         action:
-          enum: [checkout_quote, order_list, order_detail, retail_submit, order_submit, order_payment, order_cancel, order_return_request, consignment_list, consignment_detail, consignment_request, consignment_cancel, consignment_receive, consignment_sale_declare, consignment_disposition_request, consignment_return_cancel, consignment_settlement_list, consignment_settlement_detail, consignment_settlement_payment, payments_workspace, trade_payment_instructions, trade_fulfilment_options, trade_payment_slip, order_delivery_link, dropshipping_payment_options, dropshipping_start_payment]
+          enum: [checkout_quote, order_list, order_detail, retail_submit, order_submit, order_payment, order_cancel, order_return_request, consignment_list, consignment_detail, consignment_request, consignment_cancel, consignment_receive, consignment_sale_declare, consignment_disposition_request, consignment_return_cancel, consignment_return_tracking, consignment_settlement_list, consignment_settlement_detail, consignment_settlement_payment, payments_workspace, trade_payment_instructions, trade_fulfilment_options, trade_payment_slip, order_delivery_link, dropshipping_payment_options, dropshipping_start_payment]
         data: { type: object, additionalProperties: true }
     ConsignmentBalances:
       type: object

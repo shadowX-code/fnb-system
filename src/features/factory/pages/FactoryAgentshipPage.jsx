@@ -202,7 +202,7 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
 }
 
 const consignmentMetrics = [
-  ["custody_packs","Stock in hand (packs)"],["sales_to_review","Sales under review"],
+  ["custody_packs","Stock in hand (packs)"],
   ["unissued_amount","Confirmed, awaiting statement",money],["issued_outstanding","Issued and unpaid",money],
   ["issued_overdue","Overdue within issued balance",money],
 ];
@@ -677,7 +677,11 @@ function TradeWorkspace({ view, onNotify }) {
       || ["received","closed"].includes(row.status) && row.stock_activity?.sold>0)
       ? [{key:"return_stock",label:"Return Stock",onClick:()=>setReturnOrder(row)}] : [];
     return <FactoryRowActions onView={viewDetails}
-      primaryAction={manage && primary ? asAction(primary) : prepare ? asAction("dispatch") : null}
+      primaryAction={manage && primary ? asAction(primary) : prepare ? asAction("dispatch") : view==="consignment"
+        && canRecordSales && row.status==="received" && row.stock_activity?.sellable>0 ? {
+          key:"record_sales",label:"Record Sales",onClick:()=>setSaleDrawer({order:row,
+            agent:records.data?.agents?.find(item=>item.id===row.agent_id) || {id:row.agent_id,name:agent(row)}}),
+        } : null}
       secondaryActions={manage ? [...actions.filter(action => action !== primary && (!structuredFulfilment(row) || !action.endsWith("dispatch_link"))).map(asAction), ...returnAction] : []} />;
   }
   return <div className="space-y-5">
@@ -708,7 +712,7 @@ function TradeWorkspace({ view, onNotify }) {
             }))]} />}
         {view === "consignment" && <SelectField label="Work queue" value={queue}
           onChange={value => { setQueue(value); setCursors([]); setSaleSelection([]); setSaleResults([]); }}
-          options={[allFilterOption(""), { value: "sales", label: "Sales to confirm" }, { value: "adjustments", label: "Stock adjustments to review" }]} />}
+          options={[allFilterOption(""), ...(queue==="sales" ? [{value:"sales",label:"Historical sales"}] : []), { value: "adjustments", label: "Stock adjustments to review" }]} />}
         {view === "consignment" && <SelectField label="Agent" searchable value={agentFilter}
           onChange={value => { setAgentFilter(value); setCursors([]); setSaleSelection([]); setSaleResults([]); }}
           options={[allFilterOption(""), ...(records.data?.agents || []).map(item => ({ value:item.id,label:item.name }))]} />}
@@ -733,13 +737,19 @@ function TradeWorkspace({ view, onNotify }) {
       ...consignmentMetrics, ["exposure_packs", "Stock exposure (packs)"],
       ["expiring_lots", "Lots expiring within 30 days"], ["expired_lots", "Expired lots"],
     ]} />}
+    {view==="consignment" && records.data?.consignment_balances?.sales_to_review>0 && <details className="type-body-sm">
+      <summary className="cursor-pointer text-text-secondary">Historical sales awaiting resolution</summary>
+      <button type="button" className="btn-secondary mt-2" onClick={()=>{
+        setQueue(queue==="sales"?"":"sales");setCursors([]);setSaleSelection([]);setSaleResults([]);
+      }}>{queue==="sales"?"Return to all activity":`Review ${records.data.consignment_balances.sales_to_review} historical reports`}</button>
+    </details>}
     {saleResults.length > 0 && <DashboardSection title="Sales confirmation results"
       action={<button type="button" className="btn-secondary" onClick={() => setSaleResults([])}>Dismiss</button>}>
       <ul className="space-y-1 type-body-sm">{saleResults.map(result => <li key={result.id}>
         {result.order && <strong>{result.order} · </strong>}{result.message || "Confirmed"}
       </li>)}</ul>
     </DashboardSection>}
-    {submittedSales.length > 0 && <DashboardSection title="Submitted sales"
+    {submittedSales.length > 0 && <DashboardSection title="Historical submitted sales"
       action={manage && <button className="btn-primary" type="button" disabled={!selectedSales.length || saving}
         onClick={() => { setMutationError(""); setConfirmSales(true); }}>Confirm Selected{selectedSales.length ? ` (${selectedSales.length})` : ""}</button>}>
       <FactoryTable mobileLayout="stack" rows={submittedSales} columns={[
@@ -761,7 +771,7 @@ function TradeWorkspace({ view, onNotify }) {
       columns={[
         { key: "number", label: view === "orders" ? "Order Reference" : "Reference", render: number },
         { key: "agent", label: view === "orders" ? "Agent / Customer" : "Agent or customer", render: row => view === "orders" ? <>{agent(row)}{row.customer_name && agent(row) !== row.customer_name && <small className="block text-text-secondary">{row.customer_name}</small>}</> : agent(row) },
-        ...(view === "orders" ? [{ key: "items", label: "Items", render: row => <OrderItemsCell order={row} /> }] : []),
+        { key: "items", label: "Items", render: row => <OrderItemsCell order={row} /> },
         { key: "quantity", label: "Packs", align: "right" },
         ...(mixedOrders ? [{ key: "sales_source", label: "Sales Source", render: row => label(row.mode) }] : []),
         ...(view === "orders" ? [
@@ -776,7 +786,6 @@ function TradeWorkspace({ view, onNotify }) {
         ...(view === "consignment" ? [
           { key: "method", label: "Delivery Method", render: row => <FulfilmentMethodBadge method={row.delivery_method} /> },
           { key: "custody", label: "In hand", align: "right", render: row => row.consignment_balances?.custody_packs ?? "—" },
-          { key: "submitted", label: "Sales to review", align: "right", render: row => row.consignment_balances?.sales_to_review ?? "—" },
           { key: "unissued", label: "Confirmed, unissued", align: "right", render: row => money(row.consignment_balances?.unissued_amount) },
           { key: "outstanding", label: "Issued, unpaid", align: "right", render: row => <>
             {money(row.consignment_balances?.issued_outstanding)}
@@ -793,7 +802,7 @@ function TradeWorkspace({ view, onNotify }) {
     {creating && <AssistedTradeDrawer programme={programme} mode={view === "consignment" ? view : selectedTab} close={() => setCreating(false)}
       completed={(result) => { setCreating(false); reload(); setDetail({ family: "trade", action: currentList.detail, id: result.id }); }} />}
     {returnOrder && <CreateConsignmentReturn programme={programme} row={returnOrder} close={()=>setReturnOrder(null)}
-      changed={()=>{setReturnOrder(null);reload();setConsignmentTab("returns");onNotify?.({title:"Return requested",tone:"success"});}}/>}
+      changed={reference=>{setReturnOrder(null);reload();setConsignmentTab("returns");onNotify?.({title:"Return requested",message:reference,tone:"success"});}}/>}
     {detail && programme && !command && !saleDrawer && <Detail family={detail.family} detailAction={detail.action} id={detail.id} programme={programme} refresh={refresh}
       manage={manage} canViewDispatch={canViewDispatch} canDispatch={canDispatch} onAction={openRecordAction}
       onRecordSales={canRecordSales ? row => setSaleDrawer({
@@ -801,10 +810,10 @@ function TradeWorkspace({ view, onNotify }) {
       }) : null}
       onStatement={(id) => window.location.assign(path + "settlements?" + new URLSearchParams({ programme, statement:id }))} close={() => setDetail(null)} />}
     {saleDrawer && programme && view === "consignment" && <ConsignmentSaleDrawer programme={programme} {...saleDrawer}
-      canConfirm={manage} close={() => setSaleDrawer(null)} completed={(result,confirmed) => {
+      close={() => setSaleDrawer(null)} completed={(result) => {
         setSaleDrawer(null); reload();
         setDetail({ id:result.id,family:"trade",action:currentList.detail });
-        onNotify?.({ tone:"success",title:confirmed ? "Sale confirmed" : "Sale recorded for review" });
+        onNotify?.({ tone:"success",title:"Sale recorded",message:result.events?.find(event=>event.id===result.event_id)?.report_reference });
       }} />}
     {command && <CommandDialog command={command} programme={programme} candidates={records.data?.candidates || []} busy={saving}
       error={mutationError} close={() => setCommand(null)} submit={submit} />}

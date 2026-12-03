@@ -442,6 +442,67 @@ begin
   assert (response#>>'{consignment_balances,custody_packs}')::int=20;
 
   declare
+    later_batch uuid;
+    later_lot uuid;
+    sale jsonb;
+    selected jsonb;
+  begin
+    -- Split the isolated receipt projection to exercise FEFO and real selection with two custody batches.
+    insert into public.factory_finished_good_batch_balances(finished_good_id,storage_location_id,source_type,
+      opening_qty,current_balance,batch_no,manufacturing_date,expiry_date)
+    values(sku,location,'adjustment',6,6,'QA LATER '||suffix,day,day+75) returning id into later_batch;
+    update public.factory_finished_good_dispatch_batch_allocations set quantity=14 where id=lot;
+    insert into public.factory_finished_good_dispatch_batch_allocations(dispatch_item_id,batch_balance_id,quantity,batch_no,
+      manufacturing_date,expiry_date,storage_location_id)
+    select dispatch_item_id,later_batch,6,'QA LATER '||suffix,day,day+75,location
+    from public.factory_finished_good_dispatch_batch_allocations where id=lot returning id into later_lot;
+    sale:=jsonb_build_object('request_id',gen_random_uuid(),'id',order_id,'sold_on',day,
+      'products',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',15)));
+    selected:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test',
+      'trade','consignment_sale_declare',sale);
+    assert selected#>>'{events,0,status}'='approved' and left(selected#>>'{events,0,report_reference}',3)='SR-';
+    assert (select i.quantity from factory_agent_programme.trade_event_items i
+      where i.event_id=(selected->>'event_id')::uuid and i.lot_id=lot)=14;
+    assert (select i.quantity from factory_agent_programme.trade_event_items i
+      where i.event_id=(selected->>'event_id')::uuid and i.lot_id=later_lot)=1;
+    assert selected#>>'{sales_progress,sold}'='15' and selected#>>'{sales_progress,remaining}'='5';
+    sale:=jsonb_build_object('request_id',gen_random_uuid(),'id',order_id,'sold_on',day,
+      'products',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',2)));
+    begin
+      perform public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test',
+        'trade','consignment_sale_declare',sale||jsonb_build_object('expected_items',
+          jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',2))));
+      raise exception 'A stale suggested allocation was accepted.';
+    exception when sqlstate 'PT409' then null; end;
+    raise sqlstate 'P9002';
+  exception when sqlstate 'P9002' then null;
+  end;
+  declare
+    later_batch uuid;
+    later_lot uuid;
+    sale jsonb;
+    selected jsonb;
+  begin
+    insert into public.factory_finished_good_batch_balances(finished_good_id,storage_location_id,source_type,
+      opening_qty,current_balance,batch_no,manufacturing_date,expiry_date)
+    values(sku,location,'adjustment',6,6,'QA OVERRIDE '||suffix,day,day+75) returning id into later_batch;
+    update public.factory_finished_good_dispatch_batch_allocations set quantity=14 where id=lot;
+    insert into public.factory_finished_good_dispatch_batch_allocations(dispatch_item_id,batch_balance_id,quantity,batch_no,
+      manufacturing_date,expiry_date,storage_location_id)
+    select dispatch_item_id,later_batch,6,'QA OVERRIDE '||suffix,day,day+75,location
+    from public.factory_finished_good_dispatch_batch_allocations where id=lot returning id into later_lot;
+    sale:=jsonb_build_object('request_id',gen_random_uuid(),'id',order_id,'sold_on',day,
+      'products',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',2)),
+      'items',jsonb_build_array(jsonb_build_object('lot_id',later_lot,'quantity',2)));
+    selected:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test',
+      'trade','consignment_sale_declare',sale);
+    assert (select i.quantity from factory_agent_programme.trade_event_items i
+      where i.event_id=(selected->>'event_id')::uuid and i.lot_id=later_lot)=2;
+    raise sqlstate 'P9002';
+  exception when sqlstate 'P9002' then null;
+  end;
+
+  declare
     recorder_role uuid:=gen_random_uuid();
     recorder_auth uuid:=gen_random_uuid();
     recorder_employee uuid:=gen_random_uuid();
@@ -472,10 +533,6 @@ begin
     select recorder_role,p.id from public.permissions p where p.code='factory_agents.record';
     execute 'set local role authenticated';
     begin
-      perform public.factory_agentship_trade_admin(programme,'consignment_sale_record',staff_input||'{"confirm":true}');
-      raise exception 'Recording-only staff approved a sale.';
-    exception when insufficient_privilege then null; end;
-    begin
       perform public.factory_agentship_trade_admin(programme,'consignment_sale_record',staff_input||jsonb_build_object('agent_id',other_agent));
       raise exception 'A sale was recorded for the wrong beneficiary.';
     exception when sqlstate 'PT409' then null; end;
@@ -485,8 +542,8 @@ begin
     recorded_sale:=(saved->>'event_id')::uuid;
     assert recorded_sale is not null and public.factory_agentship_trade_admin(programme,'consignment_sale_record',staff_input)=saved;
     assert (saved#>>'{lots,0,available_quantity}')::int=17
-      and (saved#>>'{consignment_balances,sales_to_review}')::int=1
-      and (saved#>>'{consignment_balances,unissued_amount}')::numeric=0;
+      and (saved#>>'{consignment_balances,sales_to_review}')::int=0
+      and (saved#>>'{consignment_balances,unissued_amount}')::numeric=45;
     begin
       perform public.factory_agentship_trade_admin(programme,'consignment_sale_record',
         staff_input||jsonb_build_object('request_id',gen_random_uuid(),'sale_reference',' qa STAFF receipt for review '));
@@ -501,8 +558,8 @@ begin
     confirmed_sale:=(saved->>'event_id')::uuid;
     assert confirmed_sale is not null and public.factory_agentship_trade_admin(programme,'consignment_sale_record',manager_input)=saved;
     assert (saved#>>'{lots,0,available_quantity}')::int=14
-      and (saved#>>'{consignment_balances,custody_packs}')::int=17
-      and (saved#>>'{consignment_balances,unissued_amount}')::numeric=45;
+      and (saved#>>'{consignment_balances,custody_packs}')::int=14
+      and (saved#>>'{consignment_balances,unissued_amount}')::numeric=90;
     begin
       perform public.factory_agentship_trade_admin(programme,'consignment_sale_record',
         manager_input||jsonb_build_object('request_id',gen_random_uuid(),'sale_reference','QA staff receipt for review'));
@@ -518,19 +575,17 @@ begin
       and e.status='approved' and e.due_date=day+7);
     assert exists(select from public.audit_logs a where a.metadata->>'event_id'=confirmed_sale::text
       and a.metadata->>'agent_id'=agent::text and a.metadata->>'actor_employee_id'=admin_id::text
-      and a.metadata->>'sale_reference'='QA staff confirmed receipt' and a.metadata->>'confirmed'='true');
+      and a.metadata->>'sale_reference' like 'SR-%' and a.metadata->>'confirmed'='true');
     execute 'set local role service_role';
     snapshot:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test',
       'trade','consignment_detail',jsonb_build_object('id',order_id));
-    assert (snapshot#>>'{consignment_balances,unissued_amount}')::numeric=45
+    assert (snapshot#>>'{consignment_balances,unissued_amount}')::numeric=90
       and (snapshot#>>'{lots,0,available_quantity}')::int=14;
     assert exists(select from jsonb_array_elements(snapshot->'events') e where e->>'id'=confirmed_sale::text
-      and e->>'status'='approved' and e->>'sale_reference'='QA staff confirmed receipt'
+      and e->>'status'='approved' and e->>'external_reference'='QA staff confirmed receipt' and e->>'report_reference' like 'SR-%'
       and not (e ? 'staff_recording') and not (e ? 'confirmed_by'));
     execute 'reset role';
     execute 'set local role authenticated';
-    perform public.factory_agentship_trade_admin(programme,'consignment_sale_review',jsonb_build_object(
-      'request_id',gen_random_uuid(),'id',order_id,'event_id',recorded_sale,'approve',true));
     snapshot:=public.factory_agentship_trade_admin(programme,'consignment_detail',jsonb_build_object('id',order_id));
     assert (snapshot#>>'{consignment_balances,unissued_amount}')::numeric=90
       and exists(select from jsonb_array_elements(snapshot->'events') e where e->>'id'=recorded_sale::text
@@ -554,17 +609,23 @@ begin
     raise exception 'A non-custody batch was accepted.';
   exception when object_not_in_prerequisite_state then null;
   end;
-  response:=factory_agent_programme.trade_command(programme,agent,'consignment_sale_declare',data);
+  response:=factory_agent_programme.trade_command(programme,agent,'consignment_sale_declare',
+    (data-'items')||jsonb_build_object('products',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',3))));
   event_id:=(response->>'event_id')::uuid;
-  assert factory_agent_programme.trade_command(programme,agent,'consignment_sale_declare',data)->>'event_id'=event_id::text;
-  response:=factory_agent_programme.trade_command(programme,agent,'consignment_sale_declare',jsonb_build_object('request_id',gen_random_uuid(),'id',order_id,
-    'sold_on',day,'sale_reference','qa POS a','items',jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',1))));
-  duplicate_sale:=(response->>'event_id')::uuid;
-  assert (response#>>'{consignment_balances,sales_to_review}')::int=2;
-  response:=public.factory_agentship_trade_admin(programme,'consignment_confirm_sales',jsonb_build_object('event_ids',jsonb_build_array(event_id,duplicate_sale)));
-  assert (select count(*) from jsonb_array_elements(response->'results') r where r->>'status'='exception')=2;
+  assert response#>>'{events,0,status}'='approved' and response#>>'{events,0,report_reference}' like 'SR-%';
+  assert factory_agent_programme.trade_command(programme,agent,'consignment_sale_declare',
+    (data-'items')||jsonb_build_object('products',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',3))))->>'event_id'=event_id::text;
+  begin
+    perform factory_agent_programme.trade_command(programme,agent,'consignment_sale_declare',jsonb_build_object('request_id',gen_random_uuid(),'id',order_id,
+      'sold_on',day,'external_reference','qa POS a','products',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',1))));
+    raise exception 'A duplicate receipt was recorded.';
+  exception when sqlstate 'PT409' then null; end;
+  duplicate_sale:=factory_agent_programme.trade_declare(
+    (select o from factory_agent_programme.trade_orders o where id=order_id),'sale',
+    jsonb_set(data,'{sale_reference}',to_jsonb('QA historical exception'::text)));
+  assert (factory_agent_programme.trade_command(programme,agent,'consignment_list','{}')#>>'{consignment_balances,sales_to_review}')::int=1;
   perform public.factory_agentship_trade_admin(programme,'consignment_sale_review',jsonb_build_object('request_id',gen_random_uuid(),
-    'id',order_id,'event_id',duplicate_sale,'approve',false,'reason','QA duplicate'));
+    'id',order_id,'event_id',duplicate_sale,'approve',false,'reason','QA historical exception'));
   assert (select quantity from factory_agent_programme.trade_exposure where programme_id=programme and agent_id=agent)=20;
   data:=jsonb_build_object('event_ids',jsonb_build_array(event_id));
   assert public.factory_agentship_trade_admin(programme,'consignment_confirm_sales',data)#>>'{results,0,status}'='approved';
@@ -682,6 +743,9 @@ begin
 
   assert public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','trade','consignment_settlement_detail',
     jsonb_build_object('id',statement_id))->>'status'='settled';
+  assert response is not null;
+  response:=factory_agent_programme.trade_command(programme,agent,'consignment_list','{"status":"cancelled"}');
+  assert response#>>'{sales_progress,sold}'='3' and response#>>'{capacity,sold_unsettled}'='0';
   assert (select quantity from factory_agent_programme.trade_exposure where programme_id=programme and agent_id=agent)=17;
   assert (select net_product_amount from factory_agent_programme.trade_earnings where programme_id=programme and mode='consignment')=45;
   declare
@@ -699,10 +763,40 @@ begin
     make_return:=jsonb_build_object('id',order_id,'request_id',gen_random_uuid(),'kind','return','method','drop_off',
       'reason','QA unsold packs','evidence','QA return note','items',jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',10)));
     response:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test',
-      'trade','consignment_disposition_request',make_return);
+      'trade','consignment_disposition_request',(make_return-'reason'-'evidence'-'items')||
+      jsonb_build_object('reason_code','unsold','products',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',10))));
+    assert response#>>'{consignment_returns,0,reference}' like 'CR-%';
     event_id:=(response->>'event_id')::uuid;
     assert event_id is not null and response#>>'{stock_activity,pending_return}'='10';
     assert response#>>'{stock_activity,in_hand}'='17' and response#>>'{stock_activity,sellable}'='7';
+    declare
+      courier_id uuid;
+      courier jsonb:=(make_return-'reason'-'evidence'-'items')||jsonb_build_object(
+        'request_id',gen_random_uuid(),'method','courier','reason_code','unsold',
+        'products',jsonb_build_array(jsonb_build_object('sku_id',sku,'quantity',1)));
+      checked jsonb;
+    begin
+      begin
+        perform public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test',
+          'trade','consignment_disposition_request',courier||'{"reason_code":"damaged_packaging"}');
+        raise exception 'An exceptional return accepted missing evidence.';
+      exception when invalid_parameter_value then null; end;
+      checked:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test',
+        'trade','consignment_disposition_request',courier);
+      courier_id:=(checked->>'event_id')::uuid;
+      perform public.factory_agentship_trade_admin(programme,'consignment_return_approve',jsonb_build_object(
+        'id',order_id,'event_id',courier_id,'request_id',gen_random_uuid(),'reason','Courier handover'));
+      checked:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test',
+        'trade','consignment_return_tracking',jsonb_build_object('id',order_id,'event_id',courier_id,'request_id',gen_random_uuid(),
+          'tracking_reference','QA-COURIER-12'));
+      assert exists(select from jsonb_array_elements(checked->'consignment_returns') entry
+        where entry->>'id'=courier_id::text and entry->>'tracking_reference'='QA-COURIER-12');
+      assert (select current_balance from public.factory_finished_goods where id=sku)=before_stock;
+      raise sqlstate 'P9003';
+    exception when sqlstate 'P9003' then null;
+    end;
+    response:=factory_agent_programme.trade_command(programme,agent,'consignment_list','{}');
+    assert response#>>'{capacity,pending_return}'='10' and response#>>'{capacity,sellable}'='7' and response#>>'{capacity,used}'='17';
     assert (select quantity from factory_agent_programme.trade_exposure where programme_id=programme and agent_id=agent)=17;
     begin
       perform factory_agent_programme.trade_command(programme,agent,'consignment_sale_declare',

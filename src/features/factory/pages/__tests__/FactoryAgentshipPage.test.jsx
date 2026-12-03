@@ -322,14 +322,16 @@ function mountStaffSale(search) {
   const entry = {
     id:"request",agent_id:"agent",number:"AG-C-TEST",agent_name:"QA Agent",mode:"consignment",status:"received",
     received_at:"2026-01-01T10:00:00Z",quantity:10,amount:150,events:[],
-    lots:[{ id:"lot-id",batch_no:"S40-01",label:"S40",available_quantity:10,custody_quantity:10 }],
+    items:[{sku_id:"sku-id",label:"S40",quantity:10,unit_price:15,price_snapshot:{reference_price:20}}],
+    stock_activity:{sellable:10},
+    lots:[{ id:"lot-id",sku_id:"sku-id",batch_no:"S40-01",label:"S40",expiry_date:"2099-12-31",available_quantity:10,custody_quantity:10 }],
     consignment_balances:{ custody_packs:10,sales_to_review:0,unissued_amount:0,issued_outstanding:0,issued_overdue:0 },
   };
   const api = vi.spyOn(factoryService,"factoryAgentshipTrade").mockImplementation(async (_,action,payload) => {
     if (action === "consignment_list") return { items:[entry],agents:[{ id:"agent",name:"QA Agent" }],consignment_balances:entry.consignment_balances };
     if (action === "consignment_detail") return entry;
     if (action === "consignment_sale_record") {
-      entry.consignment_balances = { ...entry.consignment_balances,unissued_amount:payload.confirm ? 30 : 0 };
+      entry.consignment_balances = { ...entry.consignment_balances,unissued_amount:30 };
       return { id:entry.id,event_id:"sale" };
     }
     throw Error(action);
@@ -340,7 +342,7 @@ function mountStaffSale(search) {
 }
 
 function fillStaffSale(drawer) {
-  fireEvent.change(drawer.getByRole("textbox",{ name:/Receipt or sales summary reference/ }),{ target:{ value:"POS-240" } });
+  fireEvent.change(drawer.getByRole("textbox",{ name:/External receipt reference/i }),{ target:{ value:"POS-240" } });
   fireEvent.change(drawer.getByRole("spinbutton",{ name:/Packs/ }),{ target:{ value:"2" } });
 }
 
@@ -349,7 +351,7 @@ it("records from Agent custody with the narrower recording permission", async ()
   permissions.recorder=true;
   const { api,notify } = mountStaffSale("?agent=agent");
   expect(await screen.findByRole("heading",{ name:"Agent custody" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button",{ name:"Record Sales",exact:true }));
+  fireEvent.click(within(screen.getByRole("heading",{name:"Agent custody"}).parentElement.parentElement).getByRole("button",{ name:"Record Sales",exact:true }));
   const drawer = within(await screen.findByRole("dialog",{ name:"Record Sales" }));
   fireEvent.click(drawer.getByRole("button",{ name:"Consignment",exact:true }));
   fireEvent.click(await screen.findByRole("option",{ name:"AG-C-TEST" }));
@@ -359,9 +361,9 @@ it("records from Agent custody with the narrower recording permission", async ()
   fillStaffSale(drawer);
   fireEvent.click(drawer.getByRole("button",{ name:"Record Sales",exact:true }));
   await waitFor(() => expect(api).toHaveBeenCalledWith("programme","consignment_sale_record",expect.objectContaining({
-    agent_id:"agent",id:"request",confirm:false,sale_reference:"POS-240",items:[{lot_id:"lot-id",quantity:2}],
+    agent_id:"agent",id:"request",external_reference:"POS-240",products:[{sku_id:"sku-id",quantity:2}],expected_items:[{lot_id:"lot-id",quantity:2}],
   })));
-  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title:"Sale recorded for review" }));
+  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title:"Sale recorded" }));
 });
 
 it("confirms from the received consignment and refreshes its details", async () => {
@@ -371,10 +373,10 @@ it("confirms from the received consignment and refreshes its details", async () 
   const drawer = within(await screen.findByRole("dialog",{ name:"Record Sales" }));
   await drawer.findByRole("spinbutton",{ name:/Packs/ });
   fillStaffSale(drawer);
-  fireEvent.click(drawer.getByRole("button",{ name:"Record & Confirm",exact:true }));
+  fireEvent.click(drawer.getByRole("button",{ name:"Record Sales",exact:true }));
   await waitFor(() => expect(api).toHaveBeenCalledWith("programme","consignment_sale_record",expect.objectContaining({
-    id:"request",agent_id:"agent",confirm:true,items:[{lot_id:"lot-id",quantity:2}],request_id:expect.any(String),
+    id:"request",agent_id:"agent",products:[{sku_id:"sku-id",quantity:2}],expected_items:[{lot_id:"lot-id",quantity:2}],request_id:expect.any(String),
   })));
-  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title:"Sale confirmed" }));
+  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title:"Sale recorded" }));
   expect(await screen.findByRole("dialog",{ name:"AG-C-TEST" })).toBeTruthy();
 });

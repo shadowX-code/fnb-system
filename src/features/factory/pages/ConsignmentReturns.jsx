@@ -7,6 +7,7 @@ import { AdminCursorPagination } from "../../../components/tables/AdminPaginatio
 import { factoryService } from "../../../services/factoryService.js";
 import { FactoryDataSurface, FactoryTable } from "../components/FactoryDataDisplay.jsx";
 import FactoryRowActions from "../components/FactoryRowActions.jsx";
+import CustodyQuantityFields, { returnReasons, useCustodyQuantities } from "../components/CustodyQuantityFields.jsx";
 import useResource from "../hooks/useAgentshipResource.js";
 
 const states = { requested:"Requested", awaiting_return:"Approved · awaiting return", partial:"Partially received",
@@ -25,10 +26,9 @@ export function CreateConsignmentReturn({ programme, row, close, changed }) {
   const load = useResource(() => factoryService.factoryAgentshipTrade(programme,"consignment_detail",{id:row.id}),row.id);
   const [method,setMethod] = useState("");
   const [saleId,setSaleId] = useState("");
-  const [instructions,setInstructions] = useState("");
-  const [reason,setReason] = useState("");
+  const [reason,setReason] = useState("unsold");
+  const [notes,setNotes] = useState("");
   const [evidence,setEvidence] = useState("");
-  const [amounts,setAmounts] = useState({});
   const [status,setStatus] = useState({busy:false,error:""});
   const receipt=useRef(null);
   const allLots=load.data?.lots || [];
@@ -38,17 +38,19 @@ export function CreateConsignmentReturn({ programme, row, close, changed }) {
   const lots = sale ? sale.items.filter(line=>line.lot_id).map(line=>({
     ...allLots.find(lot=>lot.id===line.lot_id),id:line.lot_id,available_quantity:line.quantity,
   })) : row.status==="received" ? allLots.filter(lot=>lot.available_quantity>0) : [];
-  const lines = lots.filter(lot=>Number(amounts[lot.id])>0).map(lot=>({lot_id:lot.id,quantity:Number(amounts[lot.id])}));
-  const valid = method && reason.trim() && evidence.trim().length>=3 && lines.length
-    && (method!=="collection" || instructions.trim().length>=3);
+  const editor = useCustodyQuantities(load.data?.items || [],lots);
+  const evidenceRequired = Boolean(saleId) || ["damaged_packaging","other"].includes(reason);
+  const valid = method && editor.valid && (!evidenceRequired || evidence.trim().length>=3)
+    && (reason!=="other" || notes.trim().length>=3);
   async function submit(event) {
     event.preventDefault();
     if (!valid || status.busy) return;
     setStatus({busy:true,error:""});
     try {
-      const payload={id:row.id,kind:"return",method,reason,evidence,instructions,items:lines,...(saleId && {sale_id:saleId})};
-      await factoryService.factoryAgentshipTrade(programme,"consignment_disposition_request",{...payload,request_id:requestId(receipt,payload)});
-      changed();
+      const payload={id:row.id,kind:"return",method,reason_code:reason,notes,evidence,...editor.payload,
+        ...(saleId && {sale_id:saleId,items:editor.batchItems})};
+      const result=await factoryService.factoryAgentshipTrade(programme,"consignment_disposition_request",{...payload,request_id:requestId(receipt,payload)});
+      changed(result.consignment_returns?.find(item=>item.id===result.event_id)?.reference);
     } catch (error) { setStatus({busy:false,error:error.message}); }
   }
   return <Drawer title="Request Stock Return" description={row.number} onClose={status.busy?undefined:close}
@@ -58,20 +60,20 @@ export function CreateConsignmentReturn({ programme, row, close, changed }) {
     {load.data && <form id="consignment-return-create" className="space-y-4" onSubmit={submit}>
       <SelectField label="Return Method" required value={method} onChange={setMethod}
         options={(load.data.return_methods || []).map(value=>({value,label:methods[value]}))} />
-      {sales.length>0 && <SelectField label="Original Confirmed Sale" value={saleId} onChange={value=>{setSaleId(value);setAmounts({});}}
+      {sales.length>0 && <SelectField label="Original Confirmed Sale" value={saleId} onChange={value=>{setSaleId(value);editor.setQuantity({});editor.setAdjustment({});}}
         options={[{value:"",label:row.status==="received"?"Unsold custody stock":"Select a sale"},...sales.map(event=>({
           value:event.id,label:event.sale_reference || event.sold_on || event.id,
         }))]}/>}
       {!load.data.return_methods?.length && <p className="text-text-secondary">Set up pickup or delivery in Programme Settings before requesting a return.</p>}
-      <Field label="Reason" required><textarea className="control w-full" rows={2} required maxLength={1000}
-        value={reason} onChange={event=>setReason(event.target.value)} /></Field>
-      <Field label="Supporting Reference" required><input className="control w-full" required maxLength={500}
-        value={evidence} onChange={event=>setEvidence(event.target.value)} /></Field>
-      {method==="collection" && <Field label="Agreed Collection Instructions" required><textarea className="control w-full" required maxLength={500}
-        value={instructions} onChange={event=>setInstructions(event.target.value)} /></Field>}
-      {lots.map(lot=><Field key={lot.id} label={`${batchLabel(lot)} · ${lot.available_quantity} packs available`}>
-        <input className="control w-full" type="number" min={0} max={lot.available_quantity} step={1} value={amounts[lot.id]??""}
-          onChange={event=>setAmounts({...amounts,[lot.id]:event.target.value})}/></Field>)}
+      <SelectField label="Reason" required value={reason} onChange={setReason} options={returnReasons}/>
+      <CustodyQuantityFields editor={editor} disabled={status.busy} availability="available to return"/>
+      <Field label={evidenceRequired?"Supporting Reference":"Supporting Reference (optional)"} required={evidenceRequired}>
+        <input className="control w-full" minLength={3} maxLength={500} required={evidenceRequired}
+          value={evidence} onChange={event=>setEvidence(event.target.value)}/></Field>
+      <Field label={reason==="other"?"Notes":"Notes (optional)"} required={reason==="other"}>
+        <textarea className="control w-full" maxLength={500} rows={2} required={reason==="other"}
+          value={notes} onChange={event=>setNotes(event.target.value)}/></Field>
+      {method==="collection" && <p className="type-caption text-text-secondary">Agree the collection details when approving the request.</p>}
       {!lots.length && <p className="text-text-secondary">No custody packs are available for return.</p>}
     </form>}
   </Drawer>;
@@ -89,11 +91,13 @@ function ReturnDetail({programme,row,locations,action,manage,canReceive,select,c
   const [receiptId,setReceiptId]=useState("");
   const creditable=(row.receipts || []).filter(receipt=>receipt.issued_statement && !receipt.credit_reference);
   const receiving = action==="receive" || action==="complete";
+  const [checkedBatches,setCheckedBatches] = useState(false);
   const labels = {...actionText,receive:"Record Receipt"};
   const lines = (row.items || []).filter(line=>Number(amounts[line.lot_id])>0)
     .map(line=>({lot_id:line.lot_id,quantity:Number(amounts[line.lot_id])}));
   const valid = action && (action==="record_credit" ? receiptId && evidence.trim().length>=3
-    : receiving ? condition && storage && evidence.trim().length>=3 && lines.length
+    : action==="tracking" ? evidence.trim().length>=3
+    : receiving ? checkedBatches && condition && storage && evidence.trim().length>=3 && lines.length
     : notes.trim().length>=3 && (action!=="approve" || method));
   async function submit(event) {
     event.preventDefault();
@@ -103,13 +107,14 @@ function ReturnDetail({programme,row,locations,action,manage,canReceive,select,c
       const payload={
         id:row.order_id,event_id:row.id,reason:notes,method,
         ...(receiving && {evidence,condition,storage_id:storage,received_items:lines,receive_and_complete:action==="complete"}),
+        ...(action==="tracking" && {tracking_reference:evidence}),
         ...(action==="record_credit" && {receipt_id:receiptId,credit_reference:evidence}),
       };
       await factoryService.factoryAgentshipTrade(programme,`consignment_return_${receiving?"receive":action}`,{...payload,request_id:requestId(request,payload)});
       changed();
     } catch (error) { setStatus({busy:false,error:error.message}); }
   }
-  return <Drawer title={labels[action] || "Consignment Return"} description={[row.number,row.agent_name].filter(Boolean).join(" · ")}
+  return <Drawer title={labels[action] || "Consignment Return"} description={[row.reference,row.number,row.agent_name].filter(Boolean).join(" · ")}
     onClose={status.busy?undefined:close} status={<StatusBadge status={row.status}>{states[row.status] || row.status}</StatusBadge>}
     footer={action && <button className="btn-primary" form="consignment-return-action" disabled={!valid || status.busy}>{labels[action]}</button>}>
     <div className="space-y-4">
@@ -118,6 +123,8 @@ function ReturnDetail({programme,row,locations,action,manage,canReceive,select,c
         <div><dt className="type-caption text-text-secondary">Reason</dt><dd>{row.reason || "—"}</dd></div>
         <div><dt className="type-caption text-text-secondary">Supporting Reference</dt><dd>{row.evidence || "—"}</dd></div>
         {row.sale_id && <div><dt className="type-caption text-text-secondary">Original Confirmed Sale</dt><dd>{row.sale_reference || row.sale_id}</dd></div>}
+        {row.notes && <div><dt className="type-caption text-text-secondary">Notes</dt><dd>{row.notes}</dd></div>}
+        {row.tracking_reference && <div><dt className="type-caption text-text-secondary">Courier Tracking</dt><dd>{row.tracking_reference}</dd></div>}
         {row.instructions && <div><dt className="type-caption text-text-secondary">Handover Instructions</dt><dd>{row.instructions}</dd></div>}
       </dl>
       <FactoryTable mobileLayout="stack" rowKey={line=>line.lot_id} rows={row.items || []} emptyTitle="No batches recorded"
@@ -130,7 +137,9 @@ function ReturnDetail({programme,row,locations,action,manage,canReceive,select,c
       {status.error && <p role="alert" className="text-danger">{status.error}</p>}
       {action && <form id="consignment-return-action" className="space-y-4" onSubmit={submit}>
         {action==="approve" && !row.method && <SelectField label="Handover Method" required value={method} onChange={setMethod} options={options(methods)}/>}
-        {action==="record_credit" ? <>
+        {action==="tracking" ? <Field label="Courier Tracking Reference" required>
+          <input className="control w-full" minLength={3} maxLength={160} value={evidence} onChange={event=>setEvidence(event.target.value)}/>
+        </Field> : action==="record_credit" ? <>
           <SelectField label="Receipt to Credit" required value={receiptId} onChange={setReceiptId}
             options={creditable.map(receipt=>({value:receipt.id,label:`${receipt.issued_statement} · RM ${receipt.credit_amount} · ${receipt.evidence}`}))}/>
           <Field label="Applied Accounting Credit Reference" required><input className="control w-full" maxLength={160}
@@ -144,6 +153,10 @@ function ReturnDetail({programme,row,locations,action,manage,canReceive,select,c
           {(row.items || []).filter(line=>line.remaining>0).map(line=><Field label={`Packs received · ${batchLabel(line)}`} key={line.lot_id}>
             <input className="control w-full" type="number" min={0} max={line.remaining} step={1} value={amounts[line.lot_id]??""}
               onChange={event=>setAmounts({...amounts,[line.lot_id]:event.target.value})}/></Field>)}
+          <label className="flex items-start gap-2 type-body-sm">
+            <input type="checkbox" checked={checkedBatches} onChange={event=>setCheckedBatches(event.target.checked)}/>
+            I checked the printed batch codes against the stock received.
+          </label>
         </> : <Field label={action==="approve"?"Handover Instructions":"Reason"} required><textarea className="control w-full"
           value={notes} maxLength={500} required rows={2} onChange={event=>setNotes(event.target.value)}/></Field>}
       </form>}
@@ -156,10 +169,10 @@ function ReturnDetail({programme,row,locations,action,manage,canReceive,select,c
 function returnActions(row,canReceive) {
   const credit = row.receipts?.some(receipt=>receipt.issued_statement && !receipt.credit_reference) ? ["record_credit"] : [];
   if (row.status==="requested") return ["approve",...(canReceive && row.method==="drop_off"?["complete"]:[]),"reject","cancel"];
-  if (["awaiting_return","partial"].includes(row.status)) return [...(canReceive?["receive"]:[]),"cancel",...credit];
+  if (["awaiting_return","partial"].includes(row.status)) return [...(canReceive?["receive"]:[]),...(row.method==="courier"?["tracking"]:[]),"cancel",...credit];
   return credit;
 }
-const actionText = {approve:"Approve Return",receive:"Receive & Inspect",complete:"Receive & Complete Return",reject:"Reject Return",cancel:"Cancel Remaining Return",record_credit:"Record Accounting Credit"};
+const actionText = {approve:"Approve Return",receive:"Receive & Inspect",complete:"Receive & Complete Return",reject:"Reject Return",cancel:"Cancel Remaining Return",record_credit:"Record Accounting Credit",tracking:"Update Tracking"};
 
 export default function ConsignmentReturns({ programme,manage,canReceive,notify }) {
   const [status,setStatus] = useState("");
@@ -175,7 +188,7 @@ export default function ConsignmentReturns({ programme,manage,canReceive,notify 
     {load.error && <p role="alert" className="text-danger">{load.error}</p>}
     <FactoryDataSurface><FactoryTable mobileLayout="stack" loading={load.loading} rows={load.data?.items || []}
       emptyTitle="No returns in this queue" columns={[
-        {key:"number",label:"Consignment"},{key:"agent_name",label:"Agent"},
+        {key:"number",label:"Return / Consignment",render:row=><>{row.reference && <strong className="block">{row.reference}</strong>}{row.number}</>},{key:"agent_name",label:"Agent"},
         {key:"items",label:"Products / Batches",render:row=>row.items.map(item=>batchLabel(item)).join(", ")},
         {key:"method",label:"Method",render:row=>methods[row.method] || "—"},
         {key:"remaining",label:"Remaining",align:"right",render:row=>row.items.reduce((sum,item)=>sum+item.remaining,0)},
