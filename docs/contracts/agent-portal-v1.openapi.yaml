@@ -237,6 +237,59 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Profile' }
         default: { $ref: '#/components/responses/Error' }
+  /contacts/my-addresses:
+    get:
+      operationId: listMyDeliveryAddresses
+      summary: Read the signed-in Agent's own address book, including legacy checkout-saved entries.
+      responses:
+        '200':
+          description: Saved delivery addresses in most-recently-used order.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/SavedDeliveryAddress' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: saveMyDeliveryAddress
+      summary: Save a delivery address now using a client-generated ID.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SavedDeliveryAddressInput' }
+      responses:
+        '200': { $ref: '#/components/responses/SavedDeliveryAddress' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: editMyDeliveryAddress
+      summary: Edit a saved address at its current revision.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SavedDeliveryAddress' }
+      responses:
+        '200': { $ref: '#/components/responses/SavedDeliveryAddress' }
+        default: { $ref: '#/components/responses/Error' }
+  /contacts/my-addresses/remove:
+    post:
+      operationId: removeMyDeliveryAddress
+      summary: Remove a saved address from future selection.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, revision]
+              additionalProperties: false
+              properties:
+                id: { type: string, format: uuid }
+                revision: { type: integer, minimum: 1 }
+      responses:
+        '200': { description: Removal acknowledged. Historical order snapshots are preserved. }
+        default: { $ref: '#/components/responses/Error' }
   /contacts/search:
     post:
       operationId: listOwnAgentContacts
@@ -660,6 +713,11 @@ components:
       bearerFormat: JWT
       description: FeedX Supabase Auth access token from the same backend environment, native authenticated audience, dedicated feedx_portal_agent Auth role, and server-assigned programme metadata. FeedX verifies the token with Supabase Auth and checks the current verified identity. Admin and Crew credentials use separate authorization boundaries.
   responses:
+    SavedDeliveryAddress:
+      description: A saved entry from My Addresses.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/SavedDeliveryAddress' }
     AgentContact:
       description: Active contact owned by the verified Agent.
       content:
@@ -732,6 +790,19 @@ components:
                 packaging: { inventory_units_per_pack: 1, inventory_packaging_type: Pack, net_quantity: 120, net_uom: g, sachets_per_pack: 6, grams_per_sachet: 20 }
                 prices: { wholesale: '13.97', referral: '3.99' }
   schemas:
+    SavedDeliveryAddressInput:
+      type: object
+      required: [id, address]
+      properties:
+        id: { type: string, format: uuid }
+        address: { $ref: '#/components/schemas/DeliveryAddress' }
+    SavedDeliveryAddress:
+      allOf:
+        - { $ref: '#/components/schemas/SavedDeliveryAddressInput' }
+        - type: object
+          required: [revision]
+          properties:
+            revision: { type: integer, minimum: 1 }
     AgentContactAddress:
       type: object
       additionalProperties: false

@@ -20,6 +20,10 @@ const routes = {
   "POST contacts": "contacts_create",
   "PATCH contacts": "contacts_edit",
   "POST contacts/archive": "contacts_archive",
+  "GET contacts/my-addresses": "contacts_my_list",
+  "POST contacts/my-addresses": "contacts_my_create",
+  "PATCH contacts/my-addresses": "contacts_my_edit",
+  "POST contacts/my-addresses/remove": "contacts_my_remove",
   "GET agreement": "agreement",
   "POST agreement/accept": "accept_agreement",
   "GET policy": "policy",
@@ -380,6 +384,15 @@ export function createPortalHandler({
         if (action === "contacts_list" && (Object.keys(body).some(key => !["q", "page"].includes(key))
           || ("q" in body && (typeof body.q !== "string" || body.q.length > 120))
           || ("page" in body && (!Number.isSafeInteger(body.page) || body.page < 1 || body.page > 1000)))) throw Error();
+        if (["contacts_my_create", "contacts_my_edit", "contacts_my_remove"].includes(action)) {
+          const create = action === "contacts_my_create";
+          const remove = action === "contacts_my_remove";
+          const keys = ["id", ...(create ? [] : ["revision"]), ...(remove ? [] : ["address"])];
+          if (Object.keys(body).length !== keys.length || Object.keys(body).some(key => !keys.includes(key))
+            || typeof body.id !== "string" || !uuid.test(body.id)
+            || (!create && (!Number.isSafeInteger(body.revision) || body.revision < 1 || body.revision > 2147483647))
+            || (!remove && (!body.address || typeof body.address !== "object" || Array.isArray(body.address)))) throw Error();
+        }
         if (action === "accept_agreement" && (Object.keys(body).length !== 2 || body.accepted !== true
           || typeof body.agreement_id !== "string" || !uuid.test(body.agreement_id))) throw Error();
         if (action === "update_profile" && (Object.keys(body).length !== 2 || !Number.isSafeInteger(body.revision)

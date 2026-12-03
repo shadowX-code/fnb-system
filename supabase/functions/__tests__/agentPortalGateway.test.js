@@ -103,6 +103,29 @@ describe("Agent Portal gateway", () => {
     }));
   });
 
+  it("keeps My Addresses private and forwards only the Agent's address intent", async () => {
+    const { handler, command } = setup();
+    const path = `${base}/idamans/contacts/my-addresses`;
+    const id = "3d515bde-d16a-4780-a297-116a2722250e";
+    const address = { recipient: "Example Recipient", postcode: "50000" };
+    const patch = body => handler(new Request(path, {
+      method: "PATCH", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body),
+    }));
+    expect((await handler(new Request(path))).status).toBe(401);
+    expect((await handler(new Request(path + "?agent_id=" + id, { headers: auth }))).status).toBe(400);
+    expect((await patch({ id, revision: 1, address, agent_id: id })).status).toBe(400);
+    expect((await patch({ id, address })).status).toBe(400);
+    expect(command).not.toHaveBeenCalled();
+    expect((await handler(new Request(path, { headers: auth }))).status).toBe(200);
+    expect(command).toHaveBeenLastCalledWith(expect.objectContaining({
+      p_subject: verified.subject, p_action: "contacts_my_list", p_data: {},
+    }));
+    expect((await patch({ id, revision: 1, address })).status).toBe(200);
+    expect(command).toHaveBeenLastCalledWith(expect.objectContaining({
+      p_subject: verified.subject, p_action: "contacts_my_edit", p_data: { id, revision: 1, address },
+    }));
+  });
+
   it("requests a normalised email code and protects invalid or throttled sign-ins", async () => {
     const { handler, startAuth, verifyAuth } = setup();
     const request = (path, data) => new Request(`${base}/idamans/auth/${path}`, {

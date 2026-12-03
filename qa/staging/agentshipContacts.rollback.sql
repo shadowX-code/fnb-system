@@ -35,6 +35,9 @@ declare
   intent jsonb;
   order_response jsonb;
   command text;
+  personal_id uuid;
+  personal jsonb:='{"recipient":"QA Agent","phone":"0123456789","line1":"1 QA Home","postcode":"50000","city":"Kuala Lumpur","state":"Kuala Lumpur"}';
+  address_change jsonb;
 begin
   assert not has_table_privilege('anon','factory_agent_programme.agent_contacts','select');
   assert not has_table_privilege('authenticated','factory_agent_programme.agent_contacts','insert');
@@ -75,6 +78,42 @@ begin
   perform public.factory_agentship_fulfilment_settings(programme,'{"revision":0,"delivery_rule":"free","pickup_enabled":false}');
   insert into factory_agent_programme.trade_terms(programme_id,instructions,updated_by)
     values(programme,'QA bank instructions',actor);
+
+  assert not has_table_privilege('authenticated','factory_agent_programme.saved_delivery_addresses','select');
+  assert not has_function_privilege('service_role','factory_agent_programme.manage_delivery_address(uuid,uuid,text,jsonb)','execute');
+  -- Compatibility with the pre-existing checkout address key and legacy projection.
+  insert into factory_agent_programme.saved_delivery_addresses(programme_id,agent_id,address)
+    values(programme,agent,personal) returning id into personal_id;
+  assert factory_agent_programme.fulfilment_options(programme,agent)->'addresses'=jsonb_build_array(personal);
+  detail:=public.factory_agent_portal_v1(slug,issuer,'owner',owner_email,'contacts_my_list');
+  assert detail#>>'{0,id}'=personal_id::text;
+  assert detail#>'{0,address}'=personal;
+  assert public.factory_agent_portal_v1(slug,issuer,'other',other_email,'contacts_my_list')='[]';
+  address_change:=jsonb_build_object('id',personal_id,'revision',1,'address',personal||'{"line1":"QA new address"}');
+  begin
+    perform public.factory_agent_portal_v1(slug,issuer,'other',other_email,'contacts_my_edit',address_change);
+    raise exception 'Another Agent could modify a saved address';
+  exception when no_data_found then null; end;
+  detail:=public.factory_agent_portal_v1(slug,issuer,'owner',owner_email,'contacts_my_edit',address_change);
+  assert detail->>'revision'='2';
+  assert detail=public.factory_agent_portal_v1(slug,issuer,'owner',owner_email,'contacts_my_edit',address_change);
+  begin
+    perform public.factory_agent_portal_v1(slug,issuer,'owner',owner_email,'contacts_my_edit',
+      jsonb_set(address_change,'{address,line1}','"QA stale address"'));
+    raise exception 'A stale My Addresses revision was accepted';
+  exception when object_not_in_prerequisite_state then null; end;
+  perform public.factory_agent_portal_v1(slug,issuer,'other',other_email,'contacts_my_remove',
+    jsonb_build_object('id',personal_id,'revision',2));
+  assert public.factory_agent_portal_v1(slug,issuer,'owner',owner_email,'contacts_my_list')=jsonb_build_array(detail);
+  perform public.factory_agent_portal_v1(slug,issuer,'owner',owner_email,'contacts_my_remove',
+    jsonb_build_object('id',personal_id,'revision',2));
+  assert factory_agent_programme.fulfilment_options(programme,agent)->'addresses'='[]';
+  detail:=public.factory_agent_portal_v1(slug,issuer,'owner',owner_email,'contacts_my_create',
+    jsonb_build_object('id',personal_id,'address',personal));
+  assert detail->>'revision'='1' and detail->'address'=personal;
+  assert detail=public.factory_agent_portal_v1(slug,issuer,'owner',owner_email,'contacts_my_create',
+    jsonb_build_object('id',gen_random_uuid(),'address',personal));
+  assert public.factory_agent_portal_v1(slug,issuer,'owner',owner_email,'contacts_list')->'items'='[]';
 
   first_address:=jsonb_build_object('id',contact_id,'label','Home','line1','1 QA Home','city','Kuala Lumpur','state','Kuala Lumpur','postcode','50000');
   second_address:=first_address||jsonb_build_object('id',second_address_id,'label','Office','line1','2 QA Office');
@@ -144,7 +183,8 @@ begin
     and customer_snapshot is null and mode='dropshipping')=3;
   assert (select not (snapshot ? 'recipient_email') from factory_agent_programme.trade_fulfilments where order_id=(order_response->>'id')::uuid);
   assert not exists(select from public.factory_customers where email=recipient_email);
-  assert not exists(select from factory_agent_programme.saved_delivery_addresses where programme_id=programme);
+  assert (select count(*)=1 and bool_and(a.id=personal_id and a.address=personal)
+    from factory_agent_programme.saved_delivery_addresses a where a.programme_id=programme);
 
   begin
     perform public.factory_agentship_portal(slug,issuer,'owner',owner_email,'trade','order_submit',
@@ -155,6 +195,10 @@ begin
   begin
     perform public.factory_agent_portal_v1(slug,issuer,'owner',owner_email,'contacts_list');
     raise exception 'Suspended Agent could open the Contacts workspace';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform public.factory_agent_portal_v1(slug,issuer,'owner',owner_email,'contacts_my_list');
+    raise exception 'Suspended Agent could open My Addresses';
   exception when insufficient_privilege then null; end;
 end;
 $$;
