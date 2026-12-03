@@ -19,7 +19,7 @@ const verified = { id:"payment", number:"ID-1", programme_id:"programme", order_
 const submitted = { id:"evidence", number:"AG-CS-1", programme_id:"programme", settlement_id:"statement", channel:"consignment",
   status:"submitted", kind:"payment", method:"bank_transfer", amount:80 };
 
-function mount(path = "/factory/agent-programme/payments", provider = true, configured = entity) {
+function mount(path = "/factory/agent-programme/payments", provider = true, configured = entity, verify = false) {
   window.history.replaceState(null,"",path);
   const monitor = vi.spyOn(payments,"readAgentshipPayments").mockImplementation(async (action,input) => {
     if (action === "entities") return [entity];
@@ -33,13 +33,13 @@ function mount(path = "/factory/agent-programme/payments", provider = true, conf
       ...configured, ...(action === "save_methods" && { checkout_gateway_codes:input.codes, revision:2 }),
     }, ...(!input ? [{ id:"secondary",name:"Another Legal Entity" }] : [])],
   }));
-  render(<PaymentIntegrationsPage auth={{ hasPermission:key => key === "factory_agents.view" || (provider && key === "roles.view") }} />);
+  render(<PaymentIntegrationsPage auth={{ hasPermission:key => key === "factory_agents.view" || (provider && key === "payment_integrations.view") || (verify && key === "payment_integrations.verify") }} />);
   return monitor;
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); window.history.replaceState(null,"","/"); });
 
 it("opens the selected-month exceptions in Transactions and links an issued consignment payment to Settlements", async () => {
-  const monitor = mount();
+  const monitor = mount(undefined, true, entity, true);
   expect(await screen.findByText("Verified collections")).toBeTruthy();
   fireEvent.click(screen.getByRole("button",{ name:/Manual evidence to review/ }));
   const statement = await screen.findByRole("row",{ name:/AG-CS-1/ });
@@ -135,4 +135,15 @@ it("refreshes stale settings once on open and retains the expired snapshot on fa
   expect(await screen.findByText("Last sync failed")).toBeTruthy();
   expect(screen.getByRole("switch",{ name:"Enable Example Bank" }).disabled).toBe(true);
   expect(sync).toHaveBeenCalledExactlyOnceWith("methods",expect.objectContaining({ only_if_due:true }));
+});
+
+it("lets an Agentship viewer inspect payment status without offering payment verification or provider settings", async () => {
+  mount("/factory/agent-programme/payments?paymentTab=transactions", false);
+  const statement = await screen.findByRole("row", { name:/AG-CS-1/ });
+  expect(screen.queryByRole("tab", { name:"Settings" })).toBeNull();
+  expect(within(statement).queryByRole("button", { name:"Review in Settlements" })).toBeNull();
+  fireEvent.click(within(statement).getByRole("button", { name:"View details" }));
+  const drawer = within(await screen.findByRole("dialog", { name:"AG-CS-1" }));
+  expect(await drawer.findByRole("link", { name:"Open settlement" })).toBeTruthy();
+  expect(drawer.queryByRole("link", { name:"Review in Settlements" })).toBeNull();
 });

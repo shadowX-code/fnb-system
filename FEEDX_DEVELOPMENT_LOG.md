@@ -955,3 +955,7 @@ Release the validated Ambient presentation from canonical Staging `9a713f1e2c133
 ## 2026-11-07 — Scoped HR Agent and Payroll release candidate
 
 Prepared the HR Employees, Legal Entities, Payroll Preparation and Product Sales Analytics Agent surface against the Production baseline. Recruitment and other HR capability registrations outside this release are deferred. Existing Human workflows retain their owning authorities. The Payroll resolver preserves dated terminal employment evidence without treating a same-assignment resignation or termination as an identity conflict. See the trusted-authority and Payroll domain contracts.
+
+### 2026-12-04 Malaysia — Agentship Admin permission separation
+
+Audited Staging role grants, route visibility and the RPCs for membership, payout destinations, payment evidence, settlements, publication and Warehouse fulfilment. Added separate capabilities to canonical Role Management without updating existing role assignments or historical business records. See [Admin RBAC review](docs/audits/agentship-admin-rbac-20261204.md).

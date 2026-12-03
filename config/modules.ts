@@ -841,12 +841,12 @@ export const moduleRegistry: AppModule[] = [
     permissions: { view: true, create: true, edit: true, delete: true, submit: true, approve: true, export: true },
   },
   { id: "factory_agentship_overview", section: "Agentship", label: "Overview", route: "/factory/agent-programme/overview", icon: "gauge", sidebar: true, workspace: "factory", readPermission: "factory_agents.view", permissions: {} },
-  { id: "factory_agents", section: "Agentship", label: "Agents", route: "/factory/agent-programme/agents", icon: "users", sidebar: true, workspace: "factory", permissions: { view: true, record: true, manage: true } },
+  { id: "factory_agents", section: "Agentship", label: "Agents", route: "/factory/agent-programme/agents", icon: "users", sidebar: true, workspace: "factory", permissions: { view: true, record: true, manage: true, approve: true, review: true, access: true } },
   { id: "factory_agentship_orders", section: "Agentship", label: "Orders", route: "/factory/agent-programme/orders", icon: "shopping-cart", sidebar: true, workspace: "factory", readPermission: "factory_agents.view", permissions: {} },
   { id: "factory_agentship_consignment", section: "Agentship", label: "Consignment", route: "/factory/agent-programme/consignment", icon: "boxes", sidebar: true, workspace: "factory", readPermission: "factory_agents.view", permissions: {} },
-  { id: "payment_integrations", section: "Agentship", label: "Payments", route: "/factory/agent-programme/payments", icon: "wallet", sidebar: true, workspace: "factory", readPermission: "factory_agents.view OR roles.view OR roles_permissions.view", permissions: {} },
-  { id: "factory_agentship_settlements", section: "Agentship", label: "Settlements", route: "/factory/agent-programme/settlements", icon: "wallet", sidebar: true, workspace: "factory", readPermission: "factory_agents.view", permissions: {} },
-  { id: "factory_agent_programme", section: "Agentship", label: "Programme Settings", route: "/factory/agent-programme/settings", icon: "settings", sidebar: true, workspace: "factory", permissions: { view: true, manage: true } },
+  { id: "payment_integrations", section: "Agentship", label: "Payments", route: "/factory/agent-programme/payments", icon: "wallet", sidebar: true, workspace: "factory", readPermission: "factory_agents.view OR payment_integrations.view", permissions: { view: true, manage: true, verify: true } },
+  { id: "factory_agentship_settlements", section: "Agentship", label: "Settlements", route: "/factory/agent-programme/settlements", icon: "wallet", sidebar: true, workspace: "factory", readPermission: "factory_agents.view", permissions: { approve: true, mark_paid: true } },
+  { id: "factory_agent_programme", section: "Agentship", label: "Programme Settings", route: "/factory/agent-programme/settings", icon: "settings", sidebar: true, workspace: "factory", readPermission: "factory_agent_programme.view OR factory_agents.view", permissions: { view: true, manage: true, publish: true } },
   {
     id: "factory_mesti_cleaning",
     section: "MeSTI",
@@ -1312,8 +1312,19 @@ export const permissionPresentationOverrides: Record<string, { label: string; de
   },
   "factory_agents.record": {
     label: "Record Consignment Sales",
-    description: "Record sales on behalf of an Agent for review.",
+    description: "Record and confirm routine consignment sales on behalf of an Agent.",
   },
+  "factory_agents.manage": { label: "Manage Trade Operations", description: "Manage routine Orders, Consignment and trade operations." },
+  "factory_agents.approve": { label: "Decide Membership & Identity", description: "Review applications, membership status, consignment eligibility and Agent identity changes." },
+  "factory_agents.review": { label: "Review Payout Bank Changes", description: "Review Agent payout bank changes and their supporting evidence." },
+  "factory_agents.access": { label: "View Full Payout Bank Details", description: "Reveal full Agent payout bank details through an audited action." },
+  "factory_agent_programme.manage": { label: "Edit Drafts & Operations", description: "Create programmes and edit policy drafts and operational settings." },
+  "factory_agent_programme.publish": { label: "Publish Policy & Agreements", description: "Publish saved policy versions and issue Agent agreements." },
+  "factory_agentship_settlements.approve": { label: "Issue Statements & Approve Rewards", description: "Issue Consignment statements and approve or adjust Agent rewards. Requires Agents View." },
+  "factory_agentship_settlements.mark_paid": { label: "Record Reward Payouts", description: "Record external Agent reward transfers and zero-balance reconciliations. Requires Agents View and full payout bank access for transfers." },
+  "payment_integrations.view": { label: "View Provider Settings", description: "View legal-entity payment connections and online transactions." },
+  "payment_integrations.manage": { label: "Manage Provider Settings", description: "Configure legal-entity payment connections, payment methods and bank transfer instructions." },
+  "payment_integrations.verify": { label: "Verify & Reconcile Payments", description: "Review submitted evidence with Agents View and reconcile provider payment attempts." },
 };
 
 export function getPermissionLabel(moduleId: string, action: ModuleAction) {

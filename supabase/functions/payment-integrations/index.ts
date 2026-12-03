@@ -62,7 +62,7 @@ Deno.serve(async (request) => {
     }
     const input = JSON.parse(body + decoder.decode());
     if (!paymentId.test(input?.legal_entity_id ?? "")) return json({ error: "Select a Legal Entity" }, 400);
-    const { data, error } = await admin.rpc("feedx_payment_admin", { p_action: "authorize", p_data: { legal_entity_id: input.legal_entity_id } });
+    const { data, error } = await admin.rpc("feedx_payment_admin", { p_action: path === "/admin/reconcile" ? "authorize_reconciliation" : "authorize", p_data: { legal_entity_id: input.legal_entity_id } });
     const id = data?.entities?.[0]?.integration_id;
     if (error || !id) return json({ error: "Payment Integrations permission is required" }, 403);
     if (path === "/admin/methods") return json(await payments.discoverMethods(id, input.only_if_due === true));

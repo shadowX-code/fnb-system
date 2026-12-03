@@ -98,7 +98,7 @@ function Overview({ data, filter }) {
   </>;
 }
 
-function PaymentDetail({ record, entity, configured, canManage, canReadTrade, close, refresh, onNotify }) {
+function PaymentDetail({ record, entity, configured, canManage, canReadTrade, canVerify, close, refresh, onNotify }) {
   const [retry,setRetry] = useState(0);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
@@ -126,8 +126,8 @@ function PaymentDetail({ record, entity, configured, canManage, canReadTrade, cl
   return <>
     <Drawer title={record.reference_code || record.number} eyebrow="Payment details" width="lg" status={row && badge(row)} onClose={busy ? undefined : close}
       footer={<><button className="btn-secondary" type="button" onClick={close} disabled={busy}>Close</button>
-        {canReadTrade && <a className={row?.status === "submitted" ? "btn-primary" : "btn-secondary"} href={linkedRecord(row || record)}>
-          {row?.status === "submitted" ? (record.settlement_id ? "Review in Settlements" : "Review in Orders") : record.settlement_id ? "Open settlement" : "Open order"}
+        {canReadTrade && <a className={canVerify && row?.status === "submitted" ? "btn-primary" : "btn-secondary"} href={linkedRecord(row || record)}>
+          {canVerify && row?.status === "submitted" ? (record.settlement_id ? "Review in Settlements" : "Review in Orders") : record.settlement_id ? "Open settlement" : "Open order"}
         </a>}
         {reconcile && <button className="btn-primary" type="submit" form="reconcile-payment" disabled={busy}>{busy ? "Rechecking…" : "Reconcile"}</button>}
       </>}>
@@ -192,7 +192,8 @@ function newerSettings(candidate, current) {
 
 export default function PaymentIntegrationsPage({ auth, ui }) {
   const canReadTrade = auth?.hasPermission?.("factory_agents.view") === true;
-  const canReadProvider = auth?.hasPermission?.("roles.view") || auth?.hasPermission?.("roles_permissions.view");
+  const canReadProvider = auth?.hasPermission?.("payment_integrations.view") === true;
+  const canVerify = auth?.hasPermission?.("payment_integrations.verify") === true;
   const tabs = [
     ...(canReadTrade ? [opt("overview","Overview")] : []), opt("transactions","Transactions"),
     ...(canReadProvider ? [opt("settings","Settings")] : []),
@@ -254,8 +255,8 @@ export default function PaymentIntegrationsPage({ auth, ui }) {
     value={filters.search} maxLength={120} onChange={value => filter("search",value)} />;
   const rowActions = row => {
     const view = () => setRecord(row);
-    const canReconcile = providerDirectory.data?.can_manage && row.kind === "attempt" && reconcileStates.includes(row.provider_state);
-    const primaryAction = canReadTrade && row.status === "submitted" ? { label:row.settlement_id ? "Review in Settlements" : "Review in Orders", onClick:() => window.location.assign(linkedRecord(row)) }
+    const canReconcile = canReadProvider && canVerify && row.kind === "attempt" && reconcileStates.includes(row.provider_state);
+    const primaryAction = canReadTrade && canVerify && row.status === "submitted" ? { label:row.settlement_id ? "Review in Settlements" : "Review in Orders", onClick:() => window.location.assign(linkedRecord(row)) }
       : canReconcile ? { label:"Reconcile", onClick:view } : null;
     return <FactoryRowActions onView={view} primaryAction={primaryAction}
       secondaryActions={canReadTrade ? [{ key:"linked",label:row.settlement_id ? "Open settlement" : "Open order",
@@ -307,6 +308,6 @@ export default function PaymentIntegrationsPage({ auth, ui }) {
       </FactoryDataSurface> : <Overview data={result.data} filter={showStatus} />)}
     </AsyncDataSurface>}
     {record && entity && <PaymentDetail key={record.id} record={record} entity={entity} configured={configured}
-      canManage={settings.data?.can_manage} canReadTrade={canReadTrade} close={() => setRecord(null)} refresh={refresh} onNotify={ui?.notify} />}
+      canManage={canReadProvider && canVerify} canReadTrade={canReadTrade} canVerify={canVerify} close={() => setRecord(null)} refresh={refresh} onNotify={ui?.notify} />}
   </div>;
 }

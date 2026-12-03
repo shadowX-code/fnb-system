@@ -140,7 +140,7 @@ function RecordDrawer({ detail, programme, rewards, close, rowAction, adjust, Do
   </Drawer>;
 }
 
-export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPaymentSlip, recordCommand }) {
+export default function SettlementsWorkspace({ manage, canApprove, canVerify, canRecordPayout, canRevealBank, CommandDialog, DownloadPaymentSlip, recordCommand }) {
   const params = new URLSearchParams(window.location.search);
   const [family,setFamily] = useState(params.get("family") === "rewards" ? "rewards" : "consignment");
   const [rewardView,setRewardView] = useState(params.get("statement") ? "monthly" : "activity");
@@ -218,12 +218,12 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
   }
 
   function rowAction(row) {
-    if (!manage || row.changed) return null;
+    if (row.changed) return null;
     const state = displayedStatus(row);
-    if (!rewards && ["draft","approved"].includes(state)) return { label:"Review & Issue",
+    if (canApprove && !rewards && ["draft","approved"].includes(state)) return { label:"Review & Issue",
       onClick:() => detailId === row.id ? ask("issue",[row]) : setDetailId(row.id) };
-    if (state === "draft" && rewards) return { label:"Approve",onClick:() => ask("approve",[row]) };
-    if (state === "under_review" || state === "outstanding") {
+    if (canApprove && state === "draft" && rewards) return { label:"Approve",onClick:() => ask("approve",[row]) };
+    if ((state === "under_review" && canVerify) || (state === "outstanding" && manage)) {
       return { label:state === "under_review" ? "Verify Payment" : "Record Payment",disabled:busy,
         onClick:() => {
           void run(async () => {
@@ -245,11 +245,12 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
   const agents = (rewards ? rewardScope.data?.agents : data.data?.agents) || [];
 
   function payoutAction(row) {
-    if (!manage || row.status === "settled") return null;
+    if (row.status === "settled") return null;
     const parts = row.components || [];
-    if (row.status === "draft") return { label:"Approve",onClick:() => ask("approve",parts.filter(part => part.status === "draft")) };
+    if (row.status === "draft") return canApprove ? { label:"Approve",onClick:() => ask("approve",parts.filter(part => part.status === "draft")) } : null;
+    if (!canRecordPayout) return null;
     const isTransfer = Number(row.awaiting_payout) > 0;
-    if (isTransfer && row.payout_destination_ready === false) return null;
+    if (isTransfer && (!canRevealBank || row.payout_destination_ready === false)) return null;
     const title = isTransfer ? "Record Payout" : "Record Reconciliation";
     return { label:title,disabled:busy,onClick:() => {
       const open = bank => setCommand({ family:"settlements",action:"record_reward_transfer",title,bank,
@@ -302,7 +303,7 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
       ]} /> : results.action === "generate" ? <p className="type-body-sm">No additional statements are ready in this scope.</p> : null}
     </DashboardSection>}
     {programme && !workspaceError && <FactoryDataSurface>
-      {manage && visibleDraftIds.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2">
+      {canApprove && visibleDraftIds.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2">
         <label className="flex items-center gap-2 type-body-sm"><input type="checkbox"
           checked={selected.length === visibleDraftIds.length} onChange={event => setSelected(event.target.checked ? visibleDraftIds : [])} />
           Select items ready to approve{selected.length > 0 && <span className="text-text-secondary">({selected.length} selected)</span>}
@@ -321,7 +322,7 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
           { key:"adjustments",label:"Return adjustments",align:"right",render:r => money(r.return_adjustments) },
           { key:"actions",label:"Actions",align:"right",render:r => <FactoryRowActions viewLabel="View sources" onView={() => setActivityAgent(r)} /> },
         ] : rewards ? [
-          ...(manage && visibleDraftIds.length ? [{ key:"select",label:"Select",render:row => {
+          ...(canApprove && visibleDraftIds.length ? [{ key:"select",label:"Select",render:row => {
             const ids = (row.components || []).filter(part => part.status === "draft").map(part => part.id);
             return ids.length > 0 && <input type="checkbox" aria-label={"Select rewards for " + row.agent_name}
               checked={ids.every(id => selected.includes(id))} onChange={e => setSelected(items => e.target.checked
@@ -381,7 +382,7 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
     </Drawer>}
     {detailId && !command && !confirmation && <RecordDrawer detail={detail} programme={programme} close={() => setDetailId(null)}
       rewards={rewards} rowAction={rowAction} DownloadPaymentSlip={DownloadPaymentSlip}
-      adjust={manage ? row => {setError("");setCommand(recordCommand("earnings","earnings_adjust",row));} : null} />}
+      adjust={canApprove ? row => {setError("");setCommand(recordCommand("earnings","earnings_adjust",row));} : null} />}
     {command && <CommandDialog command={command} programme={programme} busy={busy} error={error}
       close={() => setCommand(null)} submit={submitCommand} />}
     {confirmation && <Modal title={title} onClose={busy ? undefined : () => setConfirmation(null)} footer={<>
