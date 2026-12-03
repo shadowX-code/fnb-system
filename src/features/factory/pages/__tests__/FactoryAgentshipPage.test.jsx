@@ -238,7 +238,7 @@ describe("Staff trade catalogue states", () => {
   });
 });
 
-it("selects and approves reward drafts directly while showing per-agent results", async () => {
+it("selects and approves monthly rewards while showing per-agent results", async () => {
   vi.spyOn(factoryService, "readFactoryAgents").mockResolvedValue({
     programme_id: "programme", programmes: [{ id:"programme", name:"Idamans" }],
   });
@@ -246,13 +246,17 @@ it("selects and approves reward drafts directly while showing per-agent results"
   const api = vi.spyOn(factoryService,"factoryAgentshipSettlements").mockImplementation(async (_,action,payload) => {
     if (action === "approve") return { results:[{ ...draft,status:"exception",message:"The draft amount changed. Review it before approval." }] };
     return { summary:{ draft_count:1, awaiting_payout:45 }, agents:[],last_closed_month:"2026-11",business_month:"2026-12",
-      items:payload.family === "rewards" ? [draft] : [] };
+      items:action === "reward_months" ? [{ ...draft,components:[draft] }] : action === "reward_activity"
+        ? [{ agent_id:"a",agent_name:"QA Agent",packs:26,commission:15,rebate:12,return_adjustments:-2 }] : [] };
   });
   render(<FactoryAgentshipPage view="settlements" />);
   expect(screen.getAllByRole("tab").map(tab => tab.textContent)).toEqual(["Consignment","Reward Payouts"]);
   fireEvent.click(screen.getByRole("tab",{ name:"Reward Payouts" }));
+  expect(await screen.findByText("Qualified Affiliate Commission")).toBeTruthy();
+  expect(screen.queryByRole("button",{ name:"Generate Drafts" })).toBeNull();
+  fireEvent.click(screen.getByRole("tab",{ name:"Monthly Payouts" }));
   expect((await screen.findByRole("button",{ name:"Reward type" })).textContent).toContain("All");
-  fireEvent.click(await screen.findByRole("checkbox",{ name:"Select Monthly Rebate for QA Agent" }));
+  fireEvent.click(await screen.findByRole("checkbox",{ name:"Select rewards for QA Agent" }));
   fireEvent.click(screen.getByRole("button",{ name:"Approve Selected" }));
   fireEvent.click(within(screen.getByRole("dialog",{ name:"Approve statements" })).getByRole("button",{ name:"Approve",exact:true }));
   await screen.findByText("The draft amount changed. Review it before approval.");

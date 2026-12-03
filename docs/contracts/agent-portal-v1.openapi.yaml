@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.21.0
+  version: 1.22.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -318,6 +318,8 @@ paths:
                   data:
                     id: 5a998c78-bb61-48ce-a346-9bb8515581fd
                     request_id: 843fb1f8-3c39-4a8a-a528-b9b6005afc75
+                    sold_on: '2026-12-03'
+                    sale_reference: 'POS-summary-2026-12-03-001'
                     items: [{ lot_id: a402bba2-bc47-4d32-8f5d-13003497bea0, quantity: 2 }]
       responses:
         '200': { $ref: '#/components/responses/CommandResult' }
@@ -525,12 +527,28 @@ components:
   schemas:
     TradeIntent:
       type: object
+      description: >
+        consignment_sale_declare requires sold_on (Malaysia business date), sale_reference
+        (receipt or sales summary reference), and distinct dispatched lot items with positive whole-pack quantities.
+        Submit the batches for one reference in the same report. Reports enter review and do not create a payable.
+        Consignment lists and details include consignment_balances with stock in hand, reports in review,
+        confirmed unissued amounts, issued unpaid amounts and their overdue portion.
       additionalProperties: false
       required: [action, data]
       properties:
         action:
           enum: [checkout_quote, order_list, order_detail, retail_submit, order_submit, order_payment, order_cancel, order_return_request, consignment_list, consignment_detail, consignment_request, consignment_cancel, consignment_receive, consignment_sale_declare, consignment_disposition_request, consignment_settlement_list, consignment_settlement_detail, consignment_settlement_payment, payments_workspace, trade_payment_instructions, trade_fulfilment_options, trade_payment_slip, order_delivery_link, dropshipping_payment_options, dropshipping_start_payment]
         data: { type: object, additionalProperties: true }
+    ConsignmentBalances:
+      type: object
+      required: [custody_packs, sales_to_review, reported_amount, unissued_amount, issued_outstanding, issued_overdue]
+      properties:
+        custody_packs: { type: integer, minimum: 0 }
+        sales_to_review: { type: integer, minimum: 0 }
+        reported_amount: { type: number, description: Product amount still under review. }
+        unissued_amount: { type: number, description: Confirmed sales awaiting statement issuance. }
+        issued_outstanding: { type: number, description: Balance of issued unpaid sales. }
+        issued_overdue: { type: number, description: Overdue portion of the issued unpaid balance. }
     WholesaleConfirmationReviewReason:
       description: On Wholesale order submissions, list rows and details, this field identifies an exception requiring review. Null means there is no recorded exception. Existing pending orders may still require explicit confirmation.
       enum: [shipping_quote_required, shipping_details_required, stock_review, payment_instructions_missing]

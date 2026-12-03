@@ -21,33 +21,36 @@ import useResource from "../hooks/useAgentshipResource.js";
 import { money } from "../utils/factoryFormatters.js";
 
 const tabs = [{ value: "consignment", label: "Consignment" }, { value: "rewards", label: "Reward Payouts" }];
+const rewardTabs = [{ value:"activity",label:"This Month" },{ value:"monthly",label:"Monthly Payouts" }];
 const rewardLabels = { commission: affiliateCommission, rebate: "Monthly Rebate" };
 const stage = {
   overdue: ["Overdue", "expired"], draft: ["Draft", "pending"], approved: ["Approved", "approved"], outstanding: ["Outstanding", "pending"],
-  under_review: ["Payment under review", "submitted"], settled: ["Paid", "verified"], superseded: ["Replaced", "rejected"],
+  under_review: ["Payment under review", "submitted"], settled: ["Paid", "verified"], superseded: ["Replaced", "rejected"], scheduled:["Scheduled","pending"],
 };
 const paymentSteps = { submitted: "Under review", rejected: "Rejected", verified: "Verified" };
 const kinds = Object.entries(rewardLabels).map(([value,label]) => ({ value,label }));
-const statuses = { consignment: ["draft","approved","outstanding","under_review","overdue","settled"], rewards: ["draft","approved","settled"] };
+const statuses = { consignment: ["draft","scheduled","outstanding","under_review","overdue","settled"], rewards: ["draft","approved","settled"] };
 const summaryMetrics = {
   consignment: [
-    ["draft_count","Drafts to review"],["approved_count","Ready to issue"],["outstanding","Outstanding receivables",money],
+    ["unissued","Confirmed, awaiting statement",money],["ready_count","Ready to issue"],["outstanding","Outstanding receivables",money],
     ["under_review","Payment under review",money],["overdue","Overdue receivables",money],["paid","Verified receipts",money],
   ],
   rewards: [
-    ["draft_count","Drafts to review"],["awaiting_payout","Approved pending payout",money],
+    ["draft_count","Ready to approve"],["awaiting_payout","Approved pending payout",money],
     ["paid","Payouts recorded",money],["reconciliation_count","Awaiting reconciliation"],
   ],
 };
 const formatDate = value => value ? formatOperationalMoment(value) : "—";
 const monthName = value => value ? new Intl.DateTimeFormat("en-MY",{ month:"short",year:"numeric",timeZone:"UTC" }).format(new Date(value + "-01T00:00:00Z")) : "—";
-const statementName = row => row?.number || (row?.kind ? rewardLabels[row.kind] : "Consignment draft");
+const statementName = row => row?.number || (row?.kind ? rewardLabels[row.kind] : "Unissued consignment statement");
 const displayedStatus = row => row.status === "outstanding" && row.payment_status === "submitted" ? "under_review" : row.status;
 const errorStyle = "type-body-sm text-danger";
 
 function StatementBadge({ row, rewards }) {
-  const [label, token] = stage[displayedStatus(row)] || [row.status,row.status];
-  return <StatusBadge status={token}>{row.status === "settled" && rewards && Number(row.amount) <= 0 ? "Reconciled" : label}</StatusBadge>;
+  const state = displayedStatus(row);
+  const [label, token] = state === "draft" || !rewards && state === "approved"
+    ? [rewards ? "Ready to Approve" : "Ready to Issue","pending"] : stage[state] || [state,state];
+  return <StatusBadge status={token}>{row.status === "settled" && rewards && Number(row.paid ?? row.amount) <= 0 && !row.payout_id ? "Reconciled" : label}</StatusBadge>;
 }
 
 function Facts({ values }) {
@@ -72,12 +75,13 @@ function PaymentHistory({ items, programme, DownloadPaymentSlip }) {
   </DashboardSection>;
 }
 
-function RecordDrawer({ detail, programme, rewards, close, rowAction, DownloadPaymentSlip }) {
+function RecordDrawer({ detail, programme, rewards, close, rowAction, adjust, DownloadPaymentSlip }) {
   const row = detail.data;
   const action = row && rowAction(row);
   return <Drawer title={row ? statementName(row) : "Statement details"} description={row?.agent_name}
     eyebrow={rewards ? "Company payable" : "Company receivable"} width="xl" onClose={close}
     footer={<><button type="button" className="btn-secondary" onClick={close}>Close</button>
+      {adjust && row?.kind && row.status === "draft" && <button type="button" className="btn-secondary" onClick={() => adjust(row)}>Add Adjustment</button>}
       {action && <button type="button" className="btn-primary" disabled={action.disabled} onClick={action.onClick}>{action.label}</button>}</>}>
     {detail.loading && <p role="status">Loading statement…</p>}
     {detail.error && <p role="alert" className={errorStyle}>{detail.error}</p>}
@@ -89,7 +93,7 @@ function RecordDrawer({ detail, programme, rewards, close, rowAction, DownloadPa
           ["Adjustments",row.adjustment_amount != null && money(row.adjustment_amount)], ["Outstanding",row.outstanding != null && money(row.outstanding)],
           ["Approved",row.approved_at && formatDate(row.approved_at)], ["Issued",row.number && formatDate(row.created_at)],
         ].filter(([,v]) => v !== false)} />
-        {row.changed && <p className={errorStyle} role="alert">The source sales changed. Regenerate drafts before approval or issuance.</p>}
+        {row.changed && <p className={errorStyle} role="alert">The source sales changed. Run settlement recovery before issuing this statement.</p>}
       </DashboardSection>
       <DashboardSection title={rewards ? "Qualifying transactions" : "Confirmed sales"}>
         <FactoryTable mobileLayout="stack" rows={rewards ? row.lines || [] : row.items || []}
@@ -113,7 +117,7 @@ function RecordDrawer({ detail, programme, rewards, close, rowAction, DownloadPa
             { key:"amount",label:"Amount",align:"right",render:a => money(a.amount) },
           ]} />
         </DashboardSection>}
-        <DashboardSection title={Number(row.amount) > 0 ? "Payout record" : "Reconciliation"}>
+        <DashboardSection title={Number(row.amount) > 0 || row.payout_id ? "Payout record" : "Reconciliation"}>
           {row.settlement_reference ? <Facts values={[["Reference",row.settlement_reference],["Recorded",formatDate(row.settled_at)],["Amount",money(row.amount)]]} /> :
             <p className="type-body-sm text-text-secondary">No payout or reconciliation has been recorded.</p>}
         </DashboardSection>
@@ -126,6 +130,7 @@ function RecordDrawer({ detail, programme, rewards, close, rowAction, DownloadPa
 export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPaymentSlip, recordCommand }) {
   const params = new URLSearchParams(window.location.search);
   const [family,setFamily] = useState(params.get("family") === "rewards" ? "rewards" : "consignment");
+  const [rewardView,setRewardView] = useState(params.get("statement") ? "monthly" : "activity");
   const [programmeChoice,setProgramme] = useState(params.get("programme") || "");
   const [filters,setFilters] = useState(() => ({
     month:"",agent_id:"",status:statuses[family].includes(params.get("status")) ? params.get("status") : "",kind:"",search:"",
@@ -133,6 +138,7 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
   const [cursors,setCursors] = useState([]);
   const [selected,setSelected] = useState([]);
   const [detailId,setDetailId] = useState(params.get("statement"));
+  const [activityAgent,setActivityAgent] = useState(null);
   const [command,setCommand] = useState(null);
   const [confirmation,setConfirmation] = useState(null);
   const [results,setResults] = useState(null);
@@ -143,19 +149,28 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
   const programmes = directory.data?.programmes || [];
   const programme = programmes.find(p => p.id === programmeChoice)?.id || directory.data?.programme_id || programmes[0]?.id;
   const rewards = family === "rewards";
+  const activity = rewards && rewardView === "activity";
+  const workspaceAction = rewards ? activity ? "reward_activity" : "reward_months" : "list";
   const listPayload = { family,...filters,after:cursors.at(-1) };
-  const data = useResource(() => factoryService.factoryAgentshipSettlements(programme,"list",listPayload),
-    programme ? JSON.stringify([programme,listPayload,revision]) : null);
+  const data = useResource(() => factoryService.factoryAgentshipSettlements(programme,workspaceAction,listPayload),
+    programme ? JSON.stringify([programme,workspaceAction,listPayload,revision]) : null);
+  const rewardScope = useResource(() => factoryService.factoryAgentshipSettlements(programme,"list",{ family:"rewards" }),
+    rewards && programme ? JSON.stringify([programme,revision]) : null);
+  const activityDetail = useResource(() => factoryService.factoryAgentshipSettlements(programme,"reward_activity",
+    { family:"rewards",agent_id:activityAgent.agent_id,detail:true }),programme && activityAgent ? JSON.stringify([programme,activityAgent.agent_id,revision]) : null);
   const detail = useResource(() => factoryService.factoryAgentshipSettlements(programme,"detail",{ family,id:detailId }),
     programme && detailId ? JSON.stringify([programme,family,detailId,revision]) : null);
-  const summary = data.data?.summary;
+  const summary = data.data?.summary && (rewards ? data.data.summary : {
+    ...data.data.summary,ready_count:(data.data.summary.draft_count || 0)+(data.data.summary.approved_count || 0),
+  });
   const resetList = () => { setCursors([]); setSelected([]); };
   const resetScope = () => {
-    setDetailId(null); setResults(null); setError(""); resetList(); setFilters({ month:"",agent_id:"",status:"",kind:"",search:"" });
+    setDetailId(null); setActivityAgent(null); setResults(null); setError(""); resetList();
+    setFilters({ month:"",agent_id:"",status:"",kind:"",search:"" });
   };
   const change = (key,value) => { resetList(); setFilters(old => ({ ...old,[key]:value })); };
   const ask = (action,rows = []) => { setError(""); setConfirmation({ action,rows }); };
-  const selectedMonth = data.data?.last_closed_month;
+  const selectedMonth = rewardScope.data?.last_closed_month;
   const needsClosedMonth = rewards && Boolean(filters.month) && filters.month > selectedMonth;
 
   async function run(mutate,after) {
@@ -175,7 +190,7 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
       agent_id:filters.agent_id,month:filters.month || (rewards ? selectedMonth : ""),kind:filters.kind,
     } : action === "approve" ? {
       ids:rows.map(row => row.id),expected_amounts:Object.fromEntries(rows.map(row => [row.id,row.amount])),
-    } : { id:rows[0].id };
+    } : { id:rows[0].id,expected_amount:rows[0].amount };
     void run(() => factoryService.factoryAgentshipSettlements(programme,action,{ family,...payload }), response => {
       setConfirmation(null); setSelected([]);
       if (action === "issue") { setDetailId(response.id); setResults({ action,items:[] }); }
@@ -184,17 +199,17 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
   }
 
   function submitCommand(action,payload) {
-    const call = command.family === "trade" ? factoryService.factoryAgentshipTrade : factoryService.factoryAgentshipEarnings;
+    const call = command.family === "trade" ? factoryService.factoryAgentshipTrade : command.family === "settlements"
+      ? factoryService.factoryAgentshipSettlements : factoryService.factoryAgentshipEarnings;
     void run(() => call(programme,action,payload), () => { setCommand(null); setResults({ action:"updated",items:[] }); });
   }
 
   function rowAction(row) {
     if (!manage || row.changed) return null;
     const state = displayedStatus(row);
-    if (state === "draft") return { label:"Approve",onClick:() => ask("approve",[row]) };
-    if (state === "approved" && !rewards) return { label:"Issue",onClick:() => ask("issue",[row]) };
-    if (state === "approved" && rewards) return { label:Number(row.amount)>0 ? "Record Payout" : "Record Reconciliation",
-      onClick:() => { setError(""); setCommand({ ...recordCommand("earnings","earnings_settle",row), title:Number(row.amount)>0 ? "Record Payout" : "Record Reconciliation" }); } };
+    if (!rewards && ["draft","approved"].includes(state)) return { label:"Review & Issue",
+      onClick:() => detailId === row.id ? ask("issue",[row]) : setDetailId(row.id) };
+    if (state === "draft" && rewards) return { label:"Approve",onClick:() => ask("approve",[row]) };
     if (state === "under_review" || state === "outstanding") {
       return { label:state === "under_review" ? "Verify Payment" : "Record Payment",disabled:busy,
         onClick:() => {
@@ -208,84 +223,151 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
     return null;
   }
 
-  const workspaceError = directory.error || data.error;
+  const workspaceError = directory.error || data.error || (rewards && rewardScope.error);
   const filtered = Object.values(filters).some(Boolean);
-  const title = confirmation?.action === "generate" ? "Generate drafts" : confirmation?.action === "issue" ? "Issue consignment statement" : "Approve statements";
+  const title = confirmation?.action === "generate" ? "Run settlement recovery" : confirmation?.action === "issue" ? "Issue consignment statement" : "Approve statements";
   const rowList = data.data?.items || [];
-  const visibleDraftIds = rowList.filter(row => row.status === "draft").map(row => row.id);
+  const visibleDrafts = rewards && !activity ? rowList.flatMap(row => (row.components || []).filter(part => part.status === "draft")) : [];
+  const visibleDraftIds = visibleDrafts.map(row => row.id);
+  const agents = (rewards ? rewardScope.data?.agents : data.data?.agents) || [];
+
+  function payoutAction(row) {
+    if (!manage || row.status === "settled") return null;
+    const parts = row.components || [];
+    if (row.status === "draft") return { label:"Approve",onClick:() => ask("approve",parts.filter(part => part.status === "draft")) };
+    const title = Number(row.awaiting_payout)>0 ? "Record Payout" : "Record Reconciliation";
+    return { label:title,onClick:() => {
+      setError("");
+      setCommand({ family:"settlements",action:"record_reward_transfer",title,
+        record:{ amount:row.awaiting_payout },payload:{ family:"rewards",agent_id:row.agent_id,month:row.period.slice(0,7),
+          amount:row.awaiting_payout,ids:parts.filter(part=>part.status==="approved").map(part=>part.id) } });
+    } };
+  }
   return <div className="space-y-4">
-    <PageHeader section="Agentship" title="Settlements" description={rewards ? "Company payables for Monthly Rebate and Affiliate Commission." : "Company receivables for confirmed consignment sales."}
-      actions={manage && programme && <button className="btn-primary" type="button" disabled={!data.data || needsClosedMonth} onClick={() => ask("generate")}>Generate Drafts</button>} />
+    <PageHeader section="Agentship" title="Settlements" description={rewards ? "Company payables for Monthly Rebate and Affiliate Commission." : "Company receivables for confirmed consignment sales."} />
     <AdminUnderlineTabs tabs={tabs} value={family} ariaLabel="Settlements" onChange={value => { setFamily(value); resetScope(); }} />
+    {rewards && <AdminUnderlineTabs tabs={rewardTabs} value={rewardView} ariaLabel="Reward Payouts"
+      onChange={value => { setRewardView(value); resetScope(); }} />}
     <AdminFilterToolbar compact presentation="surface"
-      search={<AdminSearchField label="Search statements" placeholder="Reference or agent" maxLength={120} value={filters.search}
+      search={<AdminSearchField label="Search" placeholder={rewards ? "Search agent…" : "Reference or agent"} maxLength={120} value={filters.search}
         onChange={value => change("search",value)} />}
       filters={<>
         <SelectField label="Programme" value={programme || ""} options={programmes.map(p => ({ value:p.id,label:p.name }))}
           onChange={value => { setProgramme(value); resetScope(); }} />
-        <MonthPickerField label={rewards ? "Reward month" : "Due month"} allowAll value={filters.month} maxMonth={rewards ? data.data?.business_month : undefined}
-          onChange={value => change("month",value)} />
-        <SelectField label="Agent" searchable value={filters.agent_id} options={[allFilterOption(""),...(data.data?.agents || []).map(a => ({ value:a.agent_id,label:a.agent_name }))]
+        {!activity && <MonthPickerField label={rewards ? "Reward month" : "Due month"} allowAll value={filters.month} maxMonth={rewards ? selectedMonth : undefined}
+          onChange={value => change("month",value)} />}
+        <SelectField label="Agent" searchable value={filters.agent_id} options={[allFilterOption(""),...agents.map(a => ({ value:a.agent_id,label:a.agent_name }))]
         } onChange={value => change("agent_id",value)} />
-        <SelectField label="Status" value={filters.status} options={[allFilterOption(""),...statuses[family].map(value => ({ value,label:stage[value][0] }))]
-        } onChange={value => change("status",value)} />
-        {rewards && <SelectField label="Reward type" value={filters.kind} options={[allFilterOption(""),...kinds]} onChange={value => change("kind",value)} />}
+        {!activity && <SelectField label="Status" value={filters.status} options={[allFilterOption(""),...statuses[family].map(value => ({ value,
+          label:value === "draft" ? rewards ? "Ready to Approve" : "Ready to Issue" : stage[value][0] }))]
+        } onChange={value => change("status",value)} />}
+        {rewards && !activity && <SelectField label="Reward type" value={filters.kind} options={[allFilterOption(""),...kinds]} onChange={value => change("kind",value)} />}
       </>} />
-    {needsClosedMonth && <p className="type-caption text-text-secondary">Choose a closed month to generate reward drafts.</p>}
+    {activity && data.data?.business_month && <p className="type-body-sm text-text-secondary">
+      {monthName(data.data.business_month)} · Malaysia time. Monthly Rebate is estimated until approval. Return adjustments can refer to earlier months.
+    </p>}
     {summary && <AdminSummaryGrid ariaLabel={rewards ? "Company payables" : "Company receivables"} mobileColumns={2} variant="compact"
       items={summaryMetrics[family].map(([key,label,format]) => ({ key,label,value:format ? format(summary[key]) : summary[key] }))} />}
     {workspaceError && <div role="alert" className={errorStyle}>{workspaceError} <button className="btn-secondary" onClick={() => setRevision(prev => prev+1)}>Retry</button></div>}
     {!command && !confirmation && error && <p role="alert" className={errorStyle}>{error}</p>}
-    {results && <DashboardSection title={{ approve:"Approval results",generate:"Draft generation results",issue:"Statement issued",updated:"Record updated" }[results.action]}
+    {results && <DashboardSection title={{ approve:"Approval results",generate:"Settlement recovery results",issue:"Statement issued",updated:"Record updated" }[results.action]}
       action={<button type="button" className="btn-secondary" onClick={() => setResults(null)}>Dismiss</button>}>
       {results.items.length ? <FactoryTable rows={results.items} rowKey={(r,i) => [r.id || r.agent_id,r.kind,r.period,i].join(":")} mobileLayout="stack" columns={[
         { key:"agent",label:"Agent",render:r => r.agent_name || "Unavailable" },
         { key:"period",label:"Period",render:r => r.period || "—" },
         ...(rewards ? [{ key:"kind",label:"Reward type",render:r => rewardLabels[r.kind] || "—" }] : []),
         { key:"result",label:"Result",render:r => r.message ? <span className={errorStyle}>{r.message}</span> : <StatementBadge row={r} rewards={false} /> },
-      ]} /> : results.action === "generate" ? <p className="type-body-sm">No additional drafts are due in this scope.</p> : null}
+      ]} /> : results.action === "generate" ? <p className="type-body-sm">No additional statements are ready in this scope.</p> : null}
     </DashboardSection>}
     {programme && !workspaceError && <FactoryDataSurface>
       {manage && visibleDraftIds.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2">
         <label className="flex items-center gap-2 type-body-sm"><input type="checkbox"
           checked={selected.length === visibleDraftIds.length} onChange={event => setSelected(event.target.checked ? visibleDraftIds : [])} />
-          Select visible drafts{selected.length > 0 && <span className="text-text-secondary">({selected.length} selected)</span>}
+          Select items ready to approve{selected.length > 0 && <span className="text-text-secondary">({selected.length} selected)</span>}
         </label>
         {selected.length > 0 && <button type="button" className="btn-primary"
-          onClick={() => ask("approve",rowList.filter(row => selected.includes(row.id)))}>Approve Selected</button>}
+          onClick={() => ask("approve",visibleDrafts.filter(row => selected.includes(row.id)))}>Approve Selected</button>}
       </div>}
-      <FactoryTable mobileLayout="stack" rows={rowList} loading={data.loading}
-        emptyTitle={filtered ? "No matching statements" : "No statements yet"}
-        emptyDescription={filtered ? "Change the filters to see other statements." : "Eligible drafts appear here after generation."}
-        columns={[
-          ...(manage && rowList.some(row => row.status === "draft") ? [{ key:"select",label:"Select",render:row => row.status === "draft" &&
-            <input type="checkbox" aria-label={"Select " + (rewardLabels[row.kind] || "draft") + " for " + (row.agent_name || "agent")}
-              checked={selected.includes(row.id)} onChange={e => setSelected(items => e.target.checked ? [...items,row.id] : items.filter(id => id !== row.id))} /> }] : []),
-          { key:"reference",label:rewards ? "Reward month" : "Reference",render:r => rewards ? monthName(r.period.slice(0,7)) : r.reference },
+      <FactoryTable mobileLayout="stack" rows={rowList} loading={data.loading} rowKey={r => r.id || r.agent_id+(r.period || "")}
+        emptyTitle={filtered ? "No matching records" : activity ? "No qualifying activity this month" : "No statements yet"}
+        emptyDescription={filtered ? "Change the filters to see other records." : activity ? undefined : rewards
+          ? "Qualifying rewards appear here after the Malaysia reporting month closes." : "Confirmed sales appear here when the settlement date arrives."}
+        columns={activity ? [
+          { key:"agent_name",label:"Agent" },{ key:"packs",label:"Qualifying packs",align:"right" },
+          { key:"commission",label:"Qualified Affiliate Commission",align:"right",render:r => money(r.commission) },
+          { key:"rebate",label:"Estimated Monthly Rebate",align:"right",render:r => money(r.rebate) },
+          { key:"adjustments",label:"Return adjustments",align:"right",render:r => money(r.return_adjustments) },
+          { key:"actions",label:"Actions",align:"right",render:r => <FactoryRowActions viewLabel="View sources" onView={() => setActivityAgent(r)} /> },
+        ] : rewards ? [
+          ...(manage && visibleDraftIds.length ? [{ key:"select",label:"Select",render:row => {
+            const ids = (row.components || []).filter(part => part.status === "draft").map(part => part.id);
+            return ids.length > 0 && <input type="checkbox" aria-label={"Select rewards for " + row.agent_name}
+              checked={ids.every(id => selected.includes(id))} onChange={e => setSelected(items => e.target.checked
+                ? [...new Set([...items,...ids])] : items.filter(id => !ids.includes(id)))} />;
+          } }] : []),
+          { key:"period",label:"Reward month",render:r => monthName(r.period.slice(0,7)) },
           { key:"agent_name",label:"Agent" },
-          ...(rewards ? [{ key:"kind",label:"Reward type",render:r => rewardLabels[r.kind] }] : [{ key:"period",label:"Due date" }]),
-          { key:"amount",label:rewards ? "Reward amount" : "Receivable",align:"right",render:r => money(r.amount) },
-          { key:"status",label:"Status",render:r => <StatementBadge row={r} rewards={rewards} /> },
+          { key:"components",label:"Reward statements",render:r => <div className="space-y-1">{(r.components || []).map(part =>
+            <button className="btn-ghost block text-left" type="button" key={part.id} onClick={() => setDetailId(part.id)}>
+              {rewardLabels[part.kind]} · {money(part.amount)}
+            </button>)}</div> },
+          { key:"amount",label:"Monthly total",align:"right",render:r => <><strong>{money(r.amount)}</strong>
+            {r.status === "approved" && <small className="block text-text-secondary">{money(r.awaiting_payout)} pending</small>}</> },
+          { key:"status",label:"Status",render:r => <StatementBadge row={r} rewards /> },
+          { key:"actions",label:"Actions",render:r => <FactoryRowActions onView={() => setDetailId(r.components[0].id)}
+            primaryAction={payoutAction(r)} /> },
+        ] : [
+          { key:"reference",label:"Reference" },
+          { key:"agent_name",label:"Agent" },
+          { key:"period",label:"Due date" },
+          { key:"amount",label:"Receivable",align:"right",render:r => money(r.amount) },
+          { key:"status",label:"Status",render:r => <StatementBadge row={r} rewards={false} /> },
           { key:"actions",label:"Actions",align:"right",render:r => <FactoryRowActions viewLabel={r.status === "draft" ? "Review" : "View details"}
-            onView={() => setDetailId(r.id)} primaryAction={rowAction(r)}
-            secondaryActions={rewards && manage && r.status === "draft" ? [{ label:"Add adjustment",onClick:() => { setError(""); setCommand(recordCommand("earnings","earnings_adjust",r)); } }] : []} /> },
+            onView={() => setDetailId(r.id)} primaryAction={rowAction(r)} /> },
         ]} />
       <AdminCursorPagination page={cursors.length+1} loading={data.loading} hasNext={Boolean(data.data?.next_cursor)}
         onPrevious={() => { setSelected([]); setCursors(old => old.slice(0,-1)); }}
         onNext={() => { setSelected([]); setCursors(old => [...old,data.data.next_cursor]); }} />
     </FactoryDataSurface>}
+    {manage && programme && !activity && <details className="card p-3">
+      <summary className="cursor-pointer type-body-sm font-semibold">Exception handling</summary>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <p className="type-body-sm text-text-secondary">Recover statements after a missed run or changed source evidence.</p>
+        <button type="button" className="btn-secondary" disabled={!data.data || needsClosedMonth || rewards && !selectedMonth}
+          onClick={() => ask("generate")}>Run Settlement Recovery</button>
+      </div>
+    </details>}
+    {activityAgent && <Drawer title={activityAgent.agent_name} eyebrow="This Month" width="lg" onClose={() => setActivityAgent(null)}>
+      {activityDetail.error && <p role="alert" className={errorStyle}>{activityDetail.error}</p>}
+      {!activityDetail.error && <FactoryTable mobileLayout="stack" loading={activityDetail.loading}
+        rows={activityDetail.data?.items?.[0]?.lines || []} emptyTitle="No qualifying source lines"
+        rowKey={line => [line.reward_kind,line.source_id,line.source_statement_id].join(":")}
+        columns={[
+          { key:"source",label:"Source",render:l => <>
+            {l.order_id ? <a className="font-semibold text-primary-ink underline" href={
+              "/factory/agent-programme/" + (l.mode === "consignment" ? "consignment" : "orders") + "?" +
+              new URLSearchParams({ programme, order:l.order_id, ...(l.mode !== "consignment" && { mode:l.mode }) })
+            }>{l.order_number}</a> : salesModes[l.mode] || "Trade activity"}
+            {l.line_type === "late_return" && <small className="block">Return adjustment · {l.source_period?.slice(0,7)}</small>}</> },
+          { key:"reward_kind",label:"Basis",render:l => l.reward_kind === "rank" ? "Rank qualification" : rewardLabels[l.reward_kind] },
+          { key:"quantity_packs",label:"Packs",align:"right" },
+          { key:"net_product_amount",label:"Product amount",align:"right",render:l => money(l.net_product_amount) },
+          { key:"amount",label:"Reward amount",align:"right",render:l => money(l.amount) },
+        ]} />}
+    </Drawer>}
     {detailId && !command && !confirmation && <RecordDrawer detail={detail} programme={programme} close={() => setDetailId(null)}
-      rewards={rewards} rowAction={rowAction} DownloadPaymentSlip={DownloadPaymentSlip} />}
+      rewards={rewards} rowAction={rowAction} DownloadPaymentSlip={DownloadPaymentSlip}
+      adjust={manage ? row => {setError("");setCommand(recordCommand("earnings","earnings_adjust",row));} : null} />}
     {command && <CommandDialog command={command} programme={programme} busy={busy} error={error}
       close={() => setCommand(null)} submit={submitCommand} />}
     {confirmation && <Modal title={title} onClose={busy ? undefined : () => setConfirmation(null)} footer={<>
       <button className="btn-secondary" type="button" disabled={busy} onClick={() => setConfirmation(null)}>Cancel</button>
-      <button className="btn-primary" type="button" disabled={busy} onClick={confirm}>{busy ? "Working…" : confirmation.action === "approve" ? "Approve" : confirmation.action === "issue" ? "Issue" : "Generate"}</button>
+      <button className="btn-primary" type="button" disabled={busy} onClick={confirm}>{busy ? "Working…" : confirmation.action === "approve" ? "Approve" : confirmation.action === "issue" ? "Issue Statement" : "Run Recovery"}</button>
     </>}>
-      <p className="type-body-sm">{confirmation.action === "issue" ? "Issue this receivable to the agent. It will appear in Agent Portal Payments." :
+      <p className="type-body-sm">{confirmation.action === "issue" ? `Issue ${money(confirmation.rows[0].amount)} to the agent. The issued statement will appear in Agent Portal Payments.` :
         confirmation.action === "approve" ? "Approve the selected statements after FeedX rechecks their source transactions and amounts." :
-        rewards ? "Generate eligible statements for " + monthName(filters.month || selectedMonth) + "." :
-          "Prepare drafts for unissued confirmed sales whose policy-based due date has arrived."}</p>
+        rewards ? "Recover eligible statements for " + monthName(filters.month || selectedMonth) + "." :
+          "Recover unissued confirmed sales whose policy-based due date has arrived."}</p>
       {error && <p className={errorStyle} role="alert">{error}</p>}
     </Modal>}
   </div>;

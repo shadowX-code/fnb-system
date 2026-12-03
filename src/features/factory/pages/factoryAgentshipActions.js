@@ -45,6 +45,7 @@ export const tradeActions = {
   consignment_reject: { label: "Reject stock request", fields: [reason] },
   consignment_cancel: { label: "Cancel stock request", fields: [reason] },
   consignment_dispatch_link: { label: "Link dispatch", fields: [dispatch] },
+  consignment_receive: { label: "Confirm Receipt", fields: [{ name:"reason", label:"Signed receipt or proof-of-delivery reference", type:"textarea", required:true }] },
   consignment_close: { label: "Close consignment" },
   consignment_sale_review: review("Confirm declared sale", true),
   consignment_sale_reject: { ...review("Reject declared sale", false, [reason]), action: "consignment_sale_review" },
@@ -78,8 +79,5 @@ export const earningsActions = {
 };
 
 export const settlementActions = {
-  select_sales: {
-    label: "Prepare statement draft",
-    fields: [{ name: "event_ids", label: "Confirmed sales", type: "events", required: true }],
-  },
+  record_reward_transfer: { label:"Record Payout", fields:[{ ...reference,label:"Transfer or reconciliation reference" }] },
 };

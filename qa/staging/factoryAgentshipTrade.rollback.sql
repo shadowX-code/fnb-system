@@ -1,5 +1,6 @@
 -- Verify only isolated Agentship records and a synthetic Warehouse batch.
 -- All records, movements and audit evidence roll back.
+-- Set feedx.qa_scope to consignment_reconciliation to stop after the consignment lifecycle.
 begin;
 do $$
 declare
@@ -26,6 +27,7 @@ declare
   ship uuid;
   lot uuid;
   event_id uuid;
+  duplicate_sale uuid;
   statement_id uuid;
   draft_id uuid;
   response jsonb;
@@ -372,14 +374,48 @@ begin
   select a.id into strict lot from public.factory_finished_good_dispatch_batch_allocations a
     join public.factory_finished_good_dispatch_items d on d.id=a.dispatch_item_id where d.dispatch_id=ship;
   perform public.factory_complete_finished_good_dispatch(ship);
-  response:=factory_agent_programme.trade_command(programme,agent,'consignment_receive',jsonb_build_object('request_id',gen_random_uuid(),'id',order_id));
+  response:=public.factory_agentship_trade_admin(programme,'consignment_detail',jsonb_build_object('id',order_id));
+  assert response->>'status'='dispatched' and (response#>>'{consignment_balances,custody_packs}')::int=0;
+  begin
+    perform public.factory_agentship_trade_admin(programme,'consignment_receive',jsonb_build_object('request_id',gen_random_uuid(),'id',order_id));
+    raise exception 'A staff receipt without evidence was accepted.';
+  exception when invalid_parameter_value then null;
+  end;
+  response:=public.factory_agentship_trade_admin(programme,'consignment_receive',jsonb_build_object('request_id',gen_random_uuid(),
+    'id',order_id,'reason','QA signed proof of delivery'));
   assert response->>'status'='received';
-  response:=factory_agent_programme.trade_command(programme,agent,'consignment_sale_declare',jsonb_build_object('request_id',gen_random_uuid(),'id',order_id,
-    'items',jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',3))));
+  response:=public.factory_agentship_trade_admin(programme,'consignment_detail',jsonb_build_object('id',order_id));
+  assert response#>>'{receipt_confirmation,reference}'='QA signed proof of delivery' and response#>>'{receipt_confirmation,employee_name}' is not null;
+  assert (response#>>'{consignment_balances,custody_packs}')::int=20;
+  data:=jsonb_build_object('request_id',gen_random_uuid(),'id',order_id,'sold_on',day,'sale_reference','QA POS A',
+    'items',jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',3)));
+  begin
+    perform factory_agent_programme.trade_command(programme,agent,'consignment_sale_declare',
+      jsonb_set(data,'{items,0,quantity}','21'));
+    raise exception 'An oversized sale declaration was accepted.';
+  exception when object_not_in_prerequisite_state then null;
+  end;
+  begin
+    perform factory_agent_programme.trade_command(programme,agent,'consignment_sale_declare',
+      jsonb_set(data,'{items,0,lot_id}',to_jsonb(gen_random_uuid())));
+    raise exception 'A non-custody batch was accepted.';
+  exception when object_not_in_prerequisite_state then null;
+  end;
+  response:=factory_agent_programme.trade_command(programme,agent,'consignment_sale_declare',data);
   event_id:=(response->>'event_id')::uuid;
+  assert factory_agent_programme.trade_command(programme,agent,'consignment_sale_declare',data)->>'event_id'=event_id::text;
+  response:=factory_agent_programme.trade_command(programme,agent,'consignment_sale_declare',jsonb_build_object('request_id',gen_random_uuid(),'id',order_id,
+    'sold_on',day,'sale_reference','qa POS a','items',jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',1))));
+  duplicate_sale:=(response->>'event_id')::uuid;
+  assert (response#>>'{consignment_balances,sales_to_review}')::int=2;
+  response:=public.factory_agentship_trade_admin(programme,'consignment_confirm_sales',jsonb_build_object('event_ids',jsonb_build_array(event_id,duplicate_sale)));
+  assert (select count(*) from jsonb_array_elements(response->'results') r where r->>'status'='exception')=2;
+  perform public.factory_agentship_trade_admin(programme,'consignment_sale_review',jsonb_build_object('request_id',gen_random_uuid(),
+    'id',order_id,'event_id',duplicate_sale,'approve',false,'reason','QA duplicate'));
   assert (select quantity from factory_agent_programme.trade_exposure where programme_id=programme and agent_id=agent)=20;
-  assert public.factory_agentship_trade_admin(programme,'consignment_sale_review',jsonb_build_object('request_id',gen_random_uuid(),
-    'id',order_id,'event_id',event_id,'approve',true))->>'event_id'=event_id::text;
+  data:=jsonb_build_object('event_ids',jsonb_build_array(event_id));
+  assert public.factory_agentship_trade_admin(programme,'consignment_confirm_sales',data)#>>'{results,0,status}'='approved';
+  assert public.factory_agentship_trade_admin(programme,'consignment_confirm_sales',data)#>>'{results,0,status}'='approved';
   assert (select quantity from factory_agent_programme.trade_exposure where programme_id=programme and agent_id=agent)=20;
   assert (select due_date from factory_agent_programme.trade_events where id=event_id)=day+7;
   assert public.factory_agentship_settlement_admin(programme,'generate','{"family":"consignment"}')->'results'='[]'::jsonb;
@@ -394,6 +430,7 @@ begin
   assert not exists (select from factory_agent_programme.trade_earnings where programme_id=programme and mode='consignment');
   assert jsonb_array_length(public.factory_agentship_trade_admin(programme,'consignment_settlement_candidates','{}')->'items')=1;
   assert (factory_agent_programme.trade_command(programme,agent,'consignment_list','{}')->>'awaiting_statement')::numeric=45;
+  assert (factory_agent_programme.trade_command(programme,agent,'consignment_list','{}')#>>'{consignment_balances,unissued_amount}')::numeric=45;
   response:=factory_agent_programme.trade_command(programme,agent,'payments_workspace','{"tab":"to_pay"}');
   assert response->'items'='[]'::jsonb and (response#>>'{summary,total_outstanding}')::numeric=0;
   assert (response#>>'{summary,total_paid}')::numeric=140;
@@ -408,16 +445,11 @@ begin
   assert (response->>'amount')::numeric=45 and (response#>>'{items,0,quantity}')::int=3 and response#>>'{items,0,policy_version}'='1';
   begin
     perform public.factory_agentship_settlement_admin(programme,'issue',jsonb_build_object('family','consignment','id',draft_id));
-    raise exception 'Unapproved draft was issued.';
+    raise exception 'A statement was issued without the amount reviewed.';
   exception when sqlstate 'PT409' then null;
   end;
-  response:=public.factory_agentship_settlement_admin(programme,'approve',jsonb_build_object('family','consignment',
-    'ids',jsonb_build_array(draft_id,gen_random_uuid()),'expected_amounts',jsonb_build_object(draft_id::text,45)));
-  assert exists(select from jsonb_array_elements(response->'results') r where r->>'status'='exception');
-  assert exists(select from jsonb_array_elements(response->'results') r where r->>'status'='approved');
-  assert (public.factory_agentship_settlement_admin(programme,'list','{"family":"consignment"}')#>>'{summary,approved_count}')::int=1;
   assert factory_agent_programme.trade_command(programme,agent,'payments_workspace','{"tab":"to_pay","type":"consignment"}')->'items'='[]'::jsonb;
-  response:=public.factory_agentship_settlement_admin(programme,'issue',jsonb_build_object('family','consignment','id',draft_id));
+  response:=public.factory_agentship_settlement_admin(programme,'issue',jsonb_build_object('family','consignment','id',draft_id,'expected_amount',45));
   statement_id:=(response->>'id')::uuid;
   assert public.factory_agentship_settlement_admin(programme,'issue',jsonb_build_object('family','consignment','id',draft_id))->>'id'=statement_id::text;
   response:=public.factory_agentship_settlement_admin(programme,'list','{"family":"consignment","search":"NO MATCH"}');
@@ -463,9 +495,15 @@ begin
     jsonb_build_object('id',statement_id,'request_id',gen_random_uuid(),'reference','QA-STATEMENT-RESUBMIT',
       'slip',jsonb_build_object('mime','application/pdf','content',encode(convert_to('%PDF-1.4 QA STATEMENT','UTF8'),'base64'))));
   assert response->>'payment_status'='submitted';
-  response:=public.factory_agentship_trade_admin(programme,'consignment_settlement_verify_payment',jsonb_build_object('request_id',gen_random_uuid(),
-    'id',statement_id,'approve',true));
+  data:=jsonb_build_object('request_id',gen_random_uuid(),'id',statement_id,'approve',true);
+  response:=public.factory_agentship_trade_admin(programme,'consignment_settlement_verify_payment',data);
   assert response->>'status'='settled' and (response->>'outstanding')::numeric=0;
+  assert public.factory_agentship_trade_admin(programme,'consignment_settlement_verify_payment',data)=response;
+  assert (select count(*) from factory_agent_programme.trade_payments where settlement_id=statement_id and status='verified')=1;
+  response:=factory_agent_programme.trade_command(programme,agent,'consignment_list','{}');
+  assert (response#>>'{consignment_balances,issued_outstanding}')::numeric=0
+    and (response#>>'{consignment_balances,issued_overdue}')::numeric=0;
+  response:=public.factory_agentship_trade_admin(programme,'consignment_settlement_detail',jsonb_build_object('id',statement_id));
   assert factory_agent_programme.trade_command(programme,agent,'trade_payment_slip',jsonb_build_object('id',response#>>'{payment,id}'))->>'mime'='application/pdf';
   begin
     perform factory_agent_programme.trade_command(programme,other_agent,'trade_payment_slip',jsonb_build_object('id',response#>>'{payment,id}'));
@@ -505,6 +543,7 @@ begin
   assert public.factory_agentship_trade_admin(programme,'consignment_close',jsonb_build_object('request_id',gen_random_uuid(),
     'id',order_id))->>'status'='closed';
   assert (public.factory_agentship_trade_admin(programme,'trade_overview','{}')->>'net_sales')::numeric=157;
+  if current_setting('feedx.qa_scope',true)='consignment_reconciliation' then return; end if;
   declare
     pickup_snapshot jsonb;
     options jsonb;

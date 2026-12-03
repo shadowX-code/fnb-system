@@ -156,7 +156,7 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
       </div>}
       {command.action.startsWith("review_") && command.record?.payment?.has_slip &&
         <DownloadPaymentSlip programme={programme} payment={command.record.payment} />}
-      {command.action === "earnings_settle" && <p className="type-body-sm">
+      {["earnings_settle","record_reward_transfer"].includes(command.action) && <p className="type-body-sm">
         {Number(command.record?.amount) > 0 ? "Record the reference for the external payout of " + money(command.record.amount) + "." :
           "Record the reference for this reconciliation."}</p>}
       {(fields || []).map((field) => {
@@ -169,11 +169,6 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
         if (field.type === "dispatch") control = <DispatchPicker row={command.record} programme={programme} value={value} change={change} disabled={busy} />;
         else if (field.type === "select") control = <SearchableSelect ariaLabel={field.label} value={value || ""} onChange={change}
           options={candidates.map((item) => ({ value: item.agent_id, label: item.agent_name }))} disabled={busy} />;
-        else if (field.type === "events") control = <div className="space-y-2">{(command.events || []).map((item) => <label key={item.id} className="flex gap-2 type-body-sm">
-          <input type="checkbox" checked={(value || []).includes(item.id)} disabled={busy} onChange={(event) => {
-            change(event.target.checked ? [...(value || []), item.id] : value.filter((id) => id !== item.id));
-          }} /> {item.number || item.order_number || label(item.kind)} · {item.quantity ?? item.packs ?? "—"} packs · {money(item.net_amount ?? item.amount)}
-        </label>)}</div>;
         else if (field.type === "returned_items") control = <div className="space-y-2">{(command.record.items || []).map((item) => <Field key={item.sku_id} label={item.label}>
           <input className="control w-full" type="number" min={0} max={item.quantity} step={1} disabled={busy}
             value={(value || []).find((entry) => entry.sku_id === item.sku_id)?.quantity || ""} onChange={(event) => {
@@ -190,34 +185,30 @@ function CommandDialog({ command, programme, candidates, busy, error, close, sub
         else control = <input className="control w-full" type={field.type || "text"} step={field.type === "number" ? "0.01" : undefined}
           value={value ?? ""} readOnly={field.readOnly} required={field.required} maxLength={300} disabled={busy}
           onChange={(event) => change(field.type === "number" && event.target.value !== "" ? Number(event.target.value) : event.target.value)} />;
-        return <Field as={["events", "returned_items", "dispatch", "customer", "select"].includes(field.type) ? "div" : "label"} key={field.name} label={field.label}>{control}</Field>;
+        return <Field as={["returned_items", "dispatch", "customer", "select"].includes(field.type) ? "div" : "label"} key={field.name} label={field.label}>{control}</Field>;
       })}
       {error && <p role="alert" className={errorClass}>{error}</p>}
     </form>
   </Modal>;
 }
 
-function ConsignmentSettlements({ row, manage, onStatement, onDraft }) {
+const consignmentMetrics = [
+  ["custody_packs","Stock in hand (packs)"],["sales_to_review","Sales under review"],
+  ["unissued_amount","Confirmed, awaiting statement",money],["issued_outstanding","Issued and unpaid",money],
+  ["issued_overdue","Overdue within issued balance",money],
+];
+
+function ConsignmentSettlements({ row, onStatement }) {
   const sales = (row.events || []).filter(event => event.kind === "sale" && event.status === "approved");
-  const pending = sales.filter(event => !event.settlement_id);
   const statements = [...new Set(sales.map(event => event.settlement_id).filter(Boolean))];
-  const sum = events => events.reduce((total,event) => total + Number(event.amount),0);
-  return <DashboardSection title="Consignment settlements" presentation="inline" contentClassName="space-y-2">
-    {sales.length ? <>
-      <AdminDetailGrid items={[
-        ["Confirmed sales",money(sum(sales))],
-        ["Awaiting statement",money(sum(pending))],
-        ["Issued statements",statements.length],
-      ]} />
-      <div className="flex flex-wrap gap-2">
-        {statements.map((id,index) => <button type="button" className="btn-secondary" key={id}
-          onClick={() => onStatement(id)}>View statement {index + 1}</button>)}
-        {manage && pending.length > 0 && <button type="button" className="btn-secondary" onClick={() => onDraft({
-          family:"settlements",action:"select_sales",payload:{ family:"consignment",agent_id:row.agent_id },
-          events:pending.map(event => ({ ...event,quantity:event.items.reduce((count,item) => count + item.quantity,0) })),
-        })}>Prepare statement draft</button>}
-      </div>
-    </> : <p className="type-body-sm text-text-secondary">No confirmed sales to settle.</p>}
+  if (!row.consignment_balances) return null;
+  return <DashboardSection title="Consignment account" presentation="inline" contentClassName="space-y-2">
+    <AdminDetailGrid items={consignmentMetrics.map(([key,label,format]) => [label,
+      format ? format(row.consignment_balances[key]) : row.consignment_balances[key]])} />
+    {statements.length > 0 && <div className="flex flex-wrap gap-2">
+      {statements.map((id,index) => <button type="button" className="btn-secondary" key={id}
+        onClick={() => onStatement(id)}>View statement {statements.length > 1 ? index+1 : ""}</button>)}
+    </div>}
   </DashboardSection>;
 }
 
@@ -248,14 +239,15 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
         <AdminSummaryGrid variant="compact" mobileColumns={2} ariaLabel="Consignment stock" items={[
           { label:"Requested packs", value:row.quantity },
           { label:"Stock value", value:money(row.amount), helper:"Settlement applies to confirmed sales" },
-          ...(row.lots?.length ? [{ label:"Packs in custody", value:row.lots.reduce((count, lot) => count + Number(lot.custody_quantity), 0) }] : []),
         ]} />
         <FulfilmentDestinationCard shipment={row.fulfilment} />
         <DashboardSection title="Agent and request" presentation="inline">
           <AdminDetailGrid items={[
             ["Agent",agent(row)], ["Created",date(row.created_at)], ["Recorded by",row.staff_name],
             ["Rank",row.eligibility?.rank], ["Fulfilment",row.fulfilment_status && <FulfilmentStatus value={row.fulfilment_status} />],
-            ["Dispatch reference",row.dispatch_number], ["Notes",row.assistance?.notes],
+            ["Dispatch reference",row.dispatch_number], ["Received",row.received_at && date(row.received_at)],
+            ["Receipt confirmed by",row.receipt_confirmation?.employee_name], ["Receipt evidence",row.receipt_confirmation?.reference],
+            ["Notes",row.assistance?.notes],
           ].filter(([, value]) => value && value !== "—")} />
         </DashboardSection>
         <DetailsTable title="Products" items={row.items} />
@@ -292,7 +284,7 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
             render: (lot) => <>{lot.expiry_date || "—"} {lot.expired && <StatusBadge status="Expired" />}</> },
         ]} /></section>}
       {!isOrder && (["received","closed"].includes(row.status) || row.events?.some(event => event.kind === "sale"))
-        && <ConsignmentSettlements row={row} manage={manage} onStatement={onStatement} onDraft={onAction} />}
+        && <ConsignmentSettlements row={row} onStatement={onStatement} />}
       <DetailsTable title="Approved adjustments" items={row.adjustments} />
       <DetailsTable title={detailAction === "order_detail" ? "Returns and adjustments" : "Stock and sales activity"} items={row.events} eventAction={manage ? show : null} />
       <DetailsTable title="Returns" items={row.returns} eventAction={manage ? show : null} />
@@ -381,6 +373,10 @@ function DetailsTable({ title, items, eventAction }) {
       { key: "quantity", label: "Packs", render: (item) => item.quantity ?? item.quantity_packs ?? item.packs ?? item.remaining_packs ?? (item.items?.length ? item.items.reduce((sum, line) => sum + line.quantity, 0) : "—") },
       ...(title === "Order items" ? [{ key: "unit_price", label: "Unit price", align: "right", render: (item) => money(item.unit_price) }] : []),
       { key: "amount", label: title === "Order items" ? "Line total" : title === "Products" ? "Stock value" : "Amount", align: "right", render: (item) => money(item.amount ?? item.net_amount ?? item.line_total) },
+      ...(items.some(item => item.sale_reference) ? [{ key:"sale_reference",label:"Sale evidence",render:item => <>
+        {item.sale_reference || "—"} {item.sold_on && <small className="block text-text-secondary">{item.sold_on}</small>}
+        {item.review_blocker && <small className="block text-text-secondary">{item.review_blocker}</small>}
+      </> }] : []),
       ...(items.some((item) => item.status) ? [{ key: "status", label: "Status", render: (item) => item.status ? <StatusBadge status={label(item.status)} /> : "—" }] : []),
       ...(items.some((item) => item.reason || item.reference || item.policy_version) ? [{ key: "reason", label: "Notes", render: (item) => item.reason || item.reference || item.policy_version && `Policy v${item.policy_version}` || "—" }] : []),
       ...(eventAction && items.some((item) => ["submitted", "pending"].includes(item.status)) ? [{ key: "actions", label: "Actions", render: (item) => {
@@ -430,6 +426,7 @@ function recordActions(detailAction, row) {
       ...(!row.eligibility?.blocker ? ["consignment_approve"] : []), "consignment_reject", "consignment_cancel",
     ];
     if (status === "approved") return [pendingFee ? "consignment_confirm_delivery_fee" : "consignment_dispatch_link", "consignment_cancel"];
+    if (status === "dispatched") return ["consignment_receive"];
     if (status === "received") return ["consignment_close"];
   }
   if (detailAction === "consignment_settlement_detail" && (payment === "submitted" || status === "payment_submitted")) {
@@ -446,7 +443,7 @@ function orderPrimary(actions, canDispatch) {
 }
 
 function consignmentPrimary(actions, canDispatch) {
-  return actions.find(action => ["consignment_confirm_delivery_fee", "consignment_approve"].includes(action))
+  return actions.find(action => ["consignment_confirm_delivery_fee", "consignment_approve", "consignment_receive"].includes(action))
     || (canDispatch && actions.includes("consignment_dispatch_link") ? "dispatch" : null);
 }
 
@@ -494,6 +491,10 @@ function TradeWorkspace({ view, onNotify }) {
     : ["sales", "adjustments"].includes(linkedQueue)) ? linkedQueue : "");
   const [actionLoading, setActionLoading] = useState(null);
   const [rowError, setRowError] = useState("");
+  const [agentFilter, setAgentFilter] = useState("");
+  const [saleSelection, setSaleSelection] = useState([]);
+  const [confirmSales, setConfirmSales] = useState(false);
+  const [saleResults, setSaleResults] = useState([]);
 
   const [mutationError, setMutationError] = useState("");
 
@@ -508,6 +509,7 @@ function TradeWorkspace({ view, onNotify }) {
   const listPayload = {
     ...(status && { status }), ...(search.trim() && { search: search.trim() }),
     ...(queue && { queue }), ...(cursors.length && { after: cursors.at(-1) }),
+    ...(view === "consignment" && agentFilter && { agent_id:agentFilter }),
     ...(view === "orders" && { mode: selectedTab,
       ...(deliveryFilter && { delivery_method: deliveryFilter }), ...(paymentFilter && { payment_status: paymentFilter }) }),
   };
@@ -546,11 +548,29 @@ function TradeWorkspace({ view, onNotify }) {
   }
 
   const matched = records.data?.items || [];
-  const filtered = Boolean(search.trim() || status || queue || (view === "orders" && (deliveryFilter || paymentFilter)));
+  const submittedSales = view === "consignment" && queue === "sales"
+    ? matched.flatMap(row => (row.submitted_sales || []).map(sale => ({ ...sale, order:row }))) : [];
+  const selectedSales = submittedSales.filter(sale => !sale.blocker && saleSelection.includes(sale.id));
+  const filtered = Boolean(search.trim() || status || queue || agentFilter || (view === "orders" && (deliveryFilter || paymentFilter)));
   const statuses = view === "orders" ? ["submitted","approved","dispatched","delivered","expired","cancelled","rejected"]
     : ["submitted","approved","dispatched","received","closed","cancelled","rejected"];
   function resetOrderFilters() {
     setCursors([]); setStatus(""); setSearch(""); setDeliveryFilter(""); setPaymentFilter(""); setQueue(""); setRowError("");
+    setAgentFilter(""); setSaleSelection([]); setSaleResults([]);
+  }
+
+  async function approveSales() {
+    if (saving || selectedSales.length === 0) return;
+    setSaving(true); setMutationError("");
+    try {
+      const result = await factoryService.factoryAgentshipTrade(programme,"consignment_confirm_sales",
+        { event_ids:selectedSales.map(sale => sale.id) });
+      setSaleResults(result.results || []);
+      setSaleSelection([]);
+      setConfirmSales(false);
+      reload();
+    } catch (cause) { setMutationError(cause.message); }
+    finally { setSaving(false); }
   }
 
   useEffect(() => {
@@ -628,8 +648,11 @@ function TradeWorkspace({ view, onNotify }) {
                 view === "orders" && ["wholesale", "dropshipping"].includes(selectedTab) && value === "approved" ? "Confirmed" : label(value),
             }))]} />}
         {view === "consignment" && <SelectField label="Work queue" value={queue}
-          onChange={value => { setQueue(value); setCursors([]); }}
+          onChange={value => { setQueue(value); setCursors([]); setSaleSelection([]); setSaleResults([]); }}
           options={[allFilterOption(""), { value: "sales", label: "Sales to confirm" }, { value: "adjustments", label: "Stock adjustments to review" }]} />}
+        {view === "consignment" && <SelectField label="Agent" searchable value={agentFilter}
+          onChange={value => { setAgentFilter(value); setCursors([]); setSaleSelection([]); setSaleResults([]); }}
+          options={[allFilterOption(""), ...(records.data?.agents || []).map(item => ({ value:item.id,label:item.name }))]} />}
         {view === "orders" && <>
           <SelectField key="delivery-method" label="Delivery Method" value={deliveryFilter} onChange={(value) => { setDeliveryFilter(value); setCursors([]); }}
             options={[allFilterOption(""), ...["delivery","pickup","unspecified"].map(value => ({ value, label:deliveryLabel(value) }))]} />
@@ -642,10 +665,34 @@ function TradeWorkspace({ view, onNotify }) {
       items={queues.map(([key, metric]) => ({ key, label:metric, value:records.data.summary[key], active: queue === key,
         onClick: () => { const next = queue === key ? "" : key; resetOrderFilters(); setQueue(next); } }))} />}
     {!programme && !programmes.loading && !programmes.error && <p className="type-body-sm text-text-secondary">Create a programme in Programme Settings to get started.</p>}
-    {view === "consignment" && records.data && <Summary title="Consignment exposure" data={records.data} metrics={[
-      ["exposure_packs", "Stock exposure (packs)"], ["overdue_amount", "Overdue balance", money],
+    {view === "consignment" && records.data?.consignment_balances && <Summary title="Consignment account"
+      data={{ ...records.data,...records.data.consignment_balances }} metrics={[
+      ...consignmentMetrics, ["exposure_packs", "Stock exposure (packs)"],
       ["expiring_lots", "Lots expiring within 30 days"], ["expired_lots", "Expired lots"],
     ]} />}
+    {saleResults.length > 0 && <DashboardSection title="Sales confirmation results"
+      action={<button type="button" className="btn-secondary" onClick={() => setSaleResults([])}>Dismiss</button>}>
+      <ul className="space-y-1 type-body-sm">{saleResults.map(result => <li key={result.id}>
+        {result.order && <strong>{result.order} · </strong>}{result.message || "Confirmed"}
+      </li>)}</ul>
+    </DashboardSection>}
+    {submittedSales.length > 0 && <DashboardSection title="Submitted sales"
+      action={manage && <button className="btn-primary" type="button" disabled={!selectedSales.length || saving}
+        onClick={() => { setMutationError(""); setConfirmSales(true); }}>Confirm Selected{selectedSales.length ? ` (${selectedSales.length})` : ""}</button>}>
+      <FactoryTable mobileLayout="stack" rows={submittedSales} columns={[
+        ...(manage ? [{ key:"select",label:"Select",render:sale => !sale.blocker && <input type="checkbox"
+          aria-label={`Select sale ${sale.reference}`} checked={saleSelection.includes(sale.id)}
+          disabled={!saleSelection.includes(sale.id) && selectedSales.length>=50}
+          onChange={event => setSaleSelection(current => event.target.checked ? [...current,sale.id] : current.filter(id => id!==sale.id))} /> }] : []),
+        { key:"order",label:"Consignment",render:sale => number(sale.order) },
+        { key:"reference",label:"Evidence",render:sale => <>{sale.reference || "Legacy report"}<small className="block">{sale.sold_on}</small></> },
+        { key:"packs",label:"Packs",align:"right" },
+        { key:"amount",label:"Amount",align:"right",render:sale => money(sale.amount) },
+        { key:"readiness",label:"Review",render:sale => sale.blocker || "Ready to confirm" },
+        { key:"actions",label:"Actions",render:sale => <FactoryRowActions onView={() =>
+          setDetail({ id:sale.order.id,family,action:currentList.detail })} /> },
+      ]}/>
+    </DashboardSection>}
     {currentList && programme && !records.error && <FactoryDataSurface><FactoryTable mobileLayout="stack" rows={matched} loading={records.loading} emptyTitle={filtered ? `No matching ${currentList.noun}` : `No ${currentList.noun} yet`}
       emptyDescription={filtered ? "Change the filters to see other records." : null}
       columns={[
@@ -664,7 +711,13 @@ function TradeWorkspace({ view, onNotify }) {
         ] : []),
         ...(view === "consignment" ? [
           { key: "method", label: "Delivery Method", render: row => <FulfilmentMethodBadge method={row.delivery_method} /> },
-          { key: "amount", label: "Stock value", align: "right", render: row => money(row.amount) },
+          { key: "custody", label: "In hand", align: "right", render: row => row.consignment_balances?.custody_packs ?? "—" },
+          { key: "submitted", label: "Sales to review", align: "right", render: row => row.consignment_balances?.sales_to_review ?? "—" },
+          { key: "unissued", label: "Confirmed, unissued", align: "right", render: row => money(row.consignment_balances?.unissued_amount) },
+          { key: "outstanding", label: "Issued, unpaid", align: "right", render: row => <>
+            {money(row.consignment_balances?.issued_outstanding)}
+            {Number(row.consignment_balances?.issued_overdue)>0 && <small className="block text-danger">{money(row.consignment_balances.issued_overdue)} overdue</small>}
+          </> },
         ] : []),
         { key: "time", label: "Created", render: (row) => date(row.created_at) },
         { key: "actions", label: "Actions", align: "right", render: rowActions },
@@ -679,6 +732,15 @@ function TradeWorkspace({ view, onNotify }) {
       manage={manage} canViewDispatch={canViewDispatch} canDispatch={canDispatch} onAction={openRecordAction} onStatement={(id) => window.location.assign(path + "settlements?" + new URLSearchParams({ programme, statement:id }))} close={() => setDetail(null)} />}
     {command && <CommandDialog command={command} programme={programme} candidates={records.data?.candidates || []} busy={saving}
       error={mutationError} close={() => setCommand(null)} submit={submit} />}
+    {confirmSales && <Modal title="Confirm consignment sales" onClose={saving ? undefined : () => setConfirmSales(false)} footer={<>
+      <button type="button" className="btn-secondary" disabled={saving} onClick={() => setConfirmSales(false)}>Cancel</button>
+      <button type="button" className="btn-primary" disabled={saving || !selectedSales.length} onClick={() => void approveSales()}>
+        {saving ? "Confirming…" : "Confirm sales"}
+      </button>
+    </>}>
+      <p className="type-body-sm">Confirm {selectedSales.length} sale reports. FeedX rechecks each report before adding it to confirmed sales.</p>
+      {mutationError && <p role="alert" className={errorClass}>{mutationError}</p>}
+    </Modal>}
   </div>;
 }
 
