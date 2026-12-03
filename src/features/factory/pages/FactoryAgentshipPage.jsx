@@ -545,7 +545,7 @@ function TradeWorkspace({ view, onNotify }) {
   const canRecordSales = can("factory_agents.view") && (manage || can("factory_agents.record"));
   const canViewDispatch = can("factory_finished_goods_dispatch.view");
   const canDispatch = canViewDispatch && can("factory_finished_goods_dispatch.create");
-  const canLinkDispatch = canViewDispatch && can("factory_finished_goods_dispatch.edit");
+  const canLinkDispatch = manage && canViewDispatch && can("factory_finished_goods_dispatch.edit");
   const canVerify = can("payment_integrations.verify");
   const canRestock = can("factory_finished_goods_dispatch.complete");
   function allowAction(action, row) {
