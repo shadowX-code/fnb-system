@@ -14,6 +14,10 @@ export function readCommerceCommand(section, input) {
   const publicShop = section === "public_shop";
   if (Object.keys(input).length !== 2 || !operations[publicShop ? "storefront" : section]?.has(input.action) || !input.data ||
       typeof input.data !== "object" || Array.isArray(input.data)) throw Error();
+  if (Object.hasOwn(input.data, "save_contact") &&
+      (section !== "trade" || input.action !== "order_submit" || input.data.mode !== "dropshipping" ||
+        !input.data.save_contact || typeof input.data.save_contact !== "object" || Array.isArray(input.data.save_contact) ||
+        Object.keys(input.data.save_contact).some(key => key !== "email"))) throw Error();
   if (section !== "storefront" && !publicShop) return { action: input.action, data: input.data };
   const { code, ...data } = input.data;
   if (Object.hasOwn(data, "online_only")) throw Error();

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.27.0
+  version: 1.28.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -236,6 +236,93 @@ paths:
             example: { revision: 2, profile: { contact_name: Example Contact, sales_channels: [Online] } }
       responses:
         '200': { $ref: '#/components/responses/Profile' }
+        default: { $ref: '#/components/responses/Error' }
+  /contacts/search:
+    post:
+      operationId: listOwnAgentContacts
+      summary: Search the signed-in Agent's active delivery contacts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                q: { type: string, maxLength: 120 }
+                page: { type: integer, minimum: 1, maximum: 1000, default: 1 }
+      responses:
+        '200':
+          description: Up to 25 active contacts ordered by name.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentContactPage' }
+        default: { $ref: '#/components/responses/Error' }
+  /contacts:
+    post:
+      operationId: createOwnAgentContact
+      summary: Save a private Agent contact. Retry with the same client-generated ID and input.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentContactInput' }
+            example: { id: '3d515bde-d16a-4780-a297-116a2722250e', name: 'Example Buyer', phone: '0123456789', addresses: [], default_address_id: null }
+      responses:
+        '200': { $ref: '#/components/responses/AgentContact' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: editOwnAgentContact
+      summary: Replace the contact and its address list using the current revision.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/AgentContactInput' }
+                - type: object
+                  required: [revision]
+                  properties:
+                    revision: { type: integer, minimum: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/AgentContact' }
+        default: { $ref: '#/components/responses/Error' }
+  /contacts/detail:
+    get:
+      operationId: getOwnAgentContact
+      summary: Read an active contact with its delivery addresses.
+      parameters:
+        - { name: id, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { $ref: '#/components/responses/AgentContact' }
+        default: { $ref: '#/components/responses/Error' }
+  /contacts/archive:
+    post:
+      operationId: archiveOwnAgentContact
+      summary: Remove a contact from searches and new checkout selection without changing saved orders.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, revision]
+              properties:
+                id: { type: string, format: uuid }
+                revision: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Contact archived.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, archived]
+                properties:
+                  id: { type: string, format: uuid }
+                  archived: { type: boolean, const: true }
         default: { $ref: '#/components/responses/Error' }
   /account:
     get:
@@ -568,6 +655,11 @@ components:
       bearerFormat: JWT
       description: FeedX Supabase Auth access token from the same backend environment, native authenticated audience, dedicated feedx_portal_agent Auth role, and server-assigned programme metadata. FeedX verifies the token with Supabase Auth and checks the current verified identity. Admin and Crew credentials use separate authorization boundaries.
   responses:
+    AgentContact:
+      description: Active contact owned by the verified Agent.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AgentContact' }
     CommandResult:
       description: Action-specific authoritative projection. Lists carry items and a next_cursor where supported.
       content:
@@ -634,9 +726,66 @@ components:
                 packaging: { inventory_units_per_pack: 1, inventory_packaging_type: Pack, net_quantity: 120, net_uom: g, sachets_per_pack: 6, grams_per_sachet: 20 }
                 prices: { wholesale: '13.97', referral: '3.99' }
   schemas:
+    AgentContactAddress:
+      type: object
+      additionalProperties: false
+      required: [id, label, line1, city, state, postcode]
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string, minLength: 1, maxLength: 60 }
+        line1: { type: string, minLength: 1, maxLength: 160 }
+        line2: { type: string, maxLength: 160 }
+        city: { type: string, minLength: 1, maxLength: 80 }
+        state: { type: string, minLength: 1, maxLength: 80 }
+        postcode: { type: string, pattern: '^[0-9]{5}$' }
+    AgentContactInput:
+      type: object
+      required: [id, name, phone, addresses, default_address_id]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        phone: { type: string, minLength: 6, maxLength: 32 }
+        email: { type: [string, 'null'], maxLength: 254 }
+        notes: { type: [string, 'null'], maxLength: 1000 }
+        addresses:
+          type: array
+          maxItems: 5
+          items: { $ref: '#/components/schemas/AgentContactAddress' }
+        default_address_id: { type: [string, 'null'], format: uuid, description: Required for a non-empty address list. }
+    AgentContact:
+      allOf:
+        - { $ref: '#/components/schemas/AgentContactInput' }
+        - type: object
+          required: [email, notes, revision]
+          properties:
+            email: { type: [string, 'null'] }
+            notes: { type: [string, 'null'] }
+            revision: { type: integer, minimum: 1 }
+    AgentContactSummary:
+      type: object
+      required: [id, name, phone, email, address_count]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        phone: { type: string }
+        email: { type: [string, 'null'] }
+        address_count: { type: integer, minimum: 0, maximum: 5 }
+    AgentContactPage:
+      type: object
+      required: [items, has_more]
+      properties:
+        items:
+          type: array
+          maxItems: 25
+          items: { $ref: '#/components/schemas/AgentContactSummary' }
+        has_more: { type: boolean }
     TradeIntent:
       type: object
       description: >
+        Dropshipping order_submit may include save_contact with an optional email to save the new
+        recipient and delivery address privately in the same transaction. The normal fulfilment
+        address remains the order snapshot. Contact email and consented fulfilment recipient_email
+        are separate. Retrying the same checkout request does not create another contact.
         consignment_sale_declare confirms a sale atomically and generates a Sales Report reference.
         It takes sold_on (Malaysia business date), products (sku_id and whole-pack quantity), and
         optional external_reference. FeedX automatically allocates oldest-expiring eligible batches.

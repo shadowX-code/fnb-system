@@ -33,6 +33,12 @@ Missing effective policy or entry rank leaves approval pending activation. Activ
 
 Programme Settings → Agreements owns standard agreement versions under existing Agents permissions. Individual supplements are issued in Agent Details. Its scoped read shows each recorded acceptance with the effective date and immutable terms of that version. Current programme terms must be accepted before an applicable individual supplement. Each is immutable, effective-dated in Malaysia and visible only to its intended audience. Previously recorded membership-bound acceptances continue to satisfy the same version.
 
+## Portal Contacts
+
+An active Agent with current agreement acceptance can manage a private directory scoped by programme and Agent ID. A contact may keep up to five Malaysian delivery addresses and one default. Archiving removes it from search and checkout selection. Contact operations have no Factory Customer, Affiliate attribution, membership address or customer ownership effects.
+
+Dropshipping can prefill the existing recipient delivery fields from a contact. Orders retain their normal immutable fulfilment snapshots after contact edits or archival. A new recipient can be saved only by explicit choice at submission. FeedX creates the contact within the authoritative order transaction and reuses the request receipt on retries. A contact email does not authorize delivery notifications. Wholesale and Consignment retain the Agent's own saved addresses.
+
 ## Settings And Publication
 
 The programme code is permanent. Admins can start one draft per programme, including by copying the latest published policy. Programme View permits reading and running published price previews. Manage plus View allows programme creation, draft edits and publication. These are Factory-wide permissions on the Admin platform. Agent accounts and portal membership are never within this Admin settings projection. The canonical RBAC catalogue and `audit_logs` own permission assignments and settings action evidence.

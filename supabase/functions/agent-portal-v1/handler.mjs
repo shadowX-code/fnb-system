@@ -15,6 +15,11 @@ const routes = {
   "POST account/change": "account_change",
   "POST account/email": "account_email",
   "POST account/email/verify": "account_email_verify",
+  "POST contacts/search": "contacts_list",
+  "GET contacts/detail": "contacts_get",
+  "POST contacts": "contacts_create",
+  "PATCH contacts": "contacts_edit",
+  "POST contacts/archive": "contacts_archive",
   "GET agreement": "agreement",
   "POST agreement/accept": "accept_agreement",
   "GET policy": "policy",
@@ -87,7 +92,7 @@ async function readJson(request, payload = "") {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > (payload ? 1405000 : 8192)) {
+    if (size > (payload === "contacts" ? 24576 : payload ? 1405000 : 8192)) {
       await reader.cancel();
       throw Error();
     }
@@ -95,7 +100,7 @@ async function readJson(request, payload = "") {
   }
   const data = JSON.parse(source + decoder.decode());
   if (!data || typeof data !== "object" || Array.isArray(data)) throw Error();
-  if (size > 8192 && payload !== "account" && (!["order_payment", "consignment_settlement_payment", "storefront_payment"].includes(data.action) || !data.data?.slip)) throw Error();
+  if (size > 8192 && !["account", "contacts"].includes(payload) && (!["order_payment", "consignment_settlement_payment", "storefront_payment"].includes(data.action) || !data.data?.slip)) throw Error();
   return data;
 }
 
@@ -363,10 +368,18 @@ export function createPortalHandler({
         const sku = url.searchParams.get("sku_id");
         if (hasQuery.length !== 1 || !sku || !uuid.test(sku)) throw Error();
         data.sku_id = sku;
+      } else if (action === "contacts_get") {
+        const id = url.searchParams.get("id");
+        if (hasQuery.length !== 1 || !id || !uuid.test(id)) throw Error();
+        data.id = id;
       } else if (hasQuery.length) throw Error();
 
       if (request.method !== "GET") {
-        const body = await readJson(request, action === "account_change" ? "account" : "");
+        const body = await readJson(request, action === "account_change" ? "account"
+          : ["contacts_create", "contacts_edit"].includes(action) ? "contacts" : "");
+        if (action === "contacts_list" && (Object.keys(body).some(key => !["q", "page"].includes(key))
+          || ("q" in body && (typeof body.q !== "string" || body.q.length > 120))
+          || ("page" in body && (!Number.isSafeInteger(body.page) || body.page < 1 || body.page > 1000)))) throw Error();
         if (action === "accept_agreement" && (Object.keys(body).length !== 2 || body.accepted !== true
           || typeof body.agreement_id !== "string" || !uuid.test(body.agreement_id))) throw Error();
         if (action === "update_profile" && (Object.keys(body).length !== 2 || !Number.isSafeInteger(body.revision)

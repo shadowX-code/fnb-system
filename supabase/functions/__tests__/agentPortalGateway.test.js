@@ -76,6 +76,33 @@ describe("Agent Portal gateway", () => {
     expect(command).toHaveBeenCalledTimes(1);
   });
 
+  it("scopes contact search and detail to the verified Agent and limits checkout contact saves", async () => {
+    const { handler, command, commerce } = setup();
+    const id = "3d515bde-d16a-4780-a297-116a2722250e";
+    const post = (path, data, authenticated = true) => handler(new Request(`${base}/idamans/${path}`, {
+      method: "POST", headers: { ...(authenticated ? auth : {}), "content-type": "application/json" },
+      body: JSON.stringify(data),
+    }));
+    expect((await post("contacts/search", { q: "QA Recipient" }, false)).status).toBe(401);
+    expect((await post("contacts/search", { q: "QA Recipient", agent_id: id })).status).toBe(400);
+    const search = await post("contacts/search", { q: "QA Recipient", page: 2 });
+    expect(search.status).toBe(200);
+    expect(search.headers.get("cache-control")).toBe("private, no-store");
+    expect(command).toHaveBeenCalledExactlyOnceWith({
+      p_slug: "idamans", p_issuer: verified.issuer, p_subject: verified.subject, p_email: verified.email,
+      p_action: "contacts_list", p_data: { q: "QA Recipient", page: 2 },
+    });
+    command.mockResolvedValueOnce({ error: { code: "P0002", message: "This contact is unavailable." } });
+    expect((await handler(new Request(`${base}/idamans/contacts/detail?id=${id}`, { headers: auth }))).status).toBe(404);
+    const save_contact = { email: "recipient@example.test" };
+    expect((await post("trade", { action: "order_submit", data: { mode: "wholesale", save_contact } })).status).toBe(400);
+    expect((await post("trade", { action: "checkout_quote", data: { mode: "dropshipping", save_contact } })).status).toBe(400);
+    expect((await post("trade", { action: "order_submit", data: { mode: "dropshipping", save_contact } })).status).toBe(200);
+    expect(commerce).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      p_scope: "trade", p_action: "order_submit", p_data: { mode: "dropshipping", save_contact },
+    }));
+  });
+
   it("requests a normalised email code and protects invalid or throttled sign-ins", async () => {
     const { handler, startAuth, verifyAuth } = setup();
     const request = (path, data) => new Request(`${base}/idamans/auth/${path}`, {
