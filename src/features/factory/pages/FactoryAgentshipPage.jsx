@@ -11,6 +11,7 @@ import AgentshipOverview from "./AgentshipOverview.jsx";
 import SettlementsWorkspace from "./SettlementsWorkspace.jsx";
 import AssistedTradeDrawer from "./AssistedTradeDrawer.jsx";
 import ConsignmentSaleDrawer from "../components/ConsignmentSaleDrawer.jsx";
+import ConsignmentReturns, { CreateConsignmentReturn } from "./ConsignmentReturns.jsx";
 import DatePickerField from "../../../components/forms/DatePickerField.jsx";
 import AdminFilterToolbar, { allFilterOption } from "../../../components/layout/AdminFilterToolbar.jsx";
 import AdminSearchField from "../../../components/forms/AdminSearchField.jsx";
@@ -538,6 +539,8 @@ function TradeWorkspace({ view, onNotify }) {
   const [rowError, setRowError] = useState("");
   const [agentFilter, setAgentFilter] = useState(() => view === "consignment" ? params.get("agent") || "" : "");
   const [saleDrawer, setSaleDrawer] = useState(null);
+  const [consignmentTab,setConsignmentTab] = useState("activity");
+  const [returnOrder,setReturnOrder] = useState(null);
   const [saleSelection, setSaleSelection] = useState([]);
   const [confirmSales, setConfirmSales] = useState(false);
   const [saleResults, setSaleResults] = useState([]);
@@ -560,8 +563,9 @@ function TradeWorkspace({ view, onNotify }) {
     ...(view === "orders" && { ...(!mixedOrders && { mode: selectedTab }),
       ...(deliveryFilter && { delivery_method: deliveryFilter }), ...(paymentFilter && { payment_status: paymentFilter }) }),
   };
+  const returnsView = view==="consignment" && consignmentTab==="returns";
   const records = useResource(() => factoryService.factoryAgentshipTrade(programme, currentList.list, listPayload),
-    programme ? JSON.stringify([programme, view, listPayload, refresh]) : null);
+    programme && !returnsView ? JSON.stringify([programme, view, listPayload, refresh]) : null);
 
   const retailOrders = view === "orders" && ["direct", "referral"].includes(selectedTab);
   const storefront = useResource(() => factoryService.readAgentshipStorefront(programme),
@@ -669,17 +673,24 @@ function TradeWorkspace({ view, onNotify }) {
     const primary = view === "orders" ? orderPrimary(actions, prepare) : consignmentPrimary(actions, prepare);
     const asAction = action => ({ key:action, label:action === "dispatch" ? prepareLabel(row) : actionLabel(action,row),
       disabled: !!actionLoading, destructive: /_(cancel|reject)$/.test(action), onClick: () => void openRecordAction(action,row) });
+    const returnAction = view==="consignment" && (row.status==="received" && row.returnable_packs>0
+      || ["received","closed"].includes(row.status) && row.stock_activity?.sold>0)
+      ? [{key:"return_stock",label:"Return Stock",onClick:()=>setReturnOrder(row)}] : [];
     return <FactoryRowActions onView={viewDetails}
       primaryAction={manage && primary ? asAction(primary) : prepare ? asAction("dispatch") : null}
-      secondaryActions={manage ? actions.filter(action => action !== primary && (!structuredFulfilment(row) || !action.endsWith("dispatch_link"))).map(asAction) : []} />;
+      secondaryActions={manage ? [...actions.filter(action => action !== primary && (!structuredFulfilment(row) || !action.endsWith("dispatch_link"))).map(asAction), ...returnAction] : []} />;
   }
   return <div className="space-y-5">
     <PageHeader section="Agentship" title={pages[view][0]} description={pages[view][1]}
-      actions={manage && programme && (view === "consignment" || (view === "orders" && !mixedOrders && selectedTab !== "direct"))
+      actions={manage && programme && !returnsView && (view === "consignment" || (view === "orders" && !mixedOrders && selectedTab !== "direct"))
         ? <button className="btn-primary" onClick={() => setCreating(true)}>{view === "consignment" ? "Create Consignment" : "Create Order"}</button>
         : null} />
     {view === "orders" ? <AdminUnderlineTabs tabs={orderTabs}
       value={selectedTab} ariaLabel={pages[view][0]} onChange={(tab) => { setSelection({ view, tab }); resetOrderFilters(); }} /> : null}
+    {view==="consignment" && <AdminUnderlineTabs ariaLabel="Consignment views" value={consignmentTab}
+      tabs={[{value:"activity",label:"Stock Activity"},{value:"returns",label:"Returns"}]} onChange={setConsignmentTab}/>}
+    {returnsView ? <ConsignmentReturns programme={programme} manage={manage}
+      canReceive={can("factory_finished_goods_dispatch.complete")} notify={onNotify}/> : <>
     {channelReadiness?.available === false && <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 type-body-sm">
       <StatusBadge status="pending">Checkout unavailable</StatusBadge>
       <span className="text-text-secondary">{label(selectedTab)} storefront orders are currently unavailable.</span>
@@ -781,6 +792,8 @@ function TradeWorkspace({ view, onNotify }) {
     </FactoryDataSurface>}
     {creating && <AssistedTradeDrawer programme={programme} mode={view === "consignment" ? view : selectedTab} close={() => setCreating(false)}
       completed={(result) => { setCreating(false); reload(); setDetail({ family: "trade", action: currentList.detail, id: result.id }); }} />}
+    {returnOrder && <CreateConsignmentReturn programme={programme} row={returnOrder} close={()=>setReturnOrder(null)}
+      changed={()=>{setReturnOrder(null);reload();setConsignmentTab("returns");onNotify?.({title:"Return requested",tone:"success"});}}/>}
     {detail && programme && !command && !saleDrawer && <Detail family={detail.family} detailAction={detail.action} id={detail.id} programme={programme} refresh={refresh}
       manage={manage} canViewDispatch={canViewDispatch} canDispatch={canDispatch} onAction={openRecordAction}
       onRecordSales={canRecordSales ? row => setSaleDrawer({
@@ -804,6 +817,7 @@ function TradeWorkspace({ view, onNotify }) {
       <p className="type-body-sm">Confirm {selectedSales.length} sale reports. FeedX rechecks each report before adding it to confirmed sales.</p>
       {mutationError && <p role="alert" className={errorClass}>{mutationError}</p>}
     </Modal>}
+    </>}
   </div>;
 }
 

@@ -684,20 +684,100 @@ begin
     jsonb_build_object('id',statement_id))->>'status'='settled';
   assert (select quantity from factory_agent_programme.trade_exposure where programme_id=programme and agent_id=agent)=17;
   assert (select net_product_amount from factory_agent_programme.trade_earnings where programme_id=programme and mode='consignment')=45;
-  response:=factory_agent_programme.trade_command(programme,agent,'consignment_disposition_request',jsonb_build_object('request_id',gen_random_uuid(),
-    'id',order_id,'kind','return','reason','QA received','items',jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',17))));
-  event_id:=(response->>'event_id')::uuid;
-  data:=jsonb_build_object('request_id',gen_random_uuid(),'id',order_id,'event_id',event_id,'approve',true);
-  assert public.factory_agentship_trade_admin(programme,'consignment_disposition_review',data)->>'event_id'=event_id::text;
-  assert public.factory_agentship_trade_admin(programme,'consignment_disposition_review',data)->>'event_id'=event_id::text;
-  assert (select count(*) from public.factory_product_stock_movements where reference_id=event_id)=1;
-  assert (select current_balance from public.factory_finished_good_batch_balances where id=batch)=87;
-  assert (select current_balance from public.factory_finished_goods where id=sku)=87;
-  assert public.factory_agentship_trade_admin(programme,'consignment_close',jsonb_build_object('request_id',gen_random_uuid(),
-    'id',order_id))->>'status'='closed';
-  assert (public.factory_agentship_trade_admin(programme,'trade_overview','{}')->>'net_sales')::numeric=157;
-  if current_setting('feedx.qa_scope',true) in ('consignment_reconciliation','consignment_batch_provenance') then
-    raise notice 'Isolated Consignment: Admin receipt and sales, scheduled issue, payment verification and return passed';
+  declare
+    make_return jsonb;
+    receive_return jsonb;
+    snapshot_credit jsonb;
+    source_sale uuid;
+    warehouse_receipt uuid;
+    collected uuid;
+    before_stock numeric;
+  begin
+    select current_balance into before_stock from public.factory_finished_goods where id=sku;
+    perform public.factory_agentship_fulfilment_settings(programme,jsonb_build_object('revision',0,'delivery_rule','free',
+      'pickup_enabled',true,'pickup_name','QA inspection','pickup_address','QA address','pickup_hours','By appointment','pickup_contact','QA'));
+    make_return:=jsonb_build_object('id',order_id,'request_id',gen_random_uuid(),'kind','return','method','drop_off',
+      'reason','QA unsold packs','evidence','QA return note','items',jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',10)));
+    response:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test',
+      'trade','consignment_disposition_request',make_return);
+    event_id:=(response->>'event_id')::uuid;
+    assert event_id is not null and response#>>'{stock_activity,pending_return}'='10';
+    assert response#>>'{stock_activity,in_hand}'='17' and response#>>'{stock_activity,sellable}'='7';
+    assert (select quantity from factory_agent_programme.trade_exposure where programme_id=programme and agent_id=agent)=17;
+    begin
+      perform factory_agent_programme.trade_command(programme,agent,'consignment_sale_declare',
+        jsonb_build_object('id',order_id,'request_id',gen_random_uuid(),'sale_reference','QA-excess-sale','sold_on',day,
+          'items',jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',8))));
+      raise exception 'Reserved packs were accepted for a second sale';
+    exception when object_not_in_prerequisite_state then null; end;
+    begin
+      perform factory_agent_programme.trade_command(programme,other_agent,'consignment_return_cancel',
+        jsonb_build_object('id',order_id,'event_id',event_id,'request_id',gen_random_uuid(),'reason','Wrong account'));
+      raise exception 'Other agent changed a return.';
+    exception when no_data_found then null; end;
+    response:=public.factory_agentship_trade_admin(programme,'consignment_return_approve',
+      jsonb_build_object('id',order_id,'event_id',event_id,'request_id',gen_random_uuid(),'reason','QA arranged warehouse handover'));
+    assert response#>>'{consignment_returns,0,status}'='awaiting_return';
+    assert (select current_balance from public.factory_finished_goods where id=sku)=before_stock;
+    assert (select quantity from factory_agent_programme.trade_exposure where programme_id=programme and agent_id=agent)=17;
+    receive_return:=jsonb_build_object('id',order_id,'event_id',event_id,'request_id',gen_random_uuid(),
+      'condition','sellable','storage_id',location,'evidence','QA signed receipt 1',
+      'received_items',jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',4)));
+    response:=public.factory_agentship_trade_admin(programme,'consignment_return_receive',receive_return);
+    assert response#>>'{consignment_returns,0,status}'='partial';
+    assert response#>>'{stock_activity,pending_return}'='6' and response#>>'{stock_activity,in_hand}'='13';
+    assert public.factory_agentship_trade_admin(programme,'consignment_return_receive',receive_return)=response;
+    assert (select current_balance from public.factory_finished_good_batch_balances where id=batch)=before_stock+4;
+    warehouse_receipt:=(response#>>'{consignment_returns,0,receipts,0,id}')::uuid;
+    assert (select count(*) from public.factory_product_stock_movements where reference_id=warehouse_receipt)=1;
+    response:=public.factory_agentship_trade_admin(programme,'consignment_return_receive',receive_return||
+      jsonb_build_object('request_id',gen_random_uuid(),'condition','damaged','evidence','QA damaged receipt 2',
+        'received_items',jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',2))));
+    assert response#>>'{stock_activity,in_hand}'='11' and response#>>'{stock_activity,pending_return}'='4';
+    assert (select current_balance from public.factory_finished_goods where id=sku)=before_stock+4;
+    response:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test',
+      'trade','consignment_return_cancel',jsonb_build_object('id',order_id,'event_id',event_id,'request_id',gen_random_uuid(),'reason','QA remainder cancelled'));
+    assert response#>>'{stock_activity,pending_return}'='0';
+    response:=public.factory_agentship_trade_admin(programme,'consignment_disposition_request',make_return||
+      jsonb_build_object('request_id',gen_random_uuid(),'items',jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',1))));
+    response:=public.factory_agentship_trade_admin(programme,'consignment_return_reject',
+      jsonb_build_object('id',order_id,'event_id',response->>'event_id','request_id',gen_random_uuid(),'reason','QA rejected during inspection planning'));
+    assert response#>>'{stock_activity,pending_return}'='0';
+    response:=public.factory_agentship_trade_admin(programme,'consignment_disposition_request',make_return||
+      jsonb_build_object('request_id',gen_random_uuid(),'items',jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',11))));
+    collected:=(response->>'event_id')::uuid;
+    response:=public.factory_agentship_trade_admin(programme,'consignment_return_receive',receive_return||
+      jsonb_build_object('event_id',collected,'request_id',gen_random_uuid(),'receive_and_complete',true,
+        'evidence','QA walk-in full receipt','received_items',jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',11))));
+    assert response#>>'{consignment_returns,0,status}'='completed' and response#>>'{stock_activity,in_hand}'='0';
+    assert (select current_balance from public.factory_finished_goods where id=sku)=before_stock+15;
+    assert (select sum(net_product_amount) from factory_agent_programme.trade_earnings where programme_id=programme and mode='consignment')=45;
+    assert (select amount from factory_agent_programme.trade_settlements where id=statement_id)=45;
+
+    select id into strict source_sale from factory_agent_programme.trade_events where settlement_id=statement_id;
+    response:=public.factory_agentship_trade_admin(programme,'consignment_disposition_request',make_return||
+      jsonb_build_object('request_id',gen_random_uuid(),'sale_id',source_sale,
+        'items',jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',1))));
+    collected:=(response->>'event_id')::uuid;
+    response:=public.factory_agentship_trade_admin(programme,'consignment_return_receive',receive_return||
+      jsonb_build_object('event_id',collected,'request_id',gen_random_uuid(),'receive_and_complete',true,
+        'evidence','QA sold receipt','received_items',jsonb_build_array(jsonb_build_object('lot_id',lot,'quantity',1))));
+    warehouse_receipt:=(response#>>'{consignment_returns,0,receipts,0,id}')::uuid;
+    snapshot_credit:=factory_agent_programme.trade_settlement_json(statement_id,true);
+    assert snapshot_credit->>'amount'='45.00' and (snapshot_credit#>>'{return_credits,0,amount}')::numeric=15;
+    assert (select sum(net_product_amount) from factory_agent_programme.trade_earnings where programme_id=programme and mode='consignment')=30;
+    assert (select current_balance from public.factory_finished_goods where id=sku)=before_stock+16;
+    response:=public.factory_agentship_trade_admin(programme,'consignment_return_record_credit',
+      jsonb_build_object('id',order_id,'receipt_id',warehouse_receipt,'request_id',gen_random_uuid(),'credit_reference','QA-CREDIT-1'));
+    assert factory_agent_programme.trade_settlement_json(statement_id,true)#>>'{return_credits,0,reference}'='QA-CREDIT-1';
+    assert public.factory_agentship_trade_admin(programme,'consignment_close',jsonb_build_object('request_id',gen_random_uuid(),
+      'id',order_id))->>'status'='closed';
+    -- Leave the following independent commerce fixtures on their original stock and earnings baseline.
+    raise sqlstate 'P9001';
+  exception when sqlstate 'P9001' then null;
+  end;
+  if current_setting('feedx.qa_scope',true) in ('consignment_reconciliation','consignment_batch_provenance','consignment_returns') then
+    raise notice 'Isolated Consignment: agent request and cancellation, approval, partial receipt, damage, rejection, walk-in and sold credit passed';
     return;
   end if;
   declare
