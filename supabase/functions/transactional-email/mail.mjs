@@ -106,14 +106,17 @@ const milestones = {
   },
 };
 const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const retailOrderPattern = /^(?:(?:ID|AG-W)-[0-9]+|(?:OS|AS)-[0-9]{6}-[0-9]{2,})$/;
+const tradeOrderPattern = /^(?:AG-[WCD]-[0-9]+|(?:WS|CS|DS)-[0-9]{6}-[0-9]{2,})$/;
+const businessRecordPattern = /^(?:AG-[0-9]{4,}|APP-[0-9]{4,}|(?:PM|RF)-[0-9]{6}-[0-9]{2,}|(?:ST|RP)-[0-9]{4}-[0-9]{2,}|ASS-[0-9]+)$/;
 const tokenPattern = /^[0-9a-f]{64}$/;
 const agentOrigin = "https://idamans-agent.vercel.app";
 const shopOrigin = "https://idamans-staging.vercel.app";
 
-function idamansWorkflow({ brand,email,topic,state,audience,order_id,order_number,mode,delivery_method,related_id,tracking_token,referral }) {
+function idamansWorkflow({ brand,email,topic,state,audience,order_id,order_number,mode,delivery_method,related_id,tracking_token,referral,record_reference }) {
   if (brand !== "idamans" || !["agent","guest","delivery"].includes(audience)) throw Error("Invalid notification audience");
   const isGuest = audience === "guest", isDelivery = audience === "delivery";
-  const hasOrder = idPattern.test(order_id ?? "") && /^(ID|AG-[WCD])-[0-9]+$/.test(order_number ?? "");
+  const hasOrder = idPattern.test(order_id ?? "") && (retailOrderPattern.test(order_number ?? "") || tradeOrderPattern.test(order_number ?? ""));
   if ((isGuest || isDelivery) && (!hasOrder || !tokenPattern.test(tracking_token ?? ""))) throw Error("Invalid tracking grant");
   if (isGuest && (!["direct","referral"].includes(mode) || !["order_received","order_confirmed","payment_result","payment_reminder","shipment","order_closed","refund"].includes(topic))) throw Error("Invalid guest event");
   if (isDelivery && (mode !== "dropshipping" || topic !== "shipment" || delivery_method !== "delivery")) throw Error("Invalid delivery event");
@@ -152,7 +155,8 @@ function idamansWorkflow({ brand,email,topic,state,audience,order_id,order_numbe
     if (topic === "consignment_statement") link.searchParams.set("transaction","consignment");
     action = "Open Agent Portal";
   }
-  return {brand,to:email,...render(brand,copy[0],(hasOrder ? "Order " + order_number + ". " : "") + copy[1],
+  const source = !isDelivery && businessRecordPattern.test(record_reference ?? "") ? "Reference " + record_reference + ". " : "";
+  return {brand,to:email,...render(brand,copy[0],(hasOrder ? "Order " + order_number + ". " : "") + source + copy[1],
     {url:link.href,action,operational:true})};
 }
 
@@ -160,7 +164,7 @@ export function workflowMessage(job,origin) {
   if (job.audience) return idamansWorkflow(job);
   const {brand,email,topic,state,order_number,delivery_method} = job;
   if (["shop_order", "shop_payment", "shop_dispatch"].includes(topic)) {
-    if (brand !== "idamans" || !/^(ID|AG-W)-[0-9]+$/.test(order_number ?? "") ||
+    if (brand !== "idamans" || !retailOrderPattern.test(order_number ?? "") ||
         typeof email !== "string" || !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(email)) {
       throw Error("Invalid shop event");
     }

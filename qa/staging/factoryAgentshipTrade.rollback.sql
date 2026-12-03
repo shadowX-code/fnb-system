@@ -3,7 +3,20 @@
 -- Set feedx.qa_scope to consignment_reconciliation to stop after the consignment lifecycle.
 -- Use consignment_batch_provenance for the same lifecycle via order-driven Warehouse fulfilment.
 -- Use order_operational_buckets for the Orders summary and filter checks.
+-- Use business_references to include public checkout and Warehouse checks, then stop after pickup verification.
 begin;
+create function pg_temp.complete_test_delivery(order_id uuid, picks jsonb)
+returns uuid language plpgsql as $$
+declare detail jsonb;
+begin
+  detail:=public.factory_agentship_fulfilment('prepare',order_id);
+  detail:=public.factory_agentship_fulfilment('pack',order_id,jsonb_build_object(
+    'updated_at',detail#>>'{dispatch,updated_at}','items',picks));
+  detail:=public.factory_agentship_fulfilment('complete',order_id,jsonb_build_object(
+    'updated_at',detail#>>'{dispatch,updated_at}','carrier_id','own_delivery'));
+  return (detail#>>'{dispatch,id}')::uuid;
+end;
+$$;
 do $$
 declare
   admin_id uuid;
@@ -255,6 +268,8 @@ begin
       assert refreshed->>'token'<>quote->>'token';
       intent := cart || jsonb_build_object('request_id',gen_random_uuid(),'quote_token',refreshed->>'token');
       created := public.factory_agentship_portal(slug,issuer,subject,checkout_email,'trade',checkout_action,intent);
+      assert created->>'number' ~ (case channel when 'wholesale' then '^WS-' else '^CS-' end
+        || to_char(day,'YYMMDD') || '-[0-9]{2,}$');
       assert (created->>'amount')::numeric=(refreshed->>'amount')::numeric;
       assert exists(select from factory_agent_programme.trade_order_items i where i.order_id=(created->>'id')::uuid
         and i.quantity=10 and i.unit_price=(refreshed#>>'{items,0,unit_price}')::numeric
@@ -948,6 +963,19 @@ begin
       perform set_config('request.jwt.claims',admin_claims,true);
       perform public.feedx_payment_admin('enable',jsonb_build_object('legal_entity_id',entity,'revision',1));
       assert public.factory_agent_referral_storefront(slug,code,'catalogue')->>'payment_method'='online';
+      declare
+        direct_payload jsonb;
+        direct_receipt jsonb;
+      begin
+        direct_payload:=cart||jsonb_build_object('quote_token',public.factory_agent_referral_storefront(slug,null,'quote',cart)->>'token',
+          'lookup_token',repeat('b',64),'customer',buyer,'request_id',gen_random_uuid());
+        direct_receipt:=public.factory_agent_referral_storefront(slug,null,'submit',direct_payload);
+        assert direct_receipt->>'order_no' ~ ('^OS-'||to_char(day,'YYMMDD')||'-[0-9]{2,}$');
+        assert public.factory_agent_referral_storefront(slug,null,'submit',direct_payload)->>'order_id'=direct_receipt->>'order_id';
+        assert public.factory_agent_referral_storefront(slug,null,'status',
+          jsonb_build_object('order_id',direct_receipt->>'order_id','lookup_token',repeat('b',64)))->>'order_no'=direct_receipt->>'order_no';
+        raise sqlstate 'P9002';
+      exception when sqlstate 'P9002' then null; end;
       cart:=cart||jsonb_build_object('quote_token',public.factory_agent_referral_storefront(slug,code,'quote',cart)->>'token',
         'lookup_token',lookup_key,'customer',buyer);
       checkout:=public.factory_agent_referral_storefront(slug,code,'submit',cart||jsonb_build_object('request_id',gen_random_uuid()));
@@ -1051,10 +1079,8 @@ begin
       assert not exists(select from factory_agent_programme.trade_payments p where p.order_id=expiring_order);
       perform set_config('request.jwt.claims',admin_claims,true);
       checkout:=public.factory_agent_referral_storefront(slug,code,'status',start_input->'lookup');
-      paid_dispatch:=public.factory_create_finished_good_dispatch(customer,checkout->>'order_no',day,'QA ONLY Online payment',admin_id,
-        jsonb_build_array(jsonb_build_object('finished_good_id',sku,'quantity',1,'allocations',
-          jsonb_build_array(jsonb_build_object('batch_balance_id',batch,'quantity',1)))));
-      perform public.factory_complete_finished_good_dispatch(paid_dispatch);
+      paid_dispatch:=pg_temp.complete_test_delivery(order_ref,jsonb_build_array(jsonb_build_object('finished_good_id',sku,
+        'quantity',1,'allocations',jsonb_build_array(jsonb_build_object('batch_balance_id',batch,'quantity',1)))));
       assert public.factory_agentship_trade_admin(programme,'order_deliver',jsonb_build_object(
         'id',order_ref,'request_id',gen_random_uuid()))->>'status'='delivered';
       assert (factory_agent_programme.customer_referral_performance(programme,agent,date_trunc('month',day)::date)->>'qualified_commission')::numeric=4;
@@ -1082,6 +1108,7 @@ begin
         'customer',jsonb_build_object('name','QA guest','email','guest@example.test','phone','+60 11 123 4567'));
       receipt:=public.factory_agent_referral_storefront(slug,code,'submit',intent);
       guest_order:=(receipt->>'order_id')::uuid;
+      assert receipt->>'order_no' ~ ('^AS-'||to_char(day,'YYMMDD')||'-[0-9]{2,}$');
       assert receipt->>'status'='approved' and receipt->>'payment_readiness'='ready_to_pay'
         and (receipt->>'payable_total')::numeric=28.50 and (receipt->>'can_submit_payment')::boolean;
       assert (select o.payment_window_hours from factory_agent_programme.trade_orders o where o.id=guest_order)=12;
@@ -1093,6 +1120,7 @@ begin
       receipt:=public.factory_agent_referral_storefront(slug,code,'payment',accepted);
       assert receipt->>'payment_status'='submitted' and receipt#>'{payment,has_slip}'='true'::jsonb;
       payment:=(receipt#>>'{payment,id}')::uuid;
+      assert receipt#>>'{payment,reference_code}' ~ ('^PM-'||to_char(day,'YYMMDD')||'-[0-9]{2,}$');
       assert public.factory_agent_referral_storefront(slug,code,'slip',accepted||jsonb_build_object('payment_id',payment))->>'mime'='application/pdf';
       begin
         perform public.factory_agent_referral_storefront(slug,code,'slip',accepted||jsonb_build_object('payment_id',payment,'lookup_token',repeat('f',64)));
@@ -1110,10 +1138,8 @@ begin
       assert jsonb_array_length(receipt->'payment_history')=2;
       assert public.factory_agentship_trade_admin(programme,'order_verify_payment',
         jsonb_build_object('id',guest_order,'request_id',gen_random_uuid(),'approve',true))->>'payment_status'='verified';
-      dispatch_id:=public.factory_create_finished_good_dispatch(customer,receipt->>'order_no',day,'QA ONLY Guest Dispatch',admin_id,
-        jsonb_build_array(jsonb_build_object('finished_good_id',sku,'quantity',1,'allocations',
-          jsonb_build_array(jsonb_build_object('batch_balance_id',batch,'quantity',1)))));
-      perform public.factory_complete_finished_good_dispatch(dispatch_id);
+      dispatch_id:=pg_temp.complete_test_delivery(guest_order,jsonb_build_array(jsonb_build_object('finished_good_id',sku,
+        'quantity',1,'allocations',jsonb_build_array(jsonb_build_object('batch_balance_id',batch,'quantity',1)))));
       assert public.factory_agent_referral_storefront(slug,code,'status',accepted)->>'status'='dispatched';
       assert public.factory_agentship_trade_admin(programme,'order_deliver',jsonb_build_object(
         'id',guest_order,'request_id',gen_random_uuid()))->>'status'='delivered';
@@ -1316,7 +1342,7 @@ begin
     end;
     response:=public.factory_agentship_trade_admin(programme,'order_list','{"mode":"wholesale","queue":"completed"}');
     assert exists(select from jsonb_array_elements(response->'items') i where i->>'id'=pick_order::text and i->>'operational_bucket'='completed');
-    if current_setting('feedx.qa_scope',true)='order_operational_buckets' then
+    if current_setting('feedx.qa_scope',true) in ('order_operational_buckets','business_references') then
       raise notice 'Order operational buckets passed with verified payment, dispatch and collection';
       return;
     end if;
@@ -1445,7 +1471,7 @@ begin
     intent:=intent||jsonb_build_object('quote_token',quote->>'token','request_id',gen_random_uuid());
     placed:=public.factory_agentship_portal(slug,issuer,'trade-fixture-a-'||suffix,'trade-a@example.test','trade','order_submit',intent);
     purchase:=(placed->>'id')::uuid;
-    assert placed->>'mode'='dropshipping' and placed->>'number' like 'AG-D-%' and placed->>'status'='approved', placed::text;
+    assert placed->>'mode'='dropshipping' and placed->>'number' ~ '^DS-[0-9]{6}-[0-9]{2,}$' and placed->>'status'='approved', placed::text;
     assert placed->>'payment_readiness'='ready_to_pay' and (placed->>'payable_total')::numeric=34, placed::text;
     assert (select customer_id from factory_agent_programme.trade_orders where id=purchase)=customer;
     assert (select customer_snapshot from factory_agent_programme.trade_orders where id=purchase) is null;
@@ -1463,11 +1489,8 @@ begin
     assert factory_agent_programme.trade_command(programme,agent,'order_delivery_link',note)->>'order_id'=purchase::text;
     assert (select payload::text not like '%'||token||'%' from factory_agent_programme.trade_requests where request_id=(note->>'request_id')::uuid);
     assert public.factory_agentship_recipient_delivery(purchase,token) is null;
-    staged_dispatch:=public.factory_create_finished_good_dispatch(customer,placed->>'number',day,'QA Dropshipping',admin_id,
-      jsonb_build_array(jsonb_build_object('finished_good_id',sku,'quantity',2,
-        'allocations',jsonb_build_array(jsonb_build_object('batch_balance_id',batch,'quantity',2)))));
     begin
-      perform public.factory_complete_finished_good_dispatch(staged_dispatch);
+      perform public.factory_agentship_fulfilment('prepare',purchase);
       raise exception 'Unpaid Dropshipping dispatch allowed';
     exception when object_not_in_prerequisite_state then null; end;
     paid:=public.factory_agentship_trade_admin(programme,'staff_order_payment',jsonb_build_object(
@@ -1477,7 +1500,8 @@ begin
     paid:=public.factory_agentship_trade_admin(programme,'order_verify_payment',jsonb_build_object(
       'id',purchase,'request_id',gen_random_uuid(),'approve',true));
     assert paid->>'payment_status'='verified';
-    perform public.factory_complete_finished_good_dispatch(staged_dispatch);
+    staged_dispatch:=pg_temp.complete_test_delivery(purchase,jsonb_build_array(jsonb_build_object('finished_good_id',sku,
+      'quantity',2,'allocations',jsonb_build_array(jsonb_build_object('batch_balance_id',batch,'quantity',2)))));
     perform public.factory_agentship_trade_admin(programme,'order_deliver',jsonb_build_object('id',purchase,'request_id',gen_random_uuid()));
     assert (select net_product_amount from factory_agent_programme.trade_earnings f
       join factory_agent_programme.trade_order_items i on i.id=f.source_id where i.order_id=purchase)=34;

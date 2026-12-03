@@ -21,6 +21,16 @@ A stable programme code identifies each operator's tenant. The policy version ow
 
 The private schema stores programme relationships and independent consignment approval state. A tier is a commercial level. Wholesale, Consignment and Direct Referral are transaction modes. Consignment additionally requires programme eligibility, explicit account approval and availability under the applicable tier limit. An agent can have a tier without being approved for consignment. An agent-specific limit caps the applicable tier limit. Blank uses the tier limit. A zero limit prevents consignment even with approval.
 
+## Business References
+
+FeedX assigns permanent, random four-digit Agent (`AG`) and Application (`APP`) codes. Existing UUIDs remain the identity and lookup keys and old shortened UUID searches still work. The issuance registry retains codes after record removal. A future migration can increase the digit width without changing existing codes.
+
+Daily references use `PREFIX-YYMMDD-NN` and Malaysia business dates. The prefix identifies Wholesale (`WS`), Consignment (`CS`), Dropshipping (`DS`), Online Shop (`OS`), Affiliate Sales (`AS`), Consignment Sales Report (`SR`), unsold Consignment Return (`CR`), Sales Return (`RT`), Payment Record (`PM`), Refund Record (`RF`), Credit Adjustment (`CA`), Identity Change Request (`IC`) or Bank Account Change Request (`BC`). Payment records use the Malaysia date when the record is submitted. The external payment date remains separate evidence.
+
+Consignment Statements (`ST`) use the month of the policy settlement due date. A new draft retains its reference at issuance. Reward Payouts (`RP`) use the statement period month and share the payout anchor's code across the recorded transfer or reconciliation. Monthly format is `PREFIX-YYMM-NN`. Each prefix and period has one transactional sequence across programmes, starting at 01 and growing past 99. Canonical request receipts and transaction rollback govern retries.
+
+Legacy order, report and statement references retain their original values. External provider IDs, bank and accounting evidence, Factory dispatch numbers, Affiliate attribution tokens and private UUID/token tracking links retain their existing authorities. Warehouse resolves the stored order reference before applying its payment, fulfilment and stock checks.
+
 ## Applications, Membership And Agreements
 
 Agents View and Manage are independent of Programme Settings permissions. View permits reviewing the directory and agreement evidence. Manage plus View permits application decisions, membership changes, consignment settings and agreement publication. The programme scopes each record and links a portal subject by verified issuer and subject. The application preserves the submitted profile and review evidence. The registered profile separately stores contact and business details and sales channels. The verified provider supplies the login email.

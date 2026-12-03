@@ -311,6 +311,7 @@ function Detail({ family, detailAction, id, programme, refresh, manage, canViewD
           <strong>{receipt.reference}</strong> · {receipt.sold_on} · {receipt.packs} packs · <StatusBadge status={label(receipt.status)} />
           <p>{receipt.evidence}</p>{receipt.verified_reference && <p>Verified source · {receipt.verified_reference}</p>}{receipt.review_note && <p>{receipt.review_note}</p>}
           {receipt.refunded_packs > 0 && <p>{receipt.refunded_packs} refunded</p>}
+          {receipt.refunds?.map(refund => refund.reference_code && <p key={refund.reference_code}>{refund.reference_code} · {refund.packs} packs</p>)}
           {manage && <div className="flex flex-wrap gap-2">{(receipt.status === "submitted" ? ["retail_approve","retail_reject"] :
             receipt.status === "approved" && receipt.packs > receipt.refunded_packs ? ["retail_refund"] : []).map(action =>
               <button type="button" className="btn-secondary" key={action} onClick={() => show(action,{receipt_id:receipt.id})}>{tradeActions[action].label}</button>)}</div>}
@@ -393,14 +394,15 @@ function OrderDetailSections({ row, programme }) {
         <ul className="divide-y divide-border">{(row.payment_history || [row.payment]).map(p =>
           <li key={p.id} className="space-y-2 py-3 first:pt-0 last:pb-0"><div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={p.status}>{paymentLabel(p.status)}</StatusBadge>
-            <strong className="type-body-sm">{money(p.amount)} · {p.reference}</strong>
+            <strong className="type-body-sm">{money(p.amount)} · {p.reference_code || p.reference}</strong>
             <span className="type-caption text-text-secondary">{date(p.submitted_at)}</span>
           </div>
-          <OrderFacts values={[["Payment date",p.paid_on],["Method",p.method && label(p.method)],["Evidence",p.evidence],["Notes",p.notes],
+          <OrderFacts values={[["Payment date",p.paid_on],["Transfer / provider reference",p.reference_code && p.reference],["Method",p.method && label(p.method)],["Evidence",p.evidence],["Notes",p.notes],
             ["Rejection reason",p.rejection_reason],["Reviewed",p.reviewed_at && date(p.reviewed_at)]]} />
           {p.has_slip && <DownloadPaymentSlip programme={programme} payment={p} />}
           </li>)}</ul> : <p className="type-body-sm text-text-secondary">No payment evidence recorded.</p>}
     </DashboardSection>
+    <DetailsTable title="Returns and refunds" items={row.events} />
     <DashboardSection title="Activity"><ol className="space-y-2">{activity.map(([title,at], index) =>
       <li key={title+at+index} className="flex justify-between gap-3 border-b border-border pb-2 last:border-0 last:pb-0 type-body-sm">
         <span>{title}</span><time className="shrink-0 text-text-secondary" dateTime={at}>{date(at)}</time></li>)}</ol></DashboardSection>
@@ -411,12 +413,12 @@ function DetailsTable({ title, items, eventAction }) {
   if (!Array.isArray(items) || !items.length) return null;
   return <section className="space-y-2"><h3 className="type-heading-sm">{title}</h3>
     <FactoryTable mobileLayout="stack" rows={items} rowKey={(row) => row.id || row.lot_id || row.sku_id || row.source_id} columns={[
-      { key: "record", label: "Record", render: (item) => item.batch_no || item.label || item.product_name || item.name || item.order_number || item.sku_snapshot?.name || item.snapshot?.sku?.name || label(item.kind || item.mode) },
+      { key: "record", label: "Record", render: (item) => item.reference_code || item.batch_no || item.label || item.product_name || item.name || item.order_number || item.sku_snapshot?.name || item.snapshot?.sku?.name || label(item.kind || item.mode) },
       { key: "quantity", label: "Packs", render: (item) => item.quantity ?? item.quantity_packs ?? item.packs ?? item.remaining_packs ?? (item.items?.length ? item.items.reduce((sum, line) => sum + line.quantity, 0) : "—") },
       ...(title === "Order items" ? [{ key: "unit_price", label: "Unit price", align: "right", render: (item) => money(item.unit_price) }] : []),
       { key: "amount", label: title === "Order items" ? "Line total" : title === "Products" ? "Stock value" : "Amount", align: "right", render: (item) => money(item.amount ?? item.net_amount ?? item.line_total) },
       ...(items.some(item => item.sale_reference) ? [{ key:"sale_reference",label:"Sale evidence",render:item => <>
-        {item.sale_reference || "—"} {item.sold_on && <small className="block text-text-secondary">{item.sold_on}</small>}
+        {item.external_reference || item.sale_reference || "—"} {item.sold_on && <small className="block text-text-secondary">{item.sold_on}</small>}
         {item.review_blocker && <small className="block text-text-secondary">{item.review_blocker}</small>}
       </> }] : []),
       ...(items.some(item => item.staff_recording || item.confirmed_by) ? [{ key:"sale_actors",label:"Staff evidence",render:item => <>

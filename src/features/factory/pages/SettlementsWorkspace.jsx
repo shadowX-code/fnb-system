@@ -43,7 +43,7 @@ const summaryMetrics = {
 };
 const formatDate = value => value ? formatOperationalMoment(value) : "—";
 const monthName = value => value ? new Intl.DateTimeFormat("en-MY",{ month:"short",year:"numeric",timeZone:"UTC" }).format(new Date(value + "-01T00:00:00Z")) : "—";
-const statementName = row => row?.number || (row?.kind ? rewardLabels[row.kind] : "Unissued consignment statement");
+const statementName = row => row?.number || row?.payout_reference || (row?.kind ? rewardLabels[row.kind] : "Unissued consignment statement");
 const displayedStatus = row => row.status === "outstanding" && row.payment_status === "submitted" ? "under_review" : row.status;
 const errorStyle = "type-body-sm text-danger";
 
@@ -63,7 +63,8 @@ function Facts({ values }) {
 function PaymentHistory({ items, programme, DownloadPaymentSlip }) {
   return <DashboardSection title="Payment history">
     <FactoryTable mobileLayout="stack" rows={items} emptyTitle="No payment evidence" columns={[
-      { key:"reference",label:"Reference", render:p => <><strong>{p.reference}</strong>
+      { key:"reference",label:"Reference", render:p => <><strong>{p.reference_code || p.reference}</strong>
+        {p.reference_code && <small className="block text-text-secondary">{p.reference}</small>}
         {p.method && <small className="block text-text-secondary">{p.method.replaceAll("_"," ")}</small>}</> },
       { key:"amount",label:"Amount",render:p => money(p.amount) },
       { key:"submitted_at",label:"Payment / review",render:p => <>{p.paid_on || formatDate(p.submitted_at)}
@@ -92,7 +93,7 @@ function RecordDrawer({ detail, programme, rewards, close, rowAction, adjust, Do
           ["Agent",row.agent_name], [rewards ? "Reward month" : "Payment due",rewards ? monthName(row.month) : row.due_date],
           [rewards ? "Final amount" : "Statement amount",money(row.amount)], ["Calculation subtotal",row.subtotal != null && money(row.subtotal)],
           ["Adjustments",row.adjustment_amount != null && money(row.adjustment_amount)], ["Outstanding",row.outstanding != null && money(row.outstanding)],
-          ["Approved",row.approved_at && formatDate(row.approved_at)], ["Issued",row.number && formatDate(row.created_at)],
+          ["Approved",row.approved_at && formatDate(row.approved_at)], ["Issued",["outstanding","under_review","settled"].includes(displayedStatus(row)) && !rewards && formatDate(row.created_at)],
         ].filter(([,v]) => v !== false)} />
         {row.changed && <p className={errorStyle} role="alert">The source sales changed. Run settlement recovery before issuing this statement.</p>}
       </DashboardSection>
@@ -114,16 +115,26 @@ function RecordDrawer({ detail, programme, rewards, close, rowAction, adjust, Do
       {rewards ? <>
         {!!row.adjustments?.length && <DashboardSection title="Manual adjustments">
           <FactoryTable mobileLayout="stack" rows={row.adjustments} rowKey={(adjustment,index) => adjustment.created_at || index} columns={[
-            { key:"reason",label:"Reason" },{ key:"created_at",label:"Recorded",render:a => formatDate(a.created_at) },
+            { key:"reference_code",label:"Reference",render:a => a.reference_code || "—" }, { key:"reason",label:"Reason" },{ key:"created_at",label:"Recorded",render:a => formatDate(a.created_at) },
             { key:"amount",label:"Amount",align:"right",render:a => money(a.amount) },
           ]} />
         </DashboardSection>}
         <DashboardSection title={Number(row.amount) > 0 || row.payout_id ? "Payout record" : "Reconciliation"}>
-          {row.settlement_reference ? <Facts values={[["Reference",row.settlement_reference],["Recorded",formatDate(row.settled_at)],["Amount",money(row.amount)],
+          {row.settlement_reference ? <Facts values={[["Payout reference",row.payout_reference],["Transfer / reconciliation reference",row.settlement_reference],["Recorded",formatDate(row.settled_at)],["Amount",money(row.amount)],
               ...(row.payout_destination ? bankFields(row.payout_destination).map(field => [field.label,field.value]) : [])]} /> :
             <p className="type-body-sm text-text-secondary">No payout or reconciliation has been recorded.</p>}
         </DashboardSection>
-      </> : row.number && <PaymentHistory items={row.payment_history || []} programme={programme} DownloadPaymentSlip={DownloadPaymentSlip} />}
+      </> : <>
+        {["outstanding","under_review","settled"].includes(displayedStatus(row)) &&
+          <PaymentHistory items={row.payment_history || []} programme={programme} DownloadPaymentSlip={DownloadPaymentSlip} />}
+        {!!row.return_credits?.length && <DashboardSection title="Return credits">
+          <FactoryTable mobileLayout="stack" rows={row.return_credits} rowKey={credit => credit.id} columns={[
+            { key:"reference",label:"Reference",render:credit => credit.reference_code || credit.reference || "Awaiting accounting credit" },
+            { key:"sale_reference",label:"Sales report" },
+            { key:"amount",label:"Amount",align:"right",render:credit => money(credit.amount) },
+          ]} />
+        </DashboardSection>}
+      </>}
       <AgentshipAuditHistory programme={programme} record={row.id} kind="settlement" refresh={row.status} />
     </div>}
   </Drawer>;
@@ -260,7 +271,7 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
     {rewards && <AdminUnderlineTabs tabs={rewardTabs} value={rewardView} ariaLabel="Reward Payouts"
       onChange={value => { setRewardView(value); resetScope(); }} />}
     <AdminFilterToolbar compact presentation="surface"
-      search={<AdminSearchField label="Search" placeholder={rewards ? "Search agent…" : "Reference or agent"} maxLength={120} value={filters.search}
+      search={<AdminSearchField label="Search" placeholder={rewards && activity ? "Search agent…" : "Reference or agent"} maxLength={120} value={filters.search}
         onChange={value => change("search",value)} />}
       filters={<>
         <SelectField label="Programme" value={programme || ""} options={programmes.map(p => ({ value:p.id,label:p.name }))}
@@ -318,6 +329,7 @@ export default function SettlementsWorkspace({ manage, CommandDialog, DownloadPa
           } }] : []),
           { key:"period",label:"Reward month",render:r => monthName(r.period.slice(0,7)) },
           { key:"agent_name",label:"Agent" },
+          { key:"payout_references",label:"Payout reference",render:r => r.payout_references?.join(", ") || "—" },
           { key:"components",label:"Reward statements",render:r => <div className="space-y-1">{(r.components || []).map(part =>
             <button className="btn-ghost block text-left" type="button" key={part.id} onClick={() => setDetailId(part.id)}>
               {rewardLabels[part.kind]} · {money(part.amount)}

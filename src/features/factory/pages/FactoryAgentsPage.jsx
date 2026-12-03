@@ -228,7 +228,7 @@ function ApplicationReview({ record, programme, manage, busy, error, onClose, on
   const resolution = useCustomerResolution(programme, "application", record.id, open);
   const decision = customerDecision(resolution, customerId, evidence, createDistinct, true);
   const activationPending = readiness.activation_blocker || resolution.data?.state === "scope_unavailable";
-  return <Drawer title="Application review" onClose={busy ? undefined : onClose} bodyClassName="space-y-4" footer={mayDecline && <>
+  return <Drawer title="Application review" description={record.reference_code} onClose={busy ? undefined : onClose} bodyClassName="space-y-4" footer={mayDecline && <>
     <button className="btn-secondary" disabled={busy || !reason.trim()} onClick={()=>onSave("reject",record,{reason})}>Reject</button>
     {open && <><button className="btn-secondary" disabled={busy || !reason.trim()} onClick={()=>onSave("request_information",record,{reason})}>Request Information</button>
     <button className="btn-primary" disabled={busy || !!readiness.review_blocker || !readiness.accepted_at || !decision}
@@ -364,6 +364,7 @@ function AgentDetails({ record, programme, manage, busy, error, onClose, onSave,
       <FactoryEvidenceSection title="Membership and Rank" headingAs="h3">
         <FactoryEvidenceGrid items={[
           { label:"Agent ID", value:<span className="break-all">{record.id}</span> },
+          { label:"Agent ID",value:detail?.reference_code || record.reference_code },
           { label:"Effective Rank",value:detail?.rank },
           { label:"Rank Effective From",value:detail?.effective_rank?.rank_effective_from && formatDateDisplay(detail.effective_rank.rank_effective_from,"—") },
           { label:"Monthly Qualifying Packs",value:detail?.rank_progress ? `${detail.rank_progress.qualifying_packs} packs` : null },
@@ -526,7 +527,7 @@ export default function FactoryAgentsPage() {
 
   const columns = tab === "changes" ? [
     { key: "name", label: "Agent", render: row => row.name || "Agent" },
-    { key: "kind", label: "Request", render: row => accountChangeType(row.kind) },
+    { key: "kind", label: "Request", render: row => <>{accountChangeType(row.kind)}{row.reference_code && <small className="block text-text-secondary">{row.reference_code}</small>}</> },
     { key: "status", label: "Status", render: row => <AccountChangeBadge status={row.status} /> },
     { key: "requested_at", label: "Requested", render: row => formatOperationalMoment(row.requested_at) },
     { key: "actions", label: "Actions", align: "right", render: row => <FactoryRowActions
@@ -536,7 +537,7 @@ export default function FactoryAgentsPage() {
     { key: "profile", label: "Agent", render: (row) => <div>
       <div className="font-semibold">{agentName(row)}</div>
       <div className="type-caption text-text-secondary">{row.profile?.email}</div>
-      {tab === "agents" && <div className="type-caption text-text-secondary" title={row.id}>{row.id.slice(0,8).toUpperCase()}</div>}
+      {(row.reference_code || tab === "agents") && <div className="type-caption text-text-secondary">{row.reference_code || row.id.slice(0,8).toUpperCase()}</div>}
     </div> },
     { key: "status", label: tab === "agents" ? "Membership" : "Application", render: (row) => <AgentStatus state={row.status} /> },
     ...(tab === "agents" ? [
@@ -569,7 +570,7 @@ export default function FactoryAgentsPage() {
     <AdminUnderlineTabs tabs={tabs} value={tab} ariaLabel="Agents sections"
       onChange={(value) => { setTab(value); setPage(1); setSearch(""); setNotice(""); }} />
     <AdminFilterToolbar compact
-      search={<AdminSearchField label="Search" placeholder={tab === "changes" ? "Agent, request type or status" : "Name or email"} maxLength={120} value={search}
+      search={<AdminSearchField label="Search" placeholder={tab === "changes" ? "Reference, agent or status" : "Reference, name or email"} maxLength={120} value={search}
         onChange={(value) => { setPage(1); setSearch(value); }} />}
       filters={<>
         <SelectField label="Programme" value={programmeId || ""}

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.28.0
+  version: 1.29.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -697,6 +697,7 @@ components:
             required: [agent_id, revision, membership_status, profile]
             properties:
               agent_id: { $ref: '#/components/schemas/Id' }
+              agent_code: { type: string, description: Permanent membership reference. }
               revision: { type: integer }
               membership_status: { $ref: '#/components/schemas/MembershipStatus' }
               profile:
@@ -782,6 +783,11 @@ components:
     TradeIntent:
       type: object
       description: >
+        Order number and issued statement number are display references. Existing formats remain valid.
+        New order references use WS, CS, DS, OS or AS and the Malaysia business date.
+        Payment evidence exposes a separate FeedX reference_code when issued and retains external reference.
+        Reward statement payout_reference identifies the recorded transfer or reconciliation anchor, and
+        adjustments expose reference_code when issued. Private tracking continues to use UUID and lookup token.
         Dropshipping order_submit may include save_contact with an optional email to save the new
         recipient and delivery address privately in the same transaction. The normal fulfilment
         address remains the order snapshot. Contact email and consented fulfilment recipient_email
@@ -990,7 +996,8 @@ components:
               transaction_id: { type: string, format: uuid }
               payment_id: { type: [string, 'null'], format: uuid }
               reference: { type: string }
-              payment_reference: { type: [string, 'null'] }
+              payment_reference: { type: [string, 'null'], description: External transfer or provider evidence. }
+              payment_code: { type: [string, 'null'], description: FeedX payment record reference when issued. }
               type: { type: string, enum: [wholesale, consignment, dropshipping] }
               amount: { type: number }
               status: { type: string, enum: [pending, under_review, instructions_missing, rejected, verified] }
@@ -1005,6 +1012,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         reference: { type: string }
+        reference_code: { type: [string, 'null'] }
         status: { type: string, enum: [submitted, rejected, verified] }
         amount: { type: number }
         submitted_at: { type: string, format: date-time }
@@ -1261,6 +1269,7 @@ components:
       required: [id, kind, status, proposed, requested_at]
       properties:
         id: { $ref: '#/components/schemas/Id' }
+        reference_code: { type: [string, 'null'] }
         kind: { enum: [identity, bank] }
         status: { enum: [pending, approved, rejected] }
         proposed: { type: object, additionalProperties: { type: [string, 'null'] } }
@@ -1298,6 +1307,7 @@ components:
       properties:
         programme_code: { type: string }
         agent_id: { $ref: '#/components/schemas/Id' }
+        agent_code: { type: string, description: Permanent membership reference. }
         membership_status: { $ref: '#/components/schemas/MembershipStatus' }
         email: { type: string, format: email }
         activation_blocker: { type: [string, 'null'] }
@@ -1307,6 +1317,7 @@ components:
       required: [application_id, status, submitted_at]
       properties:
         application_id: { $ref: '#/components/schemas/Id' }
+        application_code: { type: string, description: Permanent application reference. }
         status: { enum: [submitted, information_requested, approved, rejected] }
         profile: { $ref: '#/components/schemas/ProfileFields' }
         revision: { type: integer }

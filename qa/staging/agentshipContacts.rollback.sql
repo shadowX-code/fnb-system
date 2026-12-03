@@ -111,6 +111,7 @@ begin
     intent||jsonb_build_object('request_id',gen_random_uuid(),'quote_token',quote->>'token'));
   first_order:=(order_response->>'id')::uuid;
   assert order_response->>'payment_readiness'='ready_to_pay';
+  assert order_response->>'number' ~ ('^DS-'||to_char(today,'YYMMDD')||'-[0-9]{2,}$');
 
   detail:=public.factory_agent_portal_v1(slug,issuer,'owner',owner_email,'contacts_edit',body||jsonb_build_object(
     'revision',1,'name','QA Updated Recipient','default_address_id',contact_id));

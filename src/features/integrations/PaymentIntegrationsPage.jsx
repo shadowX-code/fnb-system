@@ -124,7 +124,7 @@ function PaymentDetail({ record, entity, configured, canManage, canReadTrade, cl
   }
 
   return <>
-    <Drawer title={record.number} eyebrow="Payment details" width="lg" status={row && badge(row)} onClose={busy ? undefined : close}
+    <Drawer title={record.reference_code || record.number} eyebrow="Payment details" width="lg" status={row && badge(row)} onClose={busy ? undefined : close}
       footer={<><button className="btn-secondary" type="button" onClick={close} disabled={busy}>Close</button>
         {canReadTrade && <a className={row?.status === "submitted" ? "btn-primary" : "btn-secondary"} href={linkedRecord(row || record)}>
           {row?.status === "submitted" ? (record.settlement_id ? "Review in Settlements" : "Review in Orders") : record.settlement_id ? "Open settlement" : "Open order"}
@@ -136,7 +136,7 @@ function PaymentDetail({ record, entity, configured, canManage, canReadTrade, cl
           <AdminSettingsSection title="Payment record">
             <AdminDetailGrid items={[
               ["Channel",modeLabel(row.channel)],["Method",method(row.method)],["Amount",money(row.amount)],
-              ["Reference",row.reference],["Recorded",date(row.activity_at)],["Paid on",row.paid_on || row.collected_on],
+              ["Record reference",row.reference_code],["Transfer / provider reference",row.reference],["Recorded",date(row.activity_at)],["Paid on",row.paid_on || row.collected_on],
               ["Reviewed",row.reviewed_at && date(row.reviewed_at)],["Rejection reason",row.rejection_reason],
               ["Evidence",row.evidence],["Notes",row.notes],["Recorded refund reference",row.refund_reference],
             ].filter(([, value]) => value)} />
@@ -147,7 +147,7 @@ function PaymentDetail({ record, entity, configured, canManage, canReadTrade, cl
               ["Provider","Billplz"],
               ["Provider status",row.provider_state === "paid" && row.kind === "payment" ? "Paid · linked to verified receipt" : statusText(row.provider_state)],
               ["Bill ID",row.provider_id || "Unlinked"],
-              ["FeedX payment reference",row.attempt_id],["Reported receipt",money(row.received_amount)],
+              ["FeedX payment attempt reference",row.attempt_id],["Reported receipt",money(row.received_amount)],
               ["Last checked",row.checked_at && date(row.checked_at)],
             ]} />
             {reconcile && <form id="reconcile-payment" className="space-y-3 border-t border-border pt-3" onSubmit={event => {
@@ -172,7 +172,7 @@ function PaymentDetail({ record, entity, configured, canManage, canReadTrade, cl
     </Drawer>
     <ConfirmDialog request={confirm ? {
       title:"Confirm no Billplz bill exists?",
-      message:"Search the merchant dashboard using this exact FeedX payment reference before confirming. This closes the payment attempt and allows unpaid stock to expire.",
+      message:"Search the merchant dashboard using this exact FeedX payment attempt reference before confirming. This closes the payment attempt and allows unpaid stock to expire.",
       confirmLabel:"Confirm no bill",
     } : null} onCancel={() => setConfirm(false)} onConfirm={() => {
       setConfirm(false);
@@ -293,7 +293,9 @@ export default function PaymentIntegrationsPage({ auth, ui }) {
         <FactoryTable mobileLayout="stack" rows={result.data.items} emptyTitle="No matching payment records" columns={[
           { key:"number", label:"Order / Statement", render:row => <><strong>{row.number}</strong><div className="type-caption text-text-secondary">{row.settlement_id ? "Issued settlement" : modeLabel(row.channel)}</div></> },
           { key:"method", label:"Method", render:row => method(row.method) },
-          { key:"reference", label:"Payment reference", className:"break-all", render:row => row.reference || "—" },
+          { key:"reference", label:"Payment reference", className:"break-all", render:row => <>
+            <strong>{row.reference_code || row.reference || "—"}</strong>
+            {row.reference_code && row.reference && <small className="block text-text-secondary">{row.reference}</small>}</> },
           { key:"amount", label:"Amount", align:"right", render:row => money(row.amount) },
           { key:"status", label:"Status", render:badge },
           { key:"date", label:"Payment / Record Date", render:row => row.collected_on ? formatFactoryDate(row.collected_on) : date(row.activity_at) },

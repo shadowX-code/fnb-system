@@ -65,3 +65,21 @@ it("uses the authenticated, guest and delivery-only destinations for the right a
   expect(financial.text).toContain("https://idamans-agent.vercel.app/portal/orders?id=" + order.order_id);
   expect(financial.text).not.toContain(order.tracking_token);
 });
+
+it("includes Agentship business references without changing tracking authorities", () => {
+  const order_id = "a402bba2-bc47-4d32-8f5d-13003497bea0";
+  const tracking_token = "c".repeat(64);
+  const guest = workflowMessage({ brand:"idamans", email:"buyer@example.test", topic:"payment_result", state:"verified",
+    audience:"guest", mode:"direct", order_id, order_number:"OS-261203-100", record_reference:"PM-261203-01", tracking_token });
+  expect(guest.text).toContain("OS-261203-100");
+  expect(guest.text).toContain("PM-261203-01");
+  expect(guest.text).toContain(order_id + "." + tracking_token);
+  const recipient = workflowMessage({ brand:"idamans", email:"recipient@example.test", topic:"shipment", state:"dispatched",
+    audience:"delivery", mode:"dropshipping", delivery_method:"delivery", order_id, order_number:"DS-261203-01",
+    record_reference:"PM-261203-02", tracking_token });
+  expect(recipient.text).toContain("DS-261203-01");
+  expect(recipient.text).not.toContain("PM-261203-02");
+  const payout = workflowMessage({ brand:"idamans", email:"agent@example.test", topic:"reward_paid", state:"rebate",
+    audience:"agent", related_id:order_id, record_reference:"RP-2611-01" });
+  expect(payout.text).toContain("RP-2611-01");
+});

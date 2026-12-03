@@ -109,7 +109,7 @@ export function MembershipChangeReview({ record, programme, today, manage, onClo
     }
   }
 
-  return <Drawer width="md" title={accountChangeType(record.kind)} description={record.name || "Agent"}
+  return <Drawer width="md" title={accountChangeType(record.kind)} description={[record.reference_code, record.name].filter(Boolean).join(" · ") || "Agent"}
     status={<AccountChangeBadge status={record.status} />} onClose={busy ? undefined : onClose}
     footer={canDecide && <>
       <button className="btn-secondary" type="button" disabled={busy || !reason.trim()} onClick={() => void decide("reject")}>Reject</button>
@@ -174,7 +174,7 @@ export function AgentAccountHistory({ programme, agent, manage, refresh }) {
       </FactoryEvidenceSection>}
     <FactoryEvidenceSection headingAs="h3" title="Account Change History">
       {data?.history.length ? data.history.map(request => <AdminEvidenceDisclosure key={request.id} variant="accordion"
-        label={<span className="flex flex-wrap items-center gap-2">{accountChangeType(request.kind)} <AccountChangeBadge status={request.status} /></span>}>
+        label={<span className="flex flex-wrap items-center gap-2">{accountChangeType(request.kind)} {request.reference_code && <span>{request.reference_code}</span>} <AccountChangeBadge status={request.status} /></span>}>
         <FactoryEvidenceGrid items={[
           ...(request.kind === "identity" ? identityFields(request.proposed) : bankFields(request.proposed)),
           { label: "Requested", value: formatOperationalMoment(request.requested_at) },

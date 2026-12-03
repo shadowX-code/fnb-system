@@ -228,7 +228,7 @@ function ReturnDetail({programme,row,locations,action,manage,canReceive,select,c
           <summary className="cursor-pointer font-semibold">Receipt evidence</summary>
           <ul className="space-y-2 pt-2">{row.receipts.map(receipt=><li key={receipt.id}>
             {receipt.quantity} packs · {conditions[receipt.condition]} · {receipt.storage} · {receipt.evidence}
-            {receipt.issued_statement && <p>RM {receipt.credit_amount} credit for {receipt.issued_statement} · {receipt.credit_reference || "Awaiting accounting credit"}</p>}
+            {receipt.issued_statement && <p>RM {receipt.credit_amount} credit for {receipt.issued_statement} · {[receipt.credit_code,receipt.credit_reference].filter(Boolean).join(" · ") || "Awaiting accounting credit"}</p>}
           </li>)}</ul>
         </details>}
       </DashboardSection>
