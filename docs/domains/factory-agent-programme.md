@@ -45,9 +45,9 @@ Programme Settings → Agreements owns standard agreement versions under existin
 
 ## Portal Contacts
 
-An active Agent with current agreement acceptance can manage a private directory scoped by programme and Agent ID. A contact may keep up to five Malaysian delivery addresses and one default. Archiving removes it from search and checkout selection. Contact operations have no Factory Customer, Affiliate attribution, membership address or customer ownership effects.
+An active Agent with current agreement acceptance can manage two private address books under Contacts. My Addresses uses the existing saved-delivery-address table, including addresses saved by older checkout clients. Customer Contacts keeps the existing customer directory, with up to five Malaysian delivery addresses and one default per contact. Both are scoped by programme and Agent ID. Removal or archival takes an entry out of future selection. Contact operations have no Factory Customer, Affiliate attribution, membership address or customer ownership effects.
 
-Dropshipping can prefill the existing recipient delivery fields from a contact. Orders retain their normal immutable fulfilment snapshots after contact edits or archival. A new recipient can be saved only by explicit choice at submission. FeedX creates the contact within the authoritative order transaction and reuses the request receipt on retries. A contact email does not authorize delivery notifications. Wholesale and Consignment retain the Agent's own saved addresses.
+The shared checkout selector opens My Addresses for Wholesale and Consignment and Customer Contacts for Dropshipping. The Agent may deliberately switch address books, choose an existing recipient, enter delivery details for this order, or explicitly save an entry using the same address editors as Contacts. Saving an entry takes effect immediately and does not submit an order. Older checkout clients can still request an address or contact save with the order. Selection changes the recipient fields used for a fresh shipping quote and the immutable fulfilment snapshot. Buyer identity, payment responsibility, consignment custody and recorded recipient snapshots stay independent of both books. Selecting a saved email does not authorize delivery notifications.
 
 ## Settings And Publication
 
