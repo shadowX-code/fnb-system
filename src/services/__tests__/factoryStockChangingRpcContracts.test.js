@@ -80,12 +80,15 @@ describe("Factory stock-changing trusted RPC contracts", () => {
       range: vi.fn(),
     };
     pageQuery.order.mockReturnValue(pageQuery);
-    pageQuery.range.mockResolvedValue({ data: [], count: 0, error: null });
+    pageQuery.range.mockResolvedValue({ data: [{
+      id: "movement-1", batch_no: "ADJ-QA", batch_count: 1, storage_location_name: "Finished Goods Store",
+      storage_location_count: 1, batch_allocations: [{ batch_balance_id: "batch-1", batch_no: "ADJ-QA", batch_type: "adjustment", quantity: 69 }],
+    }], count: 1, error: null });
     mocks.rpc.mockImplementation((name) => name === "factory_list_product_movements_global_search"
       ? pageQuery
       : Promise.resolve({ data: { stock_in_count: 0, stock_out_count: 0, filtered_skus: [], movement_types: [], categories: [] }, error: null }));
 
-    await factoryService.listProductMovementsPage({
+    const result = await factoryService.listProductMovementsPage({
       filters: { search: "PB-01", dateFrom: "2026-09-01", dateTo: "2026-09-08", category: "11111111-1111-4111-8111-111111111111", movementType: "Dispatch" },
     });
 
@@ -94,6 +97,9 @@ describe("Factory stock-changing trusted RPC contracts", () => {
     }, { count: "exact" });
     expect(mocks.rpc).toHaveBeenCalledWith("factory_product_movements_global_search_summary", {
       p_date_from: "2026-09-01", p_date_to: "2026-09-08", p_search: "PB-01", p_category_id: "11111111-1111-4111-8111-111111111111", p_movement_type: "Dispatch",
+    });
+    expect(result.rows[0]).toMatchObject({
+      batch_no: "ADJ-QA", batch_summary: "ADJ-QA", storage_location_name: "Finished Goods Store", expiry_date: "",
     });
   });
 

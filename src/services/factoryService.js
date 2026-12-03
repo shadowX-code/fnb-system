@@ -7,6 +7,7 @@ import { uploadOptimizedImage } from "../utils/imageUpload.js";
 import { preparePrivateDocument } from "../utils/privateDocumentUpload.js";
 import { productionSopStructure } from "../features/factory/utils/productionSop.js";
 import { sopTotalEstimatedMinutes } from "../features/factory/utils/factoryFormatters.js";
+import { operatorFinishedGoodBatchNo } from "../features/factory/utils/factoryReferences.js";
 import { instrumentFactoryService, traceFactoryRequest } from "../features/factory/utils/factoryRuntimePerformance.js";
 
 function normalizeNumber(value, fallback = 0) {
@@ -710,9 +711,8 @@ function mapProductMovement(row) {
     storage_location_type: allocation.storage_location_type || "",
   })) : [];
   const hasExactBatchMetadata = batchAllocations.length > 0;
-  const singleOperatorBatchNo = batchAllocations.length === 1
-    && batchAllocations[0].batch_type === "production"
-    ? batchAllocations[0].batch_no
+  const singleOperatorBatchNo = batchAllocations.length === 1 && batchAllocations[0].batch_balance_id
+    ? operatorFinishedGoodBatchNo(batchAllocations[0])
     : "";
   const operatorBatchSummary = batchAllocations.length > 1
     ? `${batchAllocations.length} Batches`

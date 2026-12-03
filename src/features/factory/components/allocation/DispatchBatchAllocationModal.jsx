@@ -11,6 +11,7 @@ import { operatorFinishedGoodBatchNo } from "../../utils/factoryReferences.js";
 
 function batchTypeLabel(value) {
   if (value === "adjustment") return "Adjustment";
+  if (value === "transfer") return "Transfer";
   if (value === "legacy_unallocated") return "Legacy / Unallocated";
   return "Production";
 }
@@ -135,7 +136,7 @@ export default function DispatchBatchAllocationModal({ item, sku, batches, unava
           <button className="btn-secondary" type="button" disabled={loading} onClick={() => setQuantities({})}>Clear Allocation</button>
         </div>
 
-        {isStockCheck && unavailableBatches.length ? <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">{unavailableBatches.length} batch balance{unavailableBatches.length === 1 ? " is" : "s are"} excluded: {[...new Set(unavailableBatches.map((batch) => batch.exclusion_reason).filter(Boolean))].join(" · ") || "Storage or reconciliation metadata unavailable"}.</div> : null}
+        {unavailableBatches.length > 0 && <div className="rounded-control border border-border px-3 py-2 type-caption font-semibold text-text-secondary">{unavailableBatches.length} batch balance{unavailableBatches.length === 1 ? " is" : "s are"} excluded: {[...new Set(unavailableBatches.map((batch) => batch.exclusion_reason).filter(Boolean))].join(" · ") || "Storage or reconciliation metadata unavailable"}.</div>}
 
         {error && <AsyncDataSurface error={error} onRetry={errorKind === "load" ? onRetry : undefined} />}
         {!loading && isStale ? <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800"><div>Unable to load the latest batch availability. Showing the last successfully loaded results.</div><button className="mt-2 underline" type="button" onClick={onRetry}>Retry</button></div> : null}

@@ -54,7 +54,12 @@ export default function FactoryProductMovementsPage({ onNotify }) {
   const currentSkuBalanceValue = currentSkuBalanceTypes.length === 1 ? quantity(currentSkuBalanceByType[currentSkuBalanceTypes[0]], currentSkuBalanceTypes[0]) : currentSkuBalanceTypes.length > 1 ? "Mixed" : "—";
   const storageSummary = (row) => Number(row.missing_storage_location_count || 0) > 0 ? "—" : Number(row.storage_location_count || 0) > 1 ? `${Number(row.storage_location_count)} Locations` : row.storage_location_name || "—";
   const batchSummary = (row) => Number(row.batch_count || 0) > 1 ? `${Number(row.batch_count)} Batches` : row.batch_summary || row.batch_no || "—";
-  const expirySummary = (row) => Number(row.batch_count || 0) > 1 ? row.earliest_expiry_date ? `Earliest: ${formatFactoryReadableDate(row.earliest_expiry_date)}` : "—" : formatFactoryReadableDate(row.expiry_date || row.earliest_expiry_date);
+  const expirySummary = (row) => {
+    const batchCount = Number(row.batch_count || 0);
+    const expiry = row.expiry_date || row.earliest_expiry_date;
+    if (expiry) return `${batchCount > 1 ? "Earliest: " : ""}${formatFactoryReadableDate(expiry)}`;
+    return batchCount ? "Not recorded" : "—";
+  };
   const movementColumns = [
     { key: "movement_date", label: "Date", render: (row) => <span className="whitespace-nowrap font-semibold text-text-primary">{formatFactoryDate(row.movement_date)}</span> },
     { key: "movement_type", label: "Type", render: (row) => <Badge tone={row.quantity >= 0 ? "success" : "warning"}>{row.movement_type_label}</Badge> },
@@ -63,7 +68,7 @@ export default function FactoryProductMovementsPage({ onNotify }) {
     { key: "quantity", label: "Qty", render: (row) => <div className={`font-bold ${Number(row.quantity || 0) >= 0 ? "text-emerald-700" : "text-rose-700"}`}>{movementPackagingQtyLabel(row)}</div> },
     { key: "balance", label: "Balance", render: (row) => <div className="font-bold text-text-primary">{movementBalanceLabel(row)}</div> },
     { key: "storage", label: "Storage", render: (row) => <div className="min-w-[135px] max-w-[190px]"><div className="font-semibold leading-5 text-text-primary">{storageSummary(row)}</div>{Number(row.storage_location_count || 0) === 1 && row.storage_location_type ? <div className="text-xs font-medium text-text-secondary">{row.storage_location_type}</div> : null}</div> },
-    { key: "batch_no", label: "Batch", render: (row) => <div className="max-w-[150px] font-semibold text-text-primary">{batchSummary(row)}</div> },
+    { key: "batch_no", label: "Batch", render: (row) => <div className="max-w-[150px] break-words font-semibold text-text-primary">{batchSummary(row)}{row.batch_metadata_diagnostic && <div className="type-caption text-text-secondary">{row.batch_metadata_diagnostic}</div>}</div> },
     { key: "expiry", label: "Expiry", render: (row) => <div className="whitespace-nowrap font-medium text-text-primary">{expirySummary(row)}</div> },
     { key: "source", label: "Source", render: (row) => <div className="min-w-[125px] max-w-[190px]"><div className="font-semibold leading-5 text-text-primary">{row.source_label}</div><div className="break-words text-xs font-medium text-text-secondary">{movementSourceReference(row)}</div></div> },
   ];
