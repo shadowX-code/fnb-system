@@ -75,13 +75,12 @@ export default function AssistedTradeDrawer({ programme, mode, close, completed 
   const paymentMethods = policy?.payment_methods || [];
   const paymentMethod = paymentMethods.includes(paymentChoice) ? paymentChoice : (paymentMethods.length === 1 ? paymentMethods[0] : "");
   const referral = mode === "referral";
-  const fulfilmentRead = useResource(() => factoryService.factoryAgentshipTrade(programme, "trade_fulfilment_options"),
-    referral ? null : programme);
+  const [affiliateCode, setAffiliateCode] = useState("");
+  const fulfilmentRead = useResource(() => factoryService.factoryAgentshipTrade(programme, "trade_fulfilment_options", { mode }),
+    JSON.stringify([programme, mode, attempt]));
   const delivery = fulfilmentRead.data?.delivery;
   const pickup = fulfilmentRead.data?.pickup;
-  const validMethod = referral || method === "delivery" && delivery || method === "pickup" && pickup;
-  const fee = method === "pickup" || method === "delivery" && delivery?.rule === "free" ? 0
-    : method === "delivery" && delivery?.rule === "fixed" ? Number(delivery.fixed_fee) : null;
+  const validMethod = method === "delivery" && delivery || method === "pickup" && pickup;
   const title = consignment ? "Create Consignment" : "Create Order";
   const products = policy?.products || [];
   const message = catalogueMessage(list, agent, context, consignment, search);
@@ -99,28 +98,40 @@ export default function AssistedTradeDrawer({ programme, mode, close, completed 
   else if (consignment && remaining < 0) validation = "Requested quantity exceeds available headroom.";
   else if (consignment && !policy?.headroom && policy?.limit > 0) validation = "No consignment headroom is available.";
   else if ((mode === "wholesale" || dropshipping) && rows.length && count < minimum) validation = `Add ${minimum - count} more packs to meet the order minimum.`;
-  const addressReady = referral || method !== "delivery" || validTradeAddress(address);
-  const canSubmit = !pending && !message && !validation && rows.length > 0 && validMethod && addressReady && Boolean(source) && (!dropshipping || Boolean(paymentMethod));
+  const addressReady = method !== "delivery" || validTradeAddress(address);
+  const fulfilment = method === "pickup" ? { method } : { method,
+    address: Object.fromEntries(Object.entries(address).map(([key, value]) => [key, value.trim()])),
+  };
+  const items = rows.map(p => ({ sku_id: p.sku_id, quantity: Number(p.quantity) }));
+  const intent = { mode, agent_id: agentId, items, fulfilment,
+    ...(referral && { referral_code: affiliateCode.trim() }),
+    ...(dropshipping && { payment_method: paymentMethod }),
+  };
+  const quoteKey = !message && !validation && rows.length > 0 && validMethod && addressReady
+    && (!dropshipping || paymentMethod) && (!referral || affiliateCode.trim())
+    ? JSON.stringify([programme, intent, attempt]) : null;
+  const quote = useResource(() => factoryService.factoryAgentshipTrade(programme, "staff_checkout_quote", intent), quoteKey);
+  const fee = quote.data?.fulfilment?.delivery_fee ?? null;
+  const subtotal = quote.data?.product_subtotal ?? quote.data?.amount ?? cents / 100;
+  const canSubmit = !pending && !!quote.data?.token && Boolean(source);
   async function submit(event) {
     event.preventDefault();
     if (!canSubmit) return;
     const inputs = Object.fromEntries(new FormData(event.currentTarget));
-    const destination = inputs.destination?.trim();
-    const fulfilment = referral ? "Delivery · " + destination : method === "pickup" ? { method } : {
-      method, address: Object.fromEntries(Object.entries(address).map(([key,value]) => [key,value.trim()])),
-    };
-    const data = { mode, agent_id: agentId, source, items: rows.map((p) => ({ sku_id: p.sku_id, quantity: Number(p.quantity) })),
-      fulfilment, notes: inputs.notes };
-    if (dropshipping) data.payment_method = paymentMethod;
-    if (referral) Object.assign(data, { referral_code: inputs.code.trim(), attribution_evidence: inputs.evidence,
-      customer: { name: inputs.name, email: inputs.email, phone: inputs.phone, address:destination } });
+    const data = { ...intent, source, notes: inputs.notes, quote_token: quote.data.token };
+    if (referral) Object.assign(data, { attribution_evidence: inputs.evidence,
+      customer: { name: inputs.name, email: inputs.email, phone: inputs.phone } });
     const fingerprint = JSON.stringify(data);
     if (receipt.current?.fingerprint !== fingerprint) receipt.current = { fingerprint, id: crypto.randomUUID() };
     setPending(true); setError("");
     try {
       const result = await factoryService.factoryAgentshipTrade(programme, "staff_create_trade", { ...data, request_id: receipt.current.id });
       completed(result);
-    } catch (cause) { setError(displayAgentshipError(cause.message)); setPending(false); }
+    } catch (cause) {
+      setError(displayAgentshipError(cause.message));
+      if (cause.code === "PT409" || /review.*before submitting|latest checkout quote/i.test(cause.message)) setAttempt(n => n + 1);
+      setPending(false);
+    }
   }
   return <Drawer title={title} width="xl" eyebrow={salesModes[mode]} onClose={pending ? undefined : close}
     footer={<><button type="button" className="btn-secondary" disabled={pending} onClick={close}>Cancel</button>
@@ -147,27 +158,27 @@ export default function AssistedTradeDrawer({ programme, mode, close, completed 
         error={Boolean(context.error || (!agent && list.error))} retry={() => setAttempt((n) => n+1)} />
       {validation && <p role="status" className="type-body-sm text-danger">{validation}</p>}
       {referral && <DashboardSection title="Affiliate & buyer details" contentClassName="grid gap-3 sm:grid-cols-2">
-        <Field label="Buyer-provided affiliate code"><input name="code" className="control w-full" required maxLength={32} /></Field>
+        <Field label="Buyer-provided affiliate code"><input name="code" className="control w-full" required maxLength={32} value={affiliateCode}
+          onChange={event => setAffiliateCode(event.target.value)} /></Field>
         <Field label="Attribution evidence"><input name="evidence" className="control w-full" required maxLength={1000} /></Field>
         <Field label="Buyer name"><input name="name" className="control w-full" required maxLength={120} /></Field>
         <Field label="Buyer email"><input name="email" type="email" className="control w-full" required maxLength={254} /></Field>
         <Field label="Buyer phone (optional)"><input name="phone" type="tel" className="control w-full" maxLength={32} /></Field>
       </DashboardSection>}
       <DashboardSection title="Shipping & Collection" contentClassName="space-y-3">
-        {referral ? <Field label="Delivery address"><textarea name="destination" className="control w-full" required minLength={5} maxLength={500} /></Field> :
-          <>{fulfilmentRead.loading && <p role="status">Loading fulfilment methods…</p>}
+        <>{fulfilmentRead.loading && <p role="status">Loading fulfilment methods…</p>}
             {fulfilmentRead.error && <p role="alert" className="text-danger">{fulfilmentRead.error}</p>}
-            {fulfilmentRead.data && !delivery && !pickup && <p role="status">Configure Delivery & Pickup Settings in Programme Settings before creating a transaction.</p>}
+            {fulfilmentRead.data && !delivery && !pickup && <p role="status">Configure Shipping & Delivery in Programme Settings before creating a transaction.</p>}
             {!dropshipping && (delivery || pickup) && <SelectField label="Delivery Method" required placeholder="Choose a method" value={method} onChange={setMethod}
               options={[...(delivery ? [{ value:"delivery",label:"Delivery" }] : []), ...(pickup ? [{ value:"pickup",label:"Self Pickup" }] : [])]} />}
             {method === "pickup" && pickup && <Summary values={[[pickup.name, pickup.address], ["Collection hours", pickup.hours], ["Contact", pickup.contact],
               ...(pickup.instructions ? [["Instructions", pickup.instructions]] : [])]} />}
             {method === "delivery" && delivery && <>
               <TradeAddressFields key={agentId || "unselected"} address={address} onChange={setAddress}
-                savedAddresses={dropshipping ? [] : policy?.addresses || []} disabled={pending} />
+                savedAddresses={dropshipping || referral ? [] : policy?.addresses || []} disabled={pending} />
               {!addressReady && <p className="type-caption text-text-secondary">Complete the recipient, address and postcode to continue.</p>}
             </>}
-          </>}
+          </>
         {dropshipping && !delivery && <p role="status">Dropshipping requires enabled delivery.</p>}
         {dropshipping && policy?.state === "ready" && (paymentMethods.length ? <SelectField label="Agent payment method" required
           value={paymentMethod} placeholder="Choose a payment method" onChange={setPaymentChoice}
@@ -176,16 +187,18 @@ export default function AssistedTradeDrawer({ programme, mode, close, completed 
         <Field label="Notes (optional)"><textarea name="notes" className="control w-full" maxLength={1000} /></Field>
       </DashboardSection>
       {policy?.state === "ready" && <DashboardSection title={consignment ? "Stock request summary" : "Financial summary"} contentClassName="space-y-3">
-        {!consignment && !referral && <div>
+        {!consignment && <div>
           <p className="type-caption text-text-secondary">Total payable</p>
           <p className="type-section-title font-bold tabular-nums">{invalid || !rows.length ? "—" :
-            !method ? "Choose a delivery method" : fee == null ? "Awaiting shipping quote" : money((cents + Math.round(fee * 100)) / 100)}</p>
+            !method ? "Choose a delivery method" : fee == null ? "Awaiting shipping quote" : money(subtotal + fee)}</p>
         </div>}
         <Summary values={[
           ["Requested quantity",invalid ? "—" : count + " packs"],
-          [consignment ? "Requested stock value" : "Product subtotal",invalid ? "—" : money(cents / 100)],
-          ...(!referral && method ? [["Delivery fee",fee == null ? "Awaiting quotation" : money(fee)]] : []),
+          [consignment ? "Requested stock value" : "Product subtotal",invalid ? "—" : money(subtotal)],
+          ...(method ? [["Delivery fee",fee == null ? "Awaiting quotation" : money(fee)]] : []),
         ]} />
+        {quote.loading && <p role="status">Calculating shipping…</p>}
+        {quote.error && <p role="alert" className="text-danger">{quote.error}</p>}
         {consignment && <p className="type-caption text-text-secondary">No payment is due on requested stock. Confirmed sales are paid through settlement statements.</p>}
       </DashboardSection>}
       {error && <p role="alert" className="text-danger">{error}</p>}

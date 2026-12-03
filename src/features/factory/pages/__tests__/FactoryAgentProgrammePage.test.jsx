@@ -35,6 +35,10 @@ function read(policy) {
 function renderPage(canManage, can = () => canManage) {
   vi.spyOn(factoryService, "agentFulfilmentSettings").mockResolvedValue({
     revision: 0, delivery_rule: "fixed", fixed_fee: 6, pickup_enabled: true,
+    shipping_profiles: Object.fromEntries(["retail","wholesale","consignment","dropshipping"].map(key => [key, {
+      rule: "fixed", regions: Object.fromEntries(["west_malaysia","sabah","sarawak","labuan"]
+        .map(region => [region, { enabled: true, rate: 6 }])),
+    }])),
     pickup_name: "QA Pickup", pickup_address: "QA address", pickup_hours: "9 am–5 pm", pickup_contact: "QA contact",
   });
   vi.spyOn(factoryService, "agentPaymentSettings").mockResolvedValue({
@@ -309,7 +313,7 @@ it("preserves independent channel rules when saving from another policy tab and 
   expect(within(agentReferral).getByLabelText("Monthly personal sales qualification (qualifying packs)").value).toBe("10");
 
   fireEvent.click(screen.getByRole("tab", { name: "Operations" }));
-  await screen.findByRole("heading", { name: "Delivery & Pickup" });
+  await screen.findByRole("heading", { name: "Shipping & Delivery" });
   expect(await screen.findByText("Quote order number")).toBeTruthy();
   expect(screen.getByText("QA address")).toBeTruthy();
   expect(screen.getByText("QA Bank")).toBeTruthy();
@@ -375,7 +379,7 @@ it("leaves published policy read-only and retains independent Operations editing
   expect(screen.queryByRole("button", { name: /Add proposed terms|Save Draft|Publish Policy/ })).toBeNull();
 
   fireEvent.click(screen.getByRole("tab", { name: "Operations" }));
-  expect(await screen.findByRole("button", { name: "Edit delivery and pickup settings" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Edit Retail shipping profile" })).toBeTruthy();
   expect(await screen.findByRole("button", { name: "Edit payment instructions" })).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Payment Integrations" })).toBeNull();
   expect(payments.readPaymentIntegrationSettings).not.toHaveBeenCalled();

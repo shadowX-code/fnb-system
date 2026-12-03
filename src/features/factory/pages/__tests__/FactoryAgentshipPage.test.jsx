@@ -192,6 +192,7 @@ describe("Factory Agentship operations", () => {
       if (action === "staff_options") return data.agent_id
         ? { state: "ready", policy_version: 2, minimum_wholesale_packs: 10, rank: "Silver", products: [{ sku_id: "pack", name: "Retail pouch", code: "SKU6", unit_price: 10 }] }
         : { policy_available: true, agents: [{ id: "member", name: "QA agent" }] };
+      if (action === "staff_checkout_quote") return { token: "pickup-quote", amount: 100, fulfilment: { delivery_fee: 0 } };
       if (action === "staff_create_trade" || action === "order_detail") return { id: "new", number: "WS-002", status: "submitted" };
       throw Error(action);
     });
@@ -214,9 +215,11 @@ describe("Factory Agentship operations", () => {
     fireEvent.click(within(screen.getByRole("dialog", { name: "Create Order" })).getByRole("button", { name: /^Delivery Method/ }));
     fireEvent.click(screen.getByRole("option", { name: "Self Pickup" }));
     expect(screen.getByText("Factory collection")).toBeTruthy();
+    await waitFor(() => expect(within(screen.getByRole("dialog", { name: "Create Order" })).getByRole("button", { name: "Create Order" }).disabled).toBe(false));
     fireEvent.submit(document.getElementById("assisted-trade"));
     await waitFor(() => expect(trade).toHaveBeenCalledWith("programme", "staff_create_trade", expect.objectContaining({
       agent_id: "member", mode: "wholesale", source: "phone", items: [{ sku_id: "pack", quantity: 10 }], fulfilment: { method: "pickup" },
+      quote_token: "pickup-quote",
     })));
     await screen.findByRole("dialog", { name: "WS-002" });
   });
@@ -297,22 +300,43 @@ describe("Staff trade catalogue states", () => {
     expect(screen.getByText("Remaining headroom").nextSibling.textContent).toBe("15 packs");
   });
 
-  it("uses the buyer delivery address once and keeps referral attribution on submission", async () => {
-    const service = drawer("referral", async (_, action, data) => action === "staff_create_trade" ? { id: "order" }
-      : data.agent_id ? { ...ready, products: [{ ...product, unit_price: 20 }] } : directory);
+  it("quotes the buyer delivery address before submitting the attributed order", async () => {
+    const service = drawer("referral", async (_, action, data) => {
+      if (action === "trade_fulfilment_options") return { delivery: { rule: "quantity" } };
+      if (action === "staff_checkout_quote") return { token: "retail-quote", product_subtotal: 20, fulfilment: { delivery_fee: 4 } };
+      if (action === "staff_create_trade") return { id: "order" };
+      return data.agent_id ? { ...ready, products: [{ ...product, unit_price: 20 }] } : directory;
+    });
     await chooseAgent();
     await addProduct();
     expect(screen.queryByText("Minimum order")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Order source/ }));
     fireEvent.click(screen.getByRole("option", { name: "Phone" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Delivery Method/ }));
+    fireEvent.click(screen.getByRole("option", { name: "Delivery", exact: true }));
     for (const [label, value] of [["Buyer-provided affiliate code","fixture-code"],["Attribution evidence","Buyer message"],
-      ["Buyer name","Test buyer"],["Buyer email","buyer@example.test"],["Delivery address","Fixture address"]]) {
-      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      ["Buyer name","Test buyer"],["Buyer email","buyer@example.test"],["Recipient name","Test buyer"],["Phone","0123456789"],
+      ["Address line 1","Fixture address"],["Postcode","31450"]]) {
+      const input = screen.getByLabelText(label, { exact: true });
+      fireEvent.change(input, { target: { value } });
     }
-    fireEvent.click(screen.getByRole("button", { name: "Create Order" }));
+    if (!document.querySelector('[autocomplete="shipping address-level1"]')) {
+      const state = screen.getByRole("button", { name: /State or federal territory/ });
+      if (!state.textContent.includes("Perak")) {
+        fireEvent.click(state);
+        fireEvent.click(screen.getByRole("option", { name: "Perak" }));
+        fireEvent.click(screen.getByRole("button", { name: /City or town/ }));
+        fireEvent.click(screen.getByRole("option", { name: "Ipoh" }));
+      }
+    }
+    const submit = screen.getByRole("button", { name: "Create Order" });
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    expect(screen.getByText("RM24.00")).toBeTruthy();
+    fireEvent.click(submit);
     await waitFor(() => expect(service).toHaveBeenCalledWith("programme","staff_create_trade",expect.objectContaining({
-      fulfilment:"Delivery · Fixture address", customer:expect.objectContaining({ address:"Fixture address" }),
-      referral_code:"fixture-code", attribution_evidence:"Buyer message",items:[{ sku_id:"pouch",quantity:1 }],
+      fulfilment: { method: "delivery", address: expect.objectContaining({ line1: "Fixture address", postcode: "31450" }) },
+      customer: expect.objectContaining({ name: "Test buyer" }),
+      quote_token:"retail-quote", referral_code:"fixture-code", attribution_evidence:"Buyer message",items:[{ sku_id:"pouch",quantity:1 }],
     })));
   });
 });
