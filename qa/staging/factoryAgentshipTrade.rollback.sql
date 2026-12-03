@@ -1,6 +1,7 @@
 -- Verify only isolated Agentship records and a synthetic Warehouse batch.
 -- All records, movements and audit evidence roll back.
 -- Set feedx.qa_scope to consignment_reconciliation to stop after the consignment lifecycle.
+-- Use consignment_batch_provenance for the same lifecycle via order-driven Warehouse fulfilment.
 begin;
 do $$
 declare
@@ -368,12 +369,64 @@ begin
   end;
   response:=public.factory_agentship_trade_admin(programme,'consignment_approve',jsonb_build_object('request_id',gen_random_uuid(),'id',order_id));
   assert response->>'status'='approved';
-  ship:=public.factory_create_finished_good_dispatch(customer,response->>'number',day,'QA ONLY Agentship',admin_id,
-    jsonb_build_array(jsonb_build_object('finished_good_id',sku,'quantity',20,'allocations',
-      jsonb_build_array(jsonb_build_object('batch_balance_id',batch,'quantity',20)))));
+  if current_setting('feedx.qa_scope',true)='consignment_batch_provenance' then
+    declare
+      detail jsonb;
+      items jsonb;
+      availability jsonb;
+      undated uuid;
+      dated uuid;
+    begin
+      insert into factory_agent_programme.trade_fulfilments(order_id,snapshot,delivery_fee)
+      values(order_id,'{"method":"delivery","delivery_rule":"free","address":{"recipient":"QA only","phone":"0123456789","line1":"QA address","postcode":"50000","city":"Kuala Lumpur","state":"Kuala Lumpur"}}',0);
+      detail:=public.factory_agentship_fulfilment('prepare',order_id);
+      ship:=(detail#>>'{dispatch,id}')::uuid;
+      assert ship is not null and detail->>'progress'='preparing';
+      assert public.factory_agentship_fulfilment('prepare',order_id)#>>'{dispatch,id}'=ship::text;
+      -- Add undated physical stock in a subtransaction to prove that it is
+      -- excluded by the read model AND rejected when posted directly to Save.
+      begin
+        insert into public.factory_finished_good_batch_balances(finished_good_id,storage_location_id,source_type,
+          opening_qty,current_balance,batch_no) values(sku,location,'adjustment',20,20,'QA UNDATED '||suffix)
+          returning id into undated;
+        perform public.factory_adjust_finished_good_balance(sku,20);
+        availability:=public.factory_get_finished_good_batch_availability(sku,ship,day);
+        assert (availability->>'aggregate_balance')::numeric=110;
+        assert (availability->>'missing_expiry_quantity')::numeric=20;
+        assert not exists(select from jsonb_array_elements(availability->'batches') v where v->>'batch_id'=undated::text);
+        items:=jsonb_build_array(jsonb_build_object('finished_good_id',sku,'quantity',20,'allocations',
+          jsonb_build_array(jsonb_build_object('batch_balance_id',undated,'quantity',20))));
+        begin
+          perform public.factory_agentship_fulfilment('save',order_id,jsonb_build_object('updated_at',detail#>>'{dispatch,updated_at}','items',items));
+          raise exception 'An undated Consignment allocation was accepted.';
+        exception when object_not_in_prerequisite_state then
+          assert sqlerrm like '%no expiry date%';
+        end;
+        raise sqlstate 'P9000';
+      exception when sqlstate 'P9000' then null;
+      end;
+      availability:=public.factory_get_finished_good_batch_availability(sku,ship,day);
+      select (candidate->>'batch_id')::uuid into strict dated from jsonb_array_elements(availability->'batches') candidate
+        where (candidate->>'available_qty')::numeric>=20 order by (candidate->>'expiry_date')::date limit 1;
+      assert dated=batch;
+      items:=jsonb_build_array(jsonb_build_object('finished_good_id',sku,'quantity',20,'allocations',
+        jsonb_build_array(jsonb_build_object('batch_balance_id',dated,'quantity',20))));
+      detail:=public.factory_agentship_fulfilment('pack',order_id,jsonb_build_object('updated_at',detail#>>'{dispatch,updated_at}','items',items));
+      assert detail->>'progress'='packed';
+      detail:=public.factory_agentship_fulfilment('complete',order_id,jsonb_build_object(
+        'updated_at',detail#>>'{dispatch,updated_at}','carrier','QA Courier','tracking_reference','QA-CONSIGNMENT'));
+      assert detail->>'progress'='dispatched';
+      assert exists(select from public.factory_product_stock_movements where reference_id=ship and quantity=-20);
+      raise notice 'Isolated Consignment: exact dated allocation, undated rejection, pack and stock-out passed';
+    end;
+  else
+    ship:=public.factory_create_finished_good_dispatch(customer,response->>'number',day,'QA ONLY Agentship',admin_id,
+      jsonb_build_array(jsonb_build_object('finished_good_id',sku,'quantity',20,'allocations',
+        jsonb_build_array(jsonb_build_object('batch_balance_id',batch,'quantity',20)))));
+    perform public.factory_complete_finished_good_dispatch(ship);
+  end if;
   select a.id into strict lot from public.factory_finished_good_dispatch_batch_allocations a
     join public.factory_finished_good_dispatch_items d on d.id=a.dispatch_item_id where d.dispatch_id=ship;
-  perform public.factory_complete_finished_good_dispatch(ship);
   response:=public.factory_agentship_trade_admin(programme,'consignment_detail',jsonb_build_object('id',order_id));
   assert response->>'status'='dispatched' and (response#>>'{consignment_balances,custody_packs}')::int=0;
   begin
@@ -643,7 +696,10 @@ begin
   assert public.factory_agentship_trade_admin(programme,'consignment_close',jsonb_build_object('request_id',gen_random_uuid(),
     'id',order_id))->>'status'='closed';
   assert (public.factory_agentship_trade_admin(programme,'trade_overview','{}')->>'net_sales')::numeric=157;
-  if current_setting('feedx.qa_scope',true)='consignment_reconciliation' then return; end if;
+  if current_setting('feedx.qa_scope',true) in ('consignment_reconciliation','consignment_batch_provenance') then
+    raise notice 'Isolated Consignment: Admin receipt and sales, scheduled issue, payment verification and return passed';
+    return;
+  end if;
   declare
     pickup_snapshot jsonb;
     options jsonb;

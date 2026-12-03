@@ -26,6 +26,9 @@ export function finishedGoodDispatchOperatorError(error, fallback = "Unable to s
     "Packaging SKU is no longer active.",
     "Fulfilment changed in another session.",
     "Available stock no longer covers this order.",
+    "Consignment stock shortage for ",
+    "This batch has no expiry date and cannot be used for Consignment.",
+    "The picking list includes an undated or expired batch.",
     "Packed products and quantities must match the order.",
     "Reopen packing before making changes.",
   ];

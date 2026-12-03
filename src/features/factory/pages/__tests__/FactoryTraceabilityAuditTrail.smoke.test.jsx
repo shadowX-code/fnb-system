@@ -101,6 +101,26 @@ describe("Factory traceability and audit route smoke", () => {
     expect(screen.queryByRole("columnheader", { name: "Raw Material" })).toBeNull();
   });
 
+  it("separates the opening Stock Check from subsequent adjustments and links the exact originating check", () => {
+    const openAuditReference = vi.fn();
+    render(<FactoryNavigationProvider openAuditReference={openAuditReference}>
+      <FinishedGoodBatchTraceabilityModal onClose={vi.fn()} canViewStockChecks batch={{
+        ...batch, batch_type: "adjustment", batch_no: "ADJ-QA-123", original_qty: 30, current_balance: 99,
+        completed_dispatch_qty: 0, manufacturing_date: "", expiry_date: "",
+        positive_adjustment_events: [
+          { event_id: "opening", stock_check_id: "check-1", stock_check_reference: "OPENING-CHECK", opening: true, quantity: 30 },
+          { event_id: "increase", stock_check_id: "check-2", stock_check_reference: "CREDIT-CHECK", opening: false, quantity: 69 },
+        ],
+      }} />
+    </FactoryNavigationProvider>);
+    expect(screen.getByText("Opening Stock Check")).not.toBeNull();
+    expect(screen.getByText("Missing expiry")).not.toBeNull();
+    expect(screen.getAllByText("+69 Packs")).toHaveLength(2);
+    expect(screen.queryByText(/saved history does not fully explain/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "CREDIT-CHECK" }));
+    expect(openAuditReference).toHaveBeenCalledWith(expect.objectContaining({ reference_id: "check-2", reference_type: "product_stock_check" }));
+  });
+
   it("renders Audit Trail detail and clears the visible ledger for a user without View", async () => {
     vi.spyOn(factoryService, "listFactoryListingPage").mockResolvedValue({ rows: [event], summary: { events: 1, today: 1, users: 1, attention_required: 0, module_values: ["Dispatch"], event_values: ["Completed"], user_values: ["Isaac"] }, totalCount: 1, page: 1, pageSize: 20 });
     renderPage(FactoryAuditTrailPage, ["factory_audit_logs.view"]);

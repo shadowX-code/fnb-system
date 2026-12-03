@@ -8,6 +8,7 @@ import MetricCard from "../../../../components/ui/MetricCard.jsx";
 import { CompactSelect, Field, inputClass } from "../FactoryBulkSelectionModal.jsx";
 import { FactoryCellEntity } from "../FactoryTableCell.jsx";
 import FeedXDatePicker from "../FeedXDatePicker.jsx";
+import BatchDateEvidenceFields from "../BatchDateEvidenceFields.jsx";
 import SearchableSelect from "../SearchableSelect.jsx";
 import { factoryService } from "../../../../services/factoryService.js";
 import useFactoryNumberPreview from "../../hooks/useFactoryNumberPreview.js";
@@ -569,12 +570,29 @@ export default function StockCheckModal({ stockType, title, initialValue, stockI
     })() : null}
     {positiveBatchEditor && form.items.find((row) => row.id === positiveBatchEditor.rowId) ? (() => {
       const row = form.items.find((candidate) => candidate.id === positiveBatchEditor.rowId);
+      const newDates = positiveBatchEditor.newDates;
       return <Modal title="Positive Variance Batch" description="Choose an existing valid batch when the counted stock is known to belong to it. Otherwise, approval creates a traceable Reconciliation Batch." size="md" onClose={() => setPositiveBatchEditor(null)} footer={<button className="btn-secondary" type="button" onClick={() => setPositiveBatchEditor(null)}>Close</button>}>
         <div className="space-y-3">
-          <button className={`w-full rounded-xl border px-3 py-3 text-left text-sm ${!row.positive_adjustment_batch_balance_id ? "border-primary bg-primary/5" : "border-border bg-white"}`} type="button" onClick={() => { updateRow(row.id, { positive_adjustment_confirmed: true, positive_adjustment_batch_balance_id: "", positive_adjustment_batch_no: "" }); setPositiveBatchEditor(null); }}><div className="font-bold text-text-primary">Create Reconciliation Batch on approval</div><div className="mt-1 text-xs text-text-secondary">No Production Batch is created. Draft and Submitted checks leave inventory unchanged.</div></button>
+          <button className="btn-secondary w-full justify-start" type="button" aria-expanded={Boolean(newDates)}
+            onClick={() => setPositiveBatchEditor(current => ({ ...current, newDates: current.newDates ? null : {
+              manufacturing: row.adjustment_manufacturing_date || "", expiry: row.adjustment_expiry_date || "", evidence: row.adjustment_date_evidence || "",
+            } }))}>Create Reconciliation Batch on approval</button>
+          {newDates && <div className="space-y-3 rounded-control border border-border p-3">
+            <BatchDateEvidenceFields value={newDates} onChange={value => setPositiveBatchEditor(current => ({ ...current, newDates: value }))} />
+            <button className="btn-primary" type="button"
+              disabled={Boolean((newDates.manufacturing || newDates.expiry) && !newDates.evidence.trim())}
+              onClick={() => {
+                updateRow(row.id, {
+                  positive_adjustment_confirmed: true, positive_adjustment_batch_balance_id: "", positive_adjustment_batch_no: "",
+                  adjustment_manufacturing_date: newDates.manufacturing, adjustment_expiry_date: newDates.expiry,
+                  adjustment_date_evidence: newDates.manufacturing || newDates.expiry ? newDates.evidence.trim() : "",
+                });
+                setPositiveBatchEditor(null);
+              }}>{newDates.manufacturing || newDates.expiry ? "Use Verified Dates" : "Use Unknown Dates"}</button>
+          </div>}
           {positiveBatchEditor.loading ? <div className="text-sm text-text-secondary">Loading valid batches...</div> : null}
           {positiveBatchEditor.error ? <div className="text-sm font-semibold text-rose-700">{positiveBatchEditor.error}</div> : null}
-          {!positiveBatchEditor.loading && !positiveBatchEditor.error && positiveBatchEditor.batches.map((batch) => <button key={batch.batch_balance_id} className={`w-full rounded-xl border px-3 py-3 text-left text-sm ${row.positive_adjustment_batch_balance_id === batch.batch_balance_id ? "border-primary bg-primary/5" : "border-border bg-white"}`} type="button" onClick={() => { updateRow(row.id, { positive_adjustment_confirmed: true, positive_adjustment_batch_balance_id: batch.batch_balance_id, positive_adjustment_batch_no: batch.batch_no, positive_adjustment_batch_source_type: batch.source_type, positive_adjustment_batch_location: batch.storage_location }); setPositiveBatchEditor(null); }}><div className="font-bold text-text-primary">{batch.batch_no}</div><div className="mt-1 text-xs text-text-secondary">{batch.source_type} · {quantity(batch.current_balance, "Packs")} · {batch.storage_location}</div></button>)}
+          {!positiveBatchEditor.loading && !positiveBatchEditor.error && positiveBatchEditor.batches.map((batch) => <button key={batch.batch_balance_id} className={`w-full rounded-xl border px-3 py-3 text-left text-sm ${row.positive_adjustment_batch_balance_id === batch.batch_balance_id ? "border-primary bg-primary/5" : "border-border bg-white"}`} type="button" onClick={() => { updateRow(row.id, { positive_adjustment_confirmed: true, positive_adjustment_batch_balance_id: batch.batch_balance_id, positive_adjustment_batch_no: batch.batch_no, positive_adjustment_batch_source_type: batch.source_type, positive_adjustment_batch_location: batch.storage_location, adjustment_manufacturing_date: "", adjustment_expiry_date: "", adjustment_date_evidence: "" }); setPositiveBatchEditor(null); }}><div className="font-bold text-text-primary">{batch.batch_no}</div><div className="mt-1 text-xs text-text-secondary">{batch.source_type} · {quantity(batch.current_balance, "Packs")} · {batch.storage_location}</div></button>)}
         </div>
       </Modal>;
     })() : null}

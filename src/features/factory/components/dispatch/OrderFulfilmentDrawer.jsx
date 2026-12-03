@@ -8,7 +8,7 @@ import Drawer from "../../../../components/ui/Drawer.jsx";
 import { formatOperationalMoment } from "../../../../lib/dateTime.js";
 import { factoryService } from "../../../../services/factoryService.js";
 import useResource from "../../hooks/useAgentshipResource.js";
-import { formatFactoryDate } from "../../utils/factoryDates.js";
+import { formatFactoryDate, malaysiaBusinessDateInput } from "../../utils/factoryDates.js";
 import { isFactoryPermissionError } from "../../utils/factoryPermissions.js";
 import { FactoryDataSurface, FactoryTable } from "../FactoryDataDisplay.jsx";
 import DispatchBatchAllocationModal from "../allocation/DispatchBatchAllocationModal.jsx";
@@ -58,7 +58,7 @@ function LinkedBatchEditor({ line, sku, dispatch, onClose, onApply }) {
   const load = useResource(() => factoryService.getFinishedGoodBatchAvailability({
     finishedGoodId: line.finished_good_id,
     dispatchId: dispatch.id,
-    dispatchDate: dispatch.dispatch_date,
+    dispatchDate: malaysiaBusinessDateInput(),
   }).catch(error => {
     if (isFactoryPermissionError(error)) return { permissionLimited: true };
     throw error;
@@ -67,7 +67,8 @@ function LinkedBatchEditor({ line, sku, dispatch, onClose, onApply }) {
     ? "Batch availability is hidden by your current role."
     : load.error && "Unable to load the latest batch availability.";
   return <DispatchBatchAllocationModal item={line} sku={sku}
-    batches={load.data?.batches || []} batchAvailable={load.data?.allocatable_batch_balance}
+    batches={load.data?.batches || []} unavailableBatches={load.data?.unavailable_batches || []}
+    batchAvailable={load.data?.allocatable_batch_balance} availableToThisLine={load.data?.available_to_commit}
     loading={load.loading} error={error} errorKind={load.error ? "load" : "permission"}
     autoAllocateOnLoad={!line.allocations?.length} onRetry={() => retry(value => value + 1)}
     onClose={onClose} onApply={onApply} />;
@@ -95,7 +96,13 @@ export default function OrderFulfilmentDrawer({ selection, finishedGoods = [], c
   const handover = available && Boolean(dispatch.packing_verified_at);
   const lines = editedLines || dispatch?.items || [];
   const activeLine = lines.find(line => line.finished_good_id === activeLineId);
-  const fullyAllocated = lines.length > 0 && lines.every(line => dispatchAllocationTotal(line.allocations) === Number(line.quantity));
+  const shortages = order?.stock_shortages || [];
+  const businessDate = malaysiaBusinessDateInput();
+  const checkExpiry = dispatch?.status === "draft" && order?.mode === "consignment";
+  const validPick = batch => !checkExpiry || Boolean(batch.expiry_date && batch.expiry_date >= businessDate);
+  const pickedQuantity = line => dispatchAllocationTotal((line?.allocations || []).filter(validPick));
+  const expiredOrUndatedPick = lines.some(line => (line.allocations || []).some(batch => !validPick(batch)));
+  const fullyAllocated = lines.length > 0 && lines.every(line => pickedQuantity(line) === Number(line.quantity));
   const skuFor = item => finishedGoods.find(sku => sku.id === item.sku_id) || { product_name: item.name, product_code: item.code };
   const activeProduct = order?.items?.find(item => item.sku_id === activeLineId);
 
@@ -150,12 +157,15 @@ export default function OrderFulfilmentDrawer({ selection, finishedGoods = [], c
     try { printFulfilmentSlip(order); } catch (cause) { setError(cause.message); }
   }
 
-  const blockReason = order?.blocked || (packing && !fullyAllocated
+  const blockReason = order?.blocked || ((packing || handover) && shortages.length
+    ? "Resolve the eligible-stock shortage before continuing."
+    : packing && expiredOrUndatedPick ? "Replace the undated or expired batch before verifying packing."
+    : packing && !fullyAllocated
     ? "Allocate the required quantity for every item before verifying packing."
     : handover && !collecting && complete && !courier.trim() ? "Enter the courier before confirming dispatch." : "");
   const allocatedItems = (order?.items || []).filter(item => {
     const line = lines.find(row => row.finished_good_id === item.sku_id);
-    return line && dispatchAllocationTotal(line.allocations) === Number(item.quantity);
+    return line && pickedQuantity(line) === Number(item.quantity);
   }).length;
   const footerActions = order && !order.blocked && (
     !dispatch && can(dispatchScope + "create") ?
@@ -163,13 +173,13 @@ export default function OrderFulfilmentDrawer({ selection, finishedGoods = [], c
       : packing ? <>
         <button type="button" className="btn-secondary" disabled={busy}
           onClick={() => void run("save", { items: pickedLines(lines) })}>Save Draft</button>
-        <button type="button" className="btn-primary" disabled={busy || !fullyAllocated} aria-describedby={blockReason ? blockId : undefined}
+        <button type="button" className="btn-primary" disabled={busy || !fullyAllocated || expiredOrUndatedPick || shortages.length > 0} aria-describedby={blockReason ? blockId : undefined}
           onClick={() => void run("pack", { items: pickedLines(lines) })}>Verify Packing</button>
       </> : handover && (edit || complete) ? <>
         {edit && <button type="button" className="btn-secondary" disabled={busy} onClick={() => void run("reopen")}>Reopen Packing</button>}
         {complete && (collecting && !dispatch.pickup_ready_at
-          ? <button type="button" className="btn-primary" disabled={busy} onClick={() => void run("ready")}>Mark Ready for Collection</button>
-          : <button type="button" className="btn-primary" disabled={busy || (!collecting && !courier.trim())}
+          ? <button type="button" className="btn-primary" disabled={busy || shortages.length > 0} onClick={() => void run("ready")}>Mark Ready for Collection</button>
+          : <button type="button" className="btn-primary" disabled={busy || shortages.length > 0 || (!collecting && !courier.trim())}
             aria-describedby={blockReason ? blockId : undefined}
             onClick={() => void confirmHandover()}>{collecting ? "Confirm Collection" : "Confirm Dispatch"}</button>)}
       </> : null
@@ -197,6 +207,17 @@ export default function OrderFulfilmentDrawer({ selection, finishedGoods = [], c
             action={<button type="button" className="btn-secondary" disabled={busy} onClick={print}>
               <Printer size={15} aria-hidden="true" /> Print Packing Slip
             </button>}>
+            {shortages.length > 0 && <div role="status" className="mb-3 rounded-control border border-border p-3 type-body-sm">
+              <p className="font-semibold text-warning">Not enough stock with verified expiry</p>
+              <ul className="mt-1 space-y-1 text-text-secondary">
+                {shortages.map(item => <li key={item.sku_id}>
+                  {item.code} · {item.required} required · {item.eligible} eligible · {item.shortfall} short
+                  {Number(item.missing_expiry_quantity) > 0 && ` · ${item.missing_expiry_quantity} on hand without expiry`}
+                </li>)}
+              </ul>
+              <p className="mt-1 text-text-secondary">Allocate verified, unexpired stock or resolve the missing dates in Batch Traceability using physical evidence.</p>
+              <button className="btn-secondary mt-2" type="button" disabled={busy} onClick={reload}>Refresh Stock</button>
+            </div>}
             <FactoryDataSurface>
               <FactoryTable mobileLayout="stack" rowKey={item => item.sku_id} rows={order.items || []}
                 emptyTitle="No dispatch items" columns={[
@@ -205,8 +226,8 @@ export default function OrderFulfilmentDrawer({ selection, finishedGoods = [], c
                   </div> },
                   { key: "quantity", label: "Required", align: "right" },
                   { key: "committed", label: "Reserved", align: "right" },
-                  { key: "allocated", label: "Allocated", align: "right", render: item =>
-                    dispatchAllocationTotal(lines.find(line => line.finished_good_id === item.sku_id)?.allocations) },
+                  { key: "allocated", label: checkExpiry ? "Eligible Allocated" : "Allocated", align: "right", render: item =>
+                    pickedQuantity(lines.find(line => line.finished_good_id === item.sku_id)) },
                   ...(dispatch ? [{ key: "allocations", label: "Batches", render: item => {
                     const line = lines.find(row => row.finished_good_id === item.sku_id);
                     return line ? <DispatchAllocationSummary compact item={{ ...line, read_only: !packing }} sku={skuFor(item)}
