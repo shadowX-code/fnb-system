@@ -56,6 +56,7 @@ function ProfileFields({ draft, update, previewQuote, quote, previewError, previ
   const enabledRegions = regions.filter(([key]) => draft.regions[key].enabled);
   return <>
     <SelectField label="Shipping method" options={options(rules)} value={draft.rule} onChange={value => {
+      if (value === draft.rule) return;
       update("rule", value);
       update("regions", Object.fromEntries(regions.map(([key]) => [key, { enabled: draft.regions[key].enabled }])));
     }} />
