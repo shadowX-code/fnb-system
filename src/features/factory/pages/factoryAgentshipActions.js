@@ -30,8 +30,6 @@ export const tradeActions = {
   order_approve: { label: "Approve order" },
   order_reject: { label: "Reject order", fields: [reason] },
   order_cancel: { label: "Cancel order", fields: [reason, { name: "refund_reference", label: "Refund reference (if paid)" }] },
-  order_verify_payment: review("Verify payment", true),
-  order_reject_payment: { ...review("Reject payment evidence", false), action: "order_verify_payment" },
   order_dispatch_link: { label: "Link dispatch", fields: [dispatch] },
   order_tracking_update: { label: "Update delivery tracking", submitLabel: "Save tracking", fields: [
     { name: "courier", type: "courier", required: true },
@@ -55,27 +53,13 @@ export const tradeActions = {
     defaults: { approve: true, restock: false }, fields: [reason],
   },
   consignment_disposition_reject: { ...review("Reject stock adjustment", false, [reason]), action: "consignment_disposition_review" },
-  consignment_settlement_verify_payment: review("Verify settlement payment", true),
-  consignment_settlement_reject_payment: {
-    ...review("Reject settlement evidence", false), action: "consignment_settlement_verify_payment",
-  },
-
 };
 
 export const earningsActions = {
-  earnings_generate: {
-    label: "Generate draft statement",
-    fields: [
-      { name: "agent_id", label: "Agent", type: "select", required: true },
-      { name: "month", label: "Closed month", type: "month", required: true },
-    ],
-  },
   earnings_adjust: {
     label: "Add adjustment",
     fields: [{ name: "amount", label: "Amount (MYR)", type: "number", required: true }, reason],
   },
-  earnings_approve: { label: "Approve statement" },
-  earnings_settle: { label: "Record settlement", fields: [reference] },
 };
 
 export const settlementActions = {
