@@ -55,7 +55,8 @@ begin
     ('statement',array['factory_agents.view','factory_agentship_settlements.approve']),
     ('payout',array['factory_agents.view','factory_agentship_settlements.mark_paid']),
     ('publisher',array['factory_agent_programme.view','factory_agent_programme.publish']),
-    ('warehouse',array['factory_finished_goods_dispatch.view','factory_finished_goods_dispatch.create'])
+    ('warehouse',array['factory_finished_goods_dispatch.view','factory_finished_goods_dispatch.create']),
+    ('warehouse-agent-reader',array['factory_agents.view','factory_finished_goods_dispatch.view','factory_finished_goods_dispatch.edit'])
   ) as roles(label,codes) loop
     subject:=gen_random_uuid();
     subject_email:='rbac-'||subject||'@example.invalid';
@@ -124,7 +125,8 @@ begin
       ('statement','select public.factory_agentship_settlement_admin(%L,%L)',programme::text,'record_reward_transfer'),
       ('payout','select public.factory_agentship_earnings_admin(%L,%L)',programme::text,'earnings_approve'),
       ('publisher','select public.factory_agent_programme_admin_save(%L,%L)','save',programme::text),
-      ('warehouse','select public.factory_agentship_trade_admin(%L,%L)',programme::text,'order_detail')
+      ('warehouse','select public.factory_agentship_trade_admin(%L,%L)',programme::text,'order_detail'),
+      ('warehouse-agent-reader','select public.factory_agentship_trade_admin(%L,%L)',programme::text,'order_dispatch_link')
     ) as c(role_test,statement,arg1,arg2) where c.role_test=fixture.label loop
       begin
         execute sample;
