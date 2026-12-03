@@ -263,7 +263,7 @@ const customerBadges = {
   unlinked: ["Link required", "amber"],
 };
 
-function AgentDetails({ record, programme, manage, busy, error, onClose, onSave, onIssueAgreement, onDecision }) {
+function AgentDetails({ record, programme, manage, canIssueAgreement, canRevealBank, busy, error, onClose, onSave, onIssueAgreement, onDecision }) {
   const [detail, setDetail] = useState(null);
   const [readError, setReadError] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -432,7 +432,7 @@ function AgentDetails({ record, programme, manage, busy, error, onClose, onSave,
             {detail.trade_blocker && <p className="type-body-sm text-text-secondary">{detail.trade_blocker}</p>}
           </div>}
       </FactoryEvidenceSection>
-      <AgentAccountHistory programme={programme} agent={record.id} agentCode={detail?.reference_code || record.reference_code} manage={manage} refresh={refresh} />
+      <AgentAccountHistory programme={programme} agent={record.id} agentCode={detail?.reference_code || record.reference_code} manage={canRevealBank} refresh={refresh} />
       <FactoryEvidenceSection title="Agreement History" headingAs="h3">
         {detail && (
           <div className="space-y-2">
@@ -453,7 +453,7 @@ function AgentDetails({ record, programme, manage, busy, error, onClose, onSave,
                 <p className="mt-2 whitespace-pre-wrap break-words type-body-sm text-text-secondary">{agreement.terms}</p>
               </AdminEvidenceDisclosure>
             )) : <p className="type-body-sm text-text-secondary">No recorded acceptances.</p>}
-            {manage && status !== "terminated" && <button className="btn-secondary" type="button" disabled={busy} onClick={onIssueAgreement}>Issue individual agreement</button>}
+            {canIssueAgreement && status !== "terminated" && <button className="btn-secondary" type="button" disabled={busy} onClick={onIssueAgreement}>Issue individual agreement</button>}
           </div>
         )}
       </FactoryEvidenceSection>
@@ -465,7 +465,11 @@ function AgentDetails({ record, programme, manage, busy, error, onClose, onSave,
 
 export default function FactoryAgentsPage() {
   const { can } = useFactoryPermissions();
-  const manage = can("factory_agents.manage");
+  const manage = can("factory_agents.approve");
+  const canReviewBanks = can("factory_agents.review");
+  const canRevealBank = can("factory_agents.access");
+  const canIssueAgreement = can("factory_agent_programme.publish");
+  const canReviewChange = (row) => row.kind === "bank" ? canReviewBanks : manage;
   const [programme, setProgramme] = useState(null);
   const [tab, setTab] = useState("applications");
   const [search, setSearch] = useState("");
@@ -530,7 +534,7 @@ export default function FactoryAgentsPage() {
     { key: "requested_at", label: "Requested", render: row => formatOperationalMoment(row.requested_at) },
     { key: "actions", label: "Actions", align: "right", render: row => <FactoryRowActions
       onView={() => show("account_change", row)}
-      primaryAction={manage && row.status === "pending" ? { label: "Review", onClick: () => show("account_change", row) } : null} /> },
+      primaryAction={canReviewChange(row) && row.status === "pending" ? { label: "Review", onClick: () => show("account_change", row) } : null} /> },
   ] : [
     { key: "profile", label: "Agent", render: (row) => <div>
       <div className="font-semibold">{agentName(row)}</div>
@@ -565,7 +569,7 @@ export default function FactoryAgentsPage() {
 
   return <div className="space-y-5">
     <PageHeader section="Agentship" title="Agents" description="Review applications and manage programme memberships." />
-    <AdminUnderlineTabs tabs={tabs} value={tab} ariaLabel="Agents sections"
+    <AdminUnderlineTabs tabs={manage || canReviewBanks ? tabs : tabs.filter(item => item.value !== "changes")} value={tab} ariaLabel="Agents sections"
       onChange={(value) => { setTab(value); setPage(1); setSearch(""); setNotice(""); }} />
     <AdminFilterToolbar compact
       search={<AdminSearchField label="Search" placeholder={tab === "changes" ? "Reference, agent or status" : "Reference, name or email"} maxLength={120} value={search}
@@ -599,7 +603,7 @@ export default function FactoryAgentsPage() {
         <FactoryPagination compact page={page} total={data?.total} loading={loading} onPageChange={setPage} />
     </FactoryDataSurface>}
     {modal?.action === "account_change" && <MembershipChangeReview key={modal.record.id} programme={modal.programme}
-      record={modal.record} today={data?.today} manage={manage} onClose={() => setModal(null)}
+      record={modal.record} today={data?.today} manage={canReviewChange(modal.record)} canRevealBank={canRevealBank} onClose={() => setModal(null)}
       onReviewed={action => {
         setModal(null);
         setNotice(action === "approve" ? "Account change approved." : action === "request_evidence" ? "Evidence requested." : "Account change rejected.");
@@ -607,9 +611,9 @@ export default function FactoryAgentsPage() {
       }} />}
     {modal?.action === "review" && <ApplicationReview record={modal.record} programme={modal.programme} manage={manage}
       busy={busy} error={error} onClose={()=>setModal(null)} onSave={save} />}
-    {modal?.action === "view" && <AgentDetails record={modal.record} programme={modal.programme} manage={manage} busy={busy} error={error}
+    {modal?.action === "view" && <AgentDetails record={modal.record} programme={modal.programme} manage={manage} canIssueAgreement={canIssueAgreement} canRevealBank={canRevealBank} busy={busy} error={error}
       onClose={() => setModal(null)} onSave={save} onDecision={show} onIssueAgreement={() => show("issue_agreement", modal.record)} />}
-    {modal?.action === "issue_agreement" && <AgreementModal individual={modal.record} onClose={()=>setModal(null)} onSave={save} busy={busy} error={error}/>}
+    {modal?.action === "issue_agreement" && canIssueAgreement && <AgreementModal individual={modal.record} onClose={()=>setModal(null)} onSave={save} busy={busy} error={error}/>}
     {modal && !["view", "review", "issue_agreement", "account_change"].includes(modal.action) &&
       <DecisionModal key={modal.action+modal.record.id} record={modal.record} action={modal.action}
         onClose={() => setModal(null)} onSave={save} busy={busy} error={error} />}

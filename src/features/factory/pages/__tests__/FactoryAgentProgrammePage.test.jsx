@@ -44,6 +44,8 @@ function renderPage(canManage, can = () => canManage) {
   vi.spyOn(factoryService, "agentPaymentSettings").mockResolvedValue({
     bank_name: "QA Bank", account_holder: "QA Operator", account_number: "1234", instructions: "Quote order number",
   });
+  if (!vi.isMockFunction(factoryService.readAgentshipStorefront))
+    vi.spyOn(factoryService, "readAgentshipStorefront").mockResolvedValue({ channels: { direct: { available: false }, referral: { available: false } }, checks: {} });
   vi.spyOn(payments, "readPaymentIntegrationSettings").mockResolvedValue({
     provider: "billplz", environment: "staging", status: "enabled", hosted_payment: true, available_groups: ["fpx"],
   });
@@ -380,7 +382,7 @@ it("leaves published policy read-only and retains independent Operations editing
 
   fireEvent.click(screen.getByRole("tab", { name: "Operations" }));
   expect(await screen.findByRole("button", { name: "Edit Retail shipping profile" })).toBeTruthy();
-  expect(await screen.findByRole("button", { name: "Edit payment instructions" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Edit payment instructions" })).toBeNull();
   expect(screen.queryByRole("link", { name: "Payment Integrations" })).toBeNull();
   expect(payments.readPaymentIntegrationSettings).not.toHaveBeenCalled();
   expect(screen.queryByRole("tab", { name: "Agreements" })).toBeNull();
@@ -409,4 +411,23 @@ it("edits channel methods in the policy draft and limits menu choices to support
     name: draft.name, legal_entity_id: draft.legal_entity_id, effective_from: draft.effective_from,
     settings: { ...draft.settings, payment_methods: { ...proposed, referral: [] } },
   }));
+});
+
+it("lets a draft editor save but keeps publication behind its own permission", async () => {
+  vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue(read(draft));
+  renderPage(false, key => ["factory_agent_programme.view", "factory_agent_programme.manage"].includes(key));
+
+  expect(await screen.findByRole("button", { name:"Save Draft" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name:"Publish Policy" })).toBeNull();
+});
+
+it("lets a publisher validate a persisted draft without draft editing authority", async () => {
+  vi.spyOn(factoryService, "readAgentProgrammeSettings").mockResolvedValue(read(draft));
+  const command = vi.spyOn(factoryService, "saveAgentProgrammePolicy").mockResolvedValue(draft.id);
+  renderPage(false, key => ["factory_agent_programme.view", "factory_agent_programme.publish"].includes(key));
+
+  fireEvent.click(await screen.findByRole("button", { name:"Publish Policy" }));
+  expect(await screen.findByRole("dialog", { name:"Publish Policy" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name:"Save Draft" })).toBeNull();
+  expect(command).toHaveBeenCalledWith("validate_publication", "programme-1", draft, undefined);
 });

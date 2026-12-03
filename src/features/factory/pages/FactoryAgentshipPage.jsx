@@ -243,28 +243,28 @@ function ConsignmentSettlements({ row, onStatement }) {
   </DashboardSection>;
 }
 
-function Detail({ detailAction, id, programme, refresh, manage, canViewDispatch, canDispatch, onAction, onStatement, onRecordSales, close }) {
+function Detail({ detailAction, id, programme, refresh, allowAction, canDispatch, onAction, onStatement, onRecordSales, close }) {
   const [retry, setRetry] = useState(0);
   const detail = useResource(() => factoryService.factoryAgentshipTrade(programme, detailAction, { id }),
     JSON.stringify([programme, id, refresh, retry]));
   const row = detail.data;
   const isOrder = detailAction === "order_detail";
-  const actions = row ? recordActions(detailAction, row).filter(action => !action.endsWith("dispatch_link") || canViewDispatch) : [];
+  const actions = row ? recordActions(detailAction, row).filter(action => action.endsWith("dispatch_link") || allowAction(action, row)) : [];
   const prepare = canDispatch && structuredFulfilment(row) && row?.fulfilment_eligible !== false;
   const primary = isOrder ? orderPrimary(actions, prepare) : consignmentPrimary(actions, prepare);
   const canRecord = onRecordSales && !isOrder && row?.status === "received" && row.lots?.some(lot => Number(lot.available_quantity)>0);
   const show = (action, extra, canRestock) => onAction(action, row, extra, canRestock);
-  const secondary = actions.filter(action => action !== primary && (!structuredFulfilment(row) || !action.endsWith("dispatch_link")));
+  const secondary = actions.filter(action => action !== primary && allowAction(action, row) && (!structuredFulfilment(row) || !action.endsWith("dispatch_link")));
   return <Drawer title={row ? number(row) : "Record details"} onClose={close} width="lg"
     eyebrow={isOrder ? "Order details" : "Consignment request"}
     status={row && (isOrder ? <OrderBadge row={row} /> : <ConsignmentBadge row={row} />)}
     footer={<><button type="button" className="btn-secondary" onClick={close}>Close</button>
       {canRecord && <button type="button" className="btn-primary" onClick={() => onRecordSales(row)}>Record Sales</button>}
-      {row && <FactoryRowActions primaryAction={primary && (manage || primary === "dispatch") ? {
+      {row && <FactoryRowActions primaryAction={primary ? {
         label: primary === "dispatch" ? prepareLabel(row) : actionLabel(primary,row), onClick: () => show(primary),
-      } : null} secondaryActions={manage ? secondary.map(action => ({
+      } : null} secondaryActions={secondary.map(action => ({
         key: action, label: actionLabel(action,row), onClick: () => show(action), destructive: /_(cancel|reject)$/.test(action),
-      })) : []} />}</>}>
+      }))} />}</>}>
     {detail.loading && <p role="status">Loading details…</p>}
     <LoadingError error={detail.error} retry={() => setRetry(current => current + 1)} />
     {row && <div className="space-y-4">
@@ -302,7 +302,7 @@ function Detail({ detailAction, id, programme, refresh, manage, canViewDispatch,
         <p className="type-body-sm text-text-secondary">{wholesaleReview[row.confirmation_review_reason]?.[1] ||
           (row.fulfilment?.delivery_rule === "manual" && row.delivery_fee == null
             ? "Confirm the shipping fee before confirming the order." : "Review this pending order and confirm it to release it for payment.")}</p>}
-      {!structuredFulfilment(row) && actions.some(action => action.endsWith("dispatch_link")) && <p className="type-body-sm text-text-secondary">
+      {!structuredFulfilment(row) && actions.some(action => action.endsWith("dispatch_link") && allowAction(action, row)) && <p className="type-body-sm text-text-secondary">
         Complete the <a className="underline" href="/factory/warehouse/dispatch">Factory dispatch</a> using {number(row)} as the reference.
       </p>}
       {!!row.retail_receipts?.length && <section><h3 className="type-heading-sm">Wholesale retail sales evidence</h3>
@@ -311,9 +311,9 @@ function Detail({ detailAction, id, programme, refresh, manage, canViewDispatch,
           <p>{receipt.evidence}</p>{receipt.verified_reference && <p>Verified source · {receipt.verified_reference}</p>}{receipt.review_note && <p>{receipt.review_note}</p>}
           {receipt.refunded_packs > 0 && <p>{receipt.refunded_packs} refunded</p>}
           {receipt.refunds?.map(refund => refund.reference_code && <p key={refund.reference_code}>{refund.reference_code} · {refund.packs} packs</p>)}
-          {manage && <div className="flex flex-wrap gap-2">{(receipt.status === "submitted" ? ["retail_approve","retail_reject"] :
-            receipt.status === "approved" && receipt.packs > receipt.refunded_packs ? ["retail_refund"] : []).map(action =>
-              <button type="button" className="btn-secondary" key={action} onClick={() => show(action,{receipt_id:receipt.id})}>{tradeActions[action].label}</button>)}</div>}
+          <div className="flex flex-wrap gap-2">{(receipt.status === "submitted" ? ["retail_approve","retail_reject"] :
+            receipt.status === "approved" && receipt.packs > receipt.refunded_packs ? ["retail_refund"] : []).filter(allowAction).map(action =>
+              <button type="button" className="btn-secondary" key={action} onClick={() => show(action,{receipt_id:receipt.id})}>{tradeActions[action].label}</button>)}</div>
         </li>)}</ul></section>}
       {!!row.lots?.length && <DashboardSection title="Batch Custody" density="compact" presentation="inline">
         <FactoryTable mobileLayout="stack" rows={row.lots} columns={[
@@ -328,8 +328,8 @@ function Detail({ detailAction, id, programme, refresh, manage, canViewDispatch,
       {!isOrder && (["received","closed"].includes(row.status) || row.events?.some(event => event.kind === "sale"))
         && <ConsignmentSettlements row={row} onStatement={onStatement} />}
       <DetailsTable title="Approved adjustments" items={row.adjustments} />
-      <DetailsTable title={detailAction === "order_detail" ? "Returns and adjustments" : "Stock and sales activity"} items={row.events} eventAction={manage ? show : null} />
-      <DetailsTable title="Returns" items={row.returns} eventAction={manage ? show : null} />
+      <DetailsTable title={detailAction === "order_detail" ? "Returns and adjustments" : "Stock and sales activity"} items={row.events} eventAction={show} allowAction={allowAction} />
+      <DetailsTable title="Returns" items={row.returns} eventAction={show} allowAction={allowAction} />
       <AgentshipAuditHistory programme={programme} record={id} kind={isOrder ? "order" : "consignment"} refresh={refresh} />
     </div>}
   </Drawer>;
@@ -408,8 +408,16 @@ function OrderDetailSections({ row, programme }) {
   </>;
 }
 
-function DetailsTable({ title, items, eventAction }) {
+function DetailsTable({ title, items, eventAction, allowAction }) {
   if (!Array.isArray(items) || !items.length) return null;
+  function reviewActions(item) {
+    if (!eventAction || !["submitted", "pending"].includes(item.status)) return [];
+    const orderReturn = ["Returns", "Returns and adjustments"].includes(title);
+    const actions = item.kind === "sale" ? ["consignment_sale_review", "consignment_sale_reject"]
+      : orderReturn ? ["order_return_review", "order_return_reject"] : ["consignment_disposition_review", "consignment_disposition_reject"];
+    if (item.kind === "return" && !orderReturn) actions.splice(1, 0, "consignment_return_no_restock");
+    return actions.filter(action => allowAction(action));
+  }
   return <section className="space-y-2"><h3 className="type-heading-sm">{title}</h3>
     <FactoryTable mobileLayout="stack" rows={items} rowKey={(row) => row.id || row.lot_id || row.sku_id || row.source_id} columns={[
       { key: "record", label: "Record", render: (item) => item.reference_code || item.batch_no || item.label || item.product_name || item.name || item.order_number || item.sku_snapshot?.name || item.snapshot?.sku?.name || label(item.kind || item.mode) },
@@ -426,13 +434,9 @@ function DetailsTable({ title, items, eventAction }) {
       </> }] : []),
       ...(items.some((item) => item.status) ? [{ key: "status", label: "Status", render: (item) => item.status ? <StatusBadge status={label(item.status)} /> : "—" }] : []),
       ...(items.some((item) => item.reason || item.reference || item.policy_version) ? [{ key: "reason", label: "Notes", render: (item) => item.reason || item.reference || item.policy_version && `Policy v${item.policy_version}` || "—" }] : []),
-      ...(eventAction && items.some((item) => ["submitted", "pending"].includes(item.status)) ? [{ key: "actions", label: "Actions", render: (item) => {
-        const type = item.kind;
+      ...(items.some(item => reviewActions(item).length) ? [{ key: "actions", label: "Actions", render: (item) => {
         const orderReturn = ["Returns", "Returns and adjustments"].includes(title);
-        const decisions = type === "sale" ? ["consignment_sale_review", "consignment_sale_reject"]
-          : orderReturn ? ["order_return_review", "order_return_reject"] : ["consignment_disposition_review", "consignment_disposition_reject"];
-        if (type === "return" && !orderReturn) decisions.splice(1, 0, "consignment_return_no_restock");
-        return ["submitted", "pending"].includes(item.status) && <div className="flex flex-wrap gap-2">{decisions.map((action) =>
+        return <div className="flex flex-wrap gap-2">{reviewActions(item).map((action) =>
           <button key={action} className="btn-secondary" type="button" onClick={() => eventAction(action, orderReturn
             ? { adjustment_id: item.id } : { event_id: item.id }, Boolean(item.items?.length && item.items.every((row) => row.lot_id)))}>{tradeActions[action].label}</button>)}</div>;
       } }] : []),
@@ -541,6 +545,16 @@ function TradeWorkspace({ view, onNotify }) {
   const canRecordSales = can("factory_agents.view") && (manage || can("factory_agents.record"));
   const canViewDispatch = can("factory_finished_goods_dispatch.view");
   const canDispatch = canViewDispatch && can("factory_finished_goods_dispatch.create");
+  const canLinkDispatch = canViewDispatch && can("factory_finished_goods_dispatch.edit");
+  const canVerify = can("payment_integrations.verify");
+  const canRestock = can("factory_finished_goods_dispatch.complete");
+  function allowAction(action, row) {
+    if (action.endsWith("dispatch_link")) return canLinkDispatch;
+    if (["order_cancel","consignment_cancel"].includes(action) &&
+      ["submitted","verified"].includes(row?.payment_status ?? row?.payment?.status)) return manage && canVerify;
+    if (["review_order_payment", "order_return_review", "order_return_reject"].includes(action)) return canVerify;
+    return manage;
+  }
   const params = new URLSearchParams(window.location.search);
   const requestedMode = params.get("mode");
   const linkedQueue = params.get("queue");
@@ -663,9 +677,10 @@ function TradeWorkspace({ view, onNotify }) {
     };
   }, [detail, command]);
 
-  async function openRecordAction(action, row, extra, canRestock) {
+  async function openRecordAction(action, row, extra, restockable) {
+    if (action !== "dispatch" && !allowAction(action, row)) return;
     if (extra?.event_id || extra?.adjustment_id || extra?.receipt_id) {
-      open(recordCommand("trade",action,row,extra,canRestock));
+      open(recordCommand("trade",action,row,extra,restockable && canRestock));
       return;
     }
     if (actionLoading) return;
@@ -676,7 +691,7 @@ function TradeWorkspace({ view, onNotify }) {
       const current = recordActions(currentList.detail,latest);
       const dispatch = canDispatch && structuredFulfilment(latest) && latest.fulfilment_eligible !== false
         && current.some(item => item.endsWith("dispatch_link"));
-      if (action === "dispatch" ? !dispatch : !current.includes(action)) {
+      if (action === "dispatch" ? !dispatch : (!current.includes(action) || !allowAction(action, latest))) {
         reload();
         throw Error("This record changed. Choose an action from the updated record.");
       }
@@ -692,7 +707,7 @@ function TradeWorkspace({ view, onNotify }) {
 
   function rowActions(row) {
     const viewDetails = () => { setRowError(""); setDetail({ id: row.id, action: currentList.detail }); };
-    const actions = recordActions(currentList.detail, row).filter(action => !action.endsWith("dispatch_link") || canViewDispatch);
+    const actions = recordActions(currentList.detail, row).filter(action => action.endsWith("dispatch_link") || allowAction(action, row));
     const prepare = canDispatch && structuredFulfilment(row) && row.fulfilment_eligible !== false && actions.some(action => action.endsWith("dispatch_link"));
     const primary = view === "orders" ? orderPrimary(actions, prepare) : consignmentPrimary(actions, prepare);
     const asAction = action => ({ key:action, label:action === "dispatch" ? prepareLabel(row) : actionLabel(action,row),
@@ -701,12 +716,12 @@ function TradeWorkspace({ view, onNotify }) {
       || ["received","closed"].includes(row.status) && row.stock_activity?.sold>0)
       ? [{key:"return_stock",label:"Return Stock",onClick:()=>setReturnOrder(row)}] : [];
     return <FactoryRowActions onView={viewDetails}
-      primaryAction={manage && primary ? asAction(primary) : prepare ? asAction("dispatch") : view==="consignment"
+      primaryAction={primary ? asAction(primary) : prepare ? asAction("dispatch") : view==="consignment"
         && canRecordSales && row.status==="received" && row.stock_activity?.sellable>0 ? {
           key:"record_sales",label:"Record Sales",onClick:()=>setSaleDrawer({order:row,
             agent:records.data?.agents?.find(item=>item.id===row.agent_id) || {id:row.agent_id,name:agent(row)}}),
         } : null}
-      secondaryActions={manage ? [...actions.filter(action => action !== primary && (!structuredFulfilment(row) || !action.endsWith("dispatch_link"))).map(asAction), ...returnAction] : []} />;
+      secondaryActions={[...actions.filter(action => action !== primary && allowAction(action, row) && (!structuredFulfilment(row) || !action.endsWith("dispatch_link"))).map(asAction), ...(manage ? returnAction : [])]} />;
   }
   return <div className="space-y-5">
     <PageHeader section="Agentship" title={pages[view][0]} description={pages[view][1]}
@@ -719,7 +734,7 @@ function TradeWorkspace({ view, onNotify }) {
       tabs={[{value:"activity",label:"Stock Activity"},{value:"returns",label:"Returns"}]} onChange={setConsignmentTab}/>}
     {returnsView ? <ConsignmentReturns key={programme} programme={programme}
       programmes={programmes.data?.programmes || []} onProgramme={setProgramme} manage={manage}
-      canReceive={can("factory_finished_goods_dispatch.complete")} notify={onNotify}/> : <>
+      canReceive={canRestock} canVerify={canVerify} notify={onNotify}/> : <>
     {channelReadiness?.available === false && <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 type-body-sm">
       <StatusBadge status="pending">Checkout unavailable</StatusBadge>
       <span className="text-text-secondary">{label(selectedTab)} storefront orders are currently unavailable.</span>
@@ -846,7 +861,7 @@ function TradeWorkspace({ view, onNotify }) {
     {returnOrder && <CreateConsignmentReturn programme={programme} row={returnOrder} close={()=>setReturnOrder(null)}
       changed={reference=>{setReturnOrder(null);reload();setConsignmentTab("returns");onNotify?.({title:"Return requested",message:reference,tone:"success"});}}/>}
     {detail && programme && !command && !saleDrawer && <Detail detailAction={detail.action} id={detail.id} programme={programme} refresh={refresh}
-      manage={manage} canViewDispatch={canViewDispatch} canDispatch={canDispatch} onAction={openRecordAction}
+      allowAction={allowAction} canDispatch={canDispatch} onAction={openRecordAction}
       onRecordSales={canRecordSales ? row => setSaleDrawer({
         agent:records.data?.agents?.find(item => item.id === row.agent_id) || { id:row.agent_id,name:agent(row) },order:row,
       }) : null}
@@ -875,6 +890,8 @@ function TradeWorkspace({ view, onNotify }) {
 export default function FactoryAgentshipPage({ view, onNotify }) {
   const { can } = useFactoryPermissions();
   if (view === "overview") return <AgentshipOverview />;
-  return view === "settlements" ? <SettlementsWorkspace manage={can("factory_agents.manage")} CommandDialog={CommandDialog}
+  return view === "settlements" ? <SettlementsWorkspace manage={can("factory_agents.manage")} canApprove={can("factory_agentship_settlements.approve")}
+    canVerify={can("payment_integrations.verify")} canRecordPayout={can("factory_agentship_settlements.mark_paid")}
+    canRevealBank={can("factory_agents.access")} CommandDialog={CommandDialog}
     DownloadPaymentSlip={DownloadPaymentSlip} recordCommand={recordCommand} /> : <TradeWorkspace view={view} onNotify={onNotify} />;
 }

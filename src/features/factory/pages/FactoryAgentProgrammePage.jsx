@@ -103,7 +103,7 @@ export default function FactoryAgentProgrammePage() {
   if (!can("factory_agent_programme.view") && can("factory_agents.view")) return <div className="space-y-4">
     <PageHeader section="Agentship" title="Programme Settings" />
     <AdminUnderlineTabs tabs={[agreementsTab]} value="agreements" ariaLabel="Programme settings" onChange={()=>{}} />
-    <ProgrammeAgreements manage={can("factory_agents.manage")} />
+    <ProgrammeAgreements manage={can("factory_agent_programme.publish")} />
   </div>;
   return <PolicySettings />;
 }
@@ -112,7 +112,8 @@ function PolicySettings() {
   const { can } = useFactoryPermissions();
   const manage = can("factory_agent_programme.manage");
   const canViewAgreements = can("factory_agents.view");
-  const canViewPaymentIntegrations = can("roles.view") || can("roles_permissions.view");
+  const canViewPaymentIntegrations = can("payment_integrations.view");
+  const canPublish = can("factory_agent_programme.publish");
   const [data, setData] = useState(null);
   const [programmeId, setProgrammeId] = useState(() => new URLSearchParams(window.location.search).get("programme") || "");
   const [policyId, setPolicyId] = useState("");
@@ -153,6 +154,7 @@ function PolicySettings() {
   const dirty = !!edited && JSON.stringify(edited) !== JSON.stringify(policy);
   const limited = busy || !!recovery;
   const editable = manage && policy && !policy.published_at;
+  const publishable = canPublish && policy && !policy.published_at;
   const onPolicyTab = policyTabs.includes(tab);
   const operationsPolicy = currentPolicy || policy;
   const operationsEntity = operationsPolicy?.legal_entity_id;
@@ -257,29 +259,30 @@ function PolicySettings() {
         <PolicyFields key={policy.id} form={form} setForm={setEdited} data={data} disabled={!editable || limited}
           tab={tab} edited={dirty} dateError={dateError} dateButton={dateButton} clearDateError={() => setDateError("")} />
       </form>}
-      {onPolicyTab && editable && <footer aria-label="Policy actions"
+      {onPolicyTab && (editable || publishable) && <footer aria-label="Policy actions"
         className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3 pb-[env(safe-area-inset-bottom)]">
         <span role="status" className="type-body-sm text-text-secondary">{dirty ? "Unsaved changes" : "No unsaved changes"}</span>
         <div className="flex flex-wrap items-center gap-2">
           {dirty && <button type="button" className="btn-secondary" disabled={limited} onClick={() => setEdited(null)}>Discard changes</button>}
-          <button type="submit" form="programme-policy" className="btn-primary" disabled={limited || !dirty}>Save Draft</button>
-          <button type="button" className="btn-secondary" disabled={limited || dirty}
-            onClick={() => run("validate_publication")}>Publish Policy</button>
+          {editable && <button type="submit" form="programme-policy" className="btn-primary" disabled={limited || !dirty}>Save Draft</button>}
+          {publishable && <button type="button" className="btn-secondary" disabled={limited || dirty}
+            onClick={() => run("validate_publication")}>Publish Policy</button>}
         </div>
       </footer>}
       {tab === "operations" && <div role="tabpanel" aria-label="Operations" className="space-y-3">
         <ProgrammeFulfilmentSettings key={`delivery-${programme.id}`} programme={programme.id} manage={manage} />
-        <ProgrammePaymentSettings key={`payment-${programme.id}`} programme={programme.id} manage={manage} />
+        <ProgrammePaymentSettings key={`payment-${programme.id}`} programme={programme.id}
+          manage={canViewPaymentIntegrations && can("payment_integrations.manage")} />
         <ProgrammeOnlinePayment entity={operationsEntity} canView={canViewPaymentIntegrations}
           entityName={data.operators.find(operator => operator.id === operationsEntity)?.name} />
         <ProgrammeStorefrontSettings key={programme.id} programme={programme.id} manage={canViewAgreements && can("factory_agents.manage")} />
       </div>}
       <AgentshipAuditHistory programme={programme.id} record={onPolicyTab ? policy?.id : null} kind="programme" refresh={policy?.revision} label="Programme audit history" />
       {tab === "agreements" && canViewAgreements && <div role="tabpanel" aria-label="Agreements">
-        <ProgrammeAgreements key={programme.id} programme={programme.id} manage={can("factory_agents.manage")} />
+        <ProgrammeAgreements key={programme.id} programme={programme.id} manage={canPublish} />
       </div>}
     </>}
-    {confirming && <Modal title="Publish Policy" onClose={() => setConfirming(false)} footer={<>
+    {confirming && publishable && <Modal title="Publish Policy" onClose={() => setConfirming(false)} footer={<>
       <button type="button" className="btn-secondary" onClick={() => setConfirming(false)}>Cancel</button>
       <button type="button" className="btn-primary" onClick={() => run("publish")}>Publish Policy</button>
     </>}>

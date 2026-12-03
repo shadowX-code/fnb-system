@@ -1403,3 +1403,7 @@ The Voice incident exposed an interrupted purchase task followed by a valid outl
 ## 2026-11-23 — Native Assistant business answer presentation
 
 A successful Purchase Comparison read contained the complete recorded supplier groups. Voice mistook display metadata for incomplete business evidence. Shared Text and Voice answer preparation now separates execution prose from business facts and caveats. Purchase ranking answers use verified grouped amounts and distinguish incomplete input records from the display of a complete ranking.
+
+### 2026-12-04 Malaysia — Agentship Admin permission separation
+
+Audited Staging role grants, route visibility and the RPCs for membership, payout destinations, payment evidence, settlements, publication and Warehouse fulfilment. Added separate capabilities to canonical Role Management without updating existing role assignments or historical business records. See [Admin RBAC review](docs/audits/agentship-admin-rbac-20261204.md).

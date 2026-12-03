@@ -48,3 +48,7 @@ For a new direct-routed bill, FeedX sends `Bank Code` in Billplz `reference_1_la
 ### Dropshipping
 
 Dropshipping reuses the active Legal Entity merchant configuration. FeedX verifies Agent membership, order ownership and the online payment snapshot before calling the shared worker with the exact agent and order IDs. Billplz receives the agent’s billing details. The recipient snapshot and recipient tracking bearer stay outside the payment flow. The Billplz return opens the authenticated Agent order. Only a validated provider observation can confirm payment. The existing attempt, expiry, late payment and reconciliation safeguards apply.
+
+## Admin permission boundary
+
+Payments owns legal-entity provider configuration grants in Role Management. View Provider Settings exposes provider metadata and online transaction status. Manage Provider Settings authorizes credentials, connection testing, gateway method preferences and receiving bank-transfer instructions where the operator also has Programme View. Verify & Reconcile Payments authorizes provider reconciliation with Provider View, and manual payment evidence and review with Agents View. Generic Role Management permissions carry no payment-provider authority. Worker and signed callback execution use their separate service boundaries.

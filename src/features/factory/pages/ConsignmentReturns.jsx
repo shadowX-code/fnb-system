@@ -109,7 +109,7 @@ export function CreateConsignmentReturn({ programme, row, close, changed }) {
   </Drawer>;
 }
 
-function ReturnDetail({programme,row,locations,action,manage,canReceive,select,close,changed}) {
+function ReturnDetail({programme,row,locations,action,manage,canReceive,canVerify,select,close,changed}) {
   const [notes,setNotes] = useState("");
   const [evidence,setEvidence] = useState("");
   const [condition,setCondition] = useState("");
@@ -123,7 +123,7 @@ function ReturnDetail({programme,row,locations,action,manage,canReceive,select,c
   const receiving = action==="receive" || action==="complete";
   const [checkedBatches,setCheckedBatches] = useState(false);
   const labels = {...actionText,receive:"Record Receipt"};
-  const availableActions = manage ? returnActions(row,canReceive) : [];
+  const availableActions = returnActions(row,manage,canReceive,canVerify);
   const primary = availableActions.find(key=>!["reject","cancel"].includes(key));
   const otherActions = availableActions.filter(key=>key!==primary).map(key=>({
     key,label:actionText[key],onClick:()=>select(key),destructive:["reject","cancel"].includes(key),
@@ -236,15 +236,15 @@ function ReturnDetail({programme,row,locations,action,manage,canReceive,select,c
   </Drawer>;
 }
 
-function returnActions(row,canReceive) {
-  const credit = row.receipts?.some(receipt=>receipt.issued_statement && !receipt.credit_reference) ? ["record_credit"] : [];
-  if (row.status==="requested") return ["approve",...(canReceive && row.method==="drop_off"?["complete"]:[]),"reject","cancel"];
-  if (["awaiting_return","partial"].includes(row.status)) return [...(canReceive?["receive"]:[]),...(row.method==="courier"?["tracking"]:[]),"cancel",...credit];
+function returnActions(row,manage,canReceive,canVerify) {
+  const credit = canVerify && row.receipts?.some(receipt=>receipt.issued_statement && !receipt.credit_reference) ? ["record_credit"] : [];
+  if (manage && row.status==="requested") return ["approve",...(canReceive && row.method==="drop_off"?["complete"]:[]),"reject","cancel"];
+  if (manage && ["awaiting_return","partial"].includes(row.status)) return [...(canReceive?["receive"]:[]),...(row.method==="courier"?["tracking"]:[]),"cancel",...credit];
   return credit;
 }
 const actionText = {approve:"Approve Return",receive:"Receive & Inspect",complete:"Receive & Complete Return",reject:"Reject Return",cancel:"Cancel Remaining Return",record_credit:"Record Accounting Credit",tracking:"Update Tracking"};
 
-export default function ConsignmentReturns({ programme,programmes,onProgramme,manage,canReceive,notify }) {
+export default function ConsignmentReturns({ programme,programmes,onProgramme,manage,canReceive,canVerify,notify }) {
   const [status,setStatus] = useState("");
   const [search,setSearch] = useState("");
   const [agent,setAgent] = useState("");
@@ -290,8 +290,8 @@ export default function ConsignmentReturns({ programme,programmes,onProgramme,ma
         {key:"remaining",label:"Remaining",align:"right",render:row=>total(row.items,"remaining")},
         {key:"status",label:"Status",render:row=><ReturnBadge state={row.status}/>},
         {key:"actions",label:"Actions",render:row=>{
-          const actions=manage?returnActions(row,canReceive).map(action=>({key:action,label:actionText[action],
-            destructive:["reject","cancel"].includes(action),onClick:()=>setSelection({row,action})})):[];
+          const actions=returnActions(row,manage,canReceive,canVerify).map(action=>({key:action,label:actionText[action],
+            destructive:["reject","cancel"].includes(action),onClick:()=>setSelection({row,action})}));
           const primary=actions.find(action=>!action.destructive);
           return <FactoryRowActions onView={()=>setSelection({row,action:null})} primaryAction={primary}
             secondaryActions={actions.filter(action=>action!==primary)}/>;
@@ -300,7 +300,7 @@ export default function ConsignmentReturns({ programme,programmes,onProgramme,ma
         onPrevious={()=>setCursors(current=>current.slice(0,-1))}
         onNext={()=>setCursors(current=>[...current,load.data.next_cursor])}/></FactoryDataSurface>}
     {selection && <ReturnDetail key={selection.row.id+":"+selection.action} programme={programme} {...selection}
-      locations={load.data?.locations || []} manage={manage} canReceive={canReceive}
+      locations={load.data?.locations || []} manage={manage} canReceive={canReceive} canVerify={canVerify}
       select={action=>setSelection({...selection,action})} close={()=>setSelection(null)}
       changed={()=>{setSelection(null);refresh(value=>value+1);notify?.({title:"Return updated",tone:"success"});}}/>}
   </div>;

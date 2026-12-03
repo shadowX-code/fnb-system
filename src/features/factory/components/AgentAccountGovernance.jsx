@@ -64,7 +64,7 @@ export function PayoutDestinationDetails({ programme, bank, version }) {
   </FactoryEvidenceSection>;
 }
 
-export function MembershipChangeReview({ record, programme, today, manage, onClose, onReviewed }) {
+export function MembershipChangeReview({ record, programme, today, manage, canRevealBank, onClose, onReviewed }) {
   const [effective, setEffective] = useState(today);
   const [checked, setChecked] = useState(false);
   const [sameParty, setSameParty] = useState(false);
@@ -124,7 +124,7 @@ export function MembershipChangeReview({ record, programme, today, manage, onClo
       <FactoryEvidenceSection headingAs="h3" title="Proposed Identity">
         <FactoryEvidenceGrid items={identityFields(record.proposed)} />
       </FactoryEvidenceSection>
-    </> : manage && canDecide ? <PayoutDestinationDetails programme={programme} bank={record.proposed} version={record.id} />
+    </> : manage && canDecide ? <PayoutDestinationDetails programme={programme} bank={record.proposed} version={canRevealBank ? record.id : null} />
       : <FactoryEvidenceSection headingAs="h3" title="Requested Account"><FactoryEvidenceGrid items={bankFields(record.proposed)} /></FactoryEvidenceSection>}
     <FactoryEvidenceSection headingAs="h3" title="Review Evidence">
       <FactoryEvidenceGrid items={[

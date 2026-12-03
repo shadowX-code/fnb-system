@@ -88,7 +88,7 @@ export const routeDetails = {
   operations_network: { component: OperationsNetworkPage, permission: "", description: "Read-only network of accessible FeedX modules and recorded operational evidence." },
   hr_dashboard: { component: HrDashboardPage, description: "Scoped People, recruitment and Payroll preparation overview." },
   external_agents: { component: ExternalAgentsPage, permission: "roles.view OR roles_permissions.view", description: "External Agent Gateway connections, credentials and safe access history." },
-  payment_integrations: { component: PaymentIntegrationsPage, permission: "factory_agents.view OR roles.view OR roles_permissions.view", description: "Agentship collections, transactions and provider settings by Legal Entity." },
+  payment_integrations: { component: PaymentIntegrationsPage, permission: "factory_agents.view OR payment_integrations.view", description: "Agentship collections, transactions and provider settings by Legal Entity." },
   marketing_creators: { component: CreatorsPage, permission: "marketing_workspace.access AND marketing_creators.view", description: "Creator relationships, collaborations, post records and performance evidence." },
   marketing_ads: { component: MarketingAdsPage, permission: "marketing_workspace.access AND marketing_ads.view", description: "Brand Ad Accounts and verified Meta advertising performance." },
   marketing_crm_legacy: { component: MarketingOutreachPage, props: { section: "legacy" }, permission: "marketing_workspace.access AND marketing_campaigns.view OR marketing_workspace.access AND marketing_audience.view", description: "Compatibility entry for existing CRM bookmarks." },
