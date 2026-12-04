@@ -1515,6 +1515,8 @@ components:
             quantity: { type: [number, string] }
             unit: { type: string }
             type: { type: string }
+            sachets_per_pack: { type: integer, minimum: 1 }
+            grams_per_sachet: { type: integer, minimum: 1 }
         images:
           type: array
           maxItems: 8
