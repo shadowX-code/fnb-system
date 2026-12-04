@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FeedX Agent Portal API
-  version: 1.29.0
+  version: 1.30.0
   description: FeedX gateway for the unified Idamans Agent Portal. Requests originate from the portal server. Existing onboarding and catalogue operations remain compatible.
 servers:
   - url: https://ujkzdaaadnvcfayuldmh.supabase.co/functions/v1/agent-portal-v1/{programme}
@@ -1496,6 +1496,36 @@ components:
             rank_qualification: { type: boolean }
             rebate: { type: boolean }
         available_modes: { type: array, items: { enum: [wholesale, consignment, referral, dropshipping] } }
+    ProductPresentation:
+      type: object
+      description: Current Finished Goods marketing presentation for eligible catalogue products. Image URLs are short-lived and must not be saved in carts or order records.
+      required: [names, packaging, images]
+      properties:
+        names:
+          type: object
+          properties:
+            default: { type: string }
+            en: { type: string }
+            ms: { type: string }
+            zh: { type: string }
+        packaging:
+          type: object
+          properties:
+            variant: { type: string }
+            quantity: { type: [number, string] }
+            unit: { type: string }
+            type: { type: string }
+        images:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            required: [url, width, height, primary]
+            properties:
+              url: { type: string, format: uri }
+              width: { type: integer, minimum: 1, maximum: 1200 }
+              height: { type: integer, minimum: 1, maximum: 1200 }
+              primary: { type: boolean }
     ProductPage:
       type: object
       required: [items, next_cursor, currency, policy_version, priced_at]
@@ -1514,6 +1544,7 @@ components:
               code: { type: [string, 'null'] }
               name: { type: string }
               reference_price: { type: [number, 'null'] }
+              presentation: { $ref: '#/components/schemas/ProductPresentation' }
               packaging:
                 type: object
                 properties:

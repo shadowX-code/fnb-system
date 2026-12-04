@@ -5,9 +5,10 @@ import MetricCard from "../../../components/ui/MetricCard.jsx";
 import Badge from "../../../components/ui/Badge.jsx";
 import TagList from "../../../components/ui/TagList.jsx";
 import { FactoryTable } from "../components/FactoryDataDisplay.jsx";
+import FactoryFinishedGoodImages from "../components/finishedGoods/FactoryFinishedGoodImages.jsx";
 import { money } from "../utils/factoryFormatters.js";
 
-export default function FactoryFinishedGoodDetailModal({ product, productions, movements, productionCosts, onClose, formatBalance, formatDate, formatQuantity, productionBatchReference, productionJobOrderReference }) {
+export default function FactoryFinishedGoodDetailModal({ product, productions = [], movements = [], productionCosts = [], canEditImages = false, historyNotice, onClose, formatBalance, formatDate, formatQuantity, productionBatchReference, productionJobOrderReference }) {
   const productKey = String(product.product_name || "").toLowerCase();
   const productProductions = productions.filter((row) => String(row.product_name || "").toLowerCase() === productKey);
   const productMovements = movements.filter((row) => row.finished_good_id === product.id || String(row.product_name || "").toLowerCase() === productKey);
@@ -22,6 +23,8 @@ export default function FactoryFinishedGoodDetailModal({ product, productions, m
   return (
     <Modal title={product.product_name} description="Finished goods stock, production and movement detail" onClose={onClose} size="2xl">
       <div className="space-y-4">
+        <FactoryFinishedGoodImages key={product.id} sku={product.id} canEdit={canEditImages} />
+        {historyNotice || <>
         <section aria-label="Finished Good Tags"><h3 className="mb-2 text-xs text-text-secondary">Tags</h3><TagList tags={product.tags} /></section>
         <div className="grid gap-3 md:grid-cols-4">
           <MetricCard icon={PackageCheck} label="Current Balance" value={formatBalance(product)} helper={product.product_code || "Packaging SKU"} />
@@ -53,6 +56,7 @@ export default function FactoryFinishedGoodDetailModal({ product, productions, m
             { key: "operator_name", label: "Operator", render: (row) => row.operator_name || "—" },
           ]} rows={batchRows} emptyTitle="No batch history" emptyDescription="Complete production with a batch number to populate batch history." />
         </Card>
+        </>}
       </div>
     </Modal>
   );

@@ -1,3 +1,4 @@
+import { catalogueWithProductPresentation } from "./cataloguePresentation.mjs";
 import { paymentService } from "../_shared/paymentService.mjs";
 import { idamansPaymentReturnUrl } from "../_shared/paymentEnvironment.mjs";
 import { createClient, type AdminUserAttributes } from "https://esm.sh/@supabase/supabase-js@2.105.4";
@@ -138,7 +139,10 @@ Deno.serve(createPortalHandler({
     }
     if (String(result.code) === "200") return "partial";
   },
-  command: (parameters: Record<string, unknown>) => service!.rpc("factory_agent_portal_v1", parameters),
+  command: async (parameters: Record<string, unknown>) => {
+    const result = await service!.rpc("factory_agent_portal_v1", parameters);
+    return ["catalogue", "pricing"].includes(String(parameters.p_action)) ? catalogueWithProductPresentation(result, service) : result;
+  },
   commerce: (parameters: Record<string, unknown>) => service!.rpc("factory_agentship_portal", parameters),
   verifyStorefront: verifyStagingWorkload,
   verifyRecipientDelivery: verifyStagingWorkload,
@@ -146,5 +150,8 @@ Deno.serve(createPortalHandler({
   startStorefrontPayment: payments?.start,
   startDropshippingPayment: payments ? (programme: string, agentOrder: {id: string; agent_id: string}) =>
     payments.start(programme, null, null, false, null, false, agentOrder) : undefined,
-  storefront: (parameters: Record<string, unknown>) => service!.rpc("factory_agent_referral_storefront", parameters),
+  storefront: async (parameters: Record<string, unknown>) => {
+    const result = await service!.rpc("factory_agent_referral_storefront", parameters);
+    return parameters.p_action === "catalogue" ? catalogueWithProductPresentation(result, service) : result;
+  },
 }));
