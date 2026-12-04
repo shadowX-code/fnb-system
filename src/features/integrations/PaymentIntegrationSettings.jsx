@@ -192,6 +192,7 @@ export default function PaymentIntegrationSettings({ configured, environment, ca
 
   const configuredLabel = configured.integration_id ? "Configured" : "Not configured";
   const checkoutAction = configured.enabled ? "disable" : "enable";
+  const livePreparation = environment === "production";
   return <>
     {error && !editing && <p role="alert" className="type-body-sm text-danger">{error}</p>}
     <AdminSettingsSection title="Provider Connection" action={canManage && <>
@@ -202,7 +203,7 @@ export default function PaymentIntegrationSettings({ configured, environment, ca
         trigger={({ toggle, ariaLabel }) => <button type="button" className="icon-btn" title={ariaLabel} aria-label={ariaLabel}
           aria-haspopup="menu" aria-expanded={moreOpen} onClick={toggle}><Ellipsis size={18} aria-hidden="true" /></button>}>
         <div role="menu" aria-label="Provider actions">
-          <button type="button" role="menuitem" disabled={Boolean(busy) || (!configured.enabled && (!configured.verified_at || !configured.active))}
+          <button type="button" role="menuitem" disabled={Boolean(busy) || (!configured.enabled && (livePreparation || !configured.verified_at || !configured.active))}
             onClick={() => { setMoreOpen(false); setConfirmation(checkoutAction); }}>
             {configured.enabled ? "Disable Online Checkout" : "Enable Online Checkout"}
           </button>
@@ -223,10 +224,11 @@ export default function PaymentIntegrationSettings({ configured, environment, ca
         </div>
         <div className="min-w-0 border-t border-border pt-3 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
           <AdminDetailGrid items={[
-            ["Environment",environment === "staging" ? "Staging · Sandbox" : null],
+            ["Environment",livePreparation ? "Production · Live" : environment === "staging" ? "Staging · Sandbox" : null],
             ["Collection ID",configured.merchant_reference],["Credentials",configuredLabel],
             ["Last verified",configured.verified_at && formatOperationalMoment(configured.verified_at)],
-            ["Online checkout",<Badge tone={configured.enabled ? "success" : "neutral"}>{configured.enabled ? "Enabled" : "Disabled"}</Badge>],
+            ["Online checkout",<Badge tone={configured.enabled ? "success" : "neutral"}>
+              {configured.enabled ? "Enabled" : livePreparation ? "Awaiting activation approval" : "Disabled"}</Badge>],
           ]} />
         </div>
       </div>
@@ -243,12 +245,14 @@ export default function PaymentIntegrationSettings({ configured, environment, ca
         <fieldset className="grid gap-3" disabled={Boolean(busy)}>
           <AdminFormField label="Collection ID" required><input className="control w-full" name="merchant_reference" required maxLength={64}
             defaultValue={configured.merchant_reference || ""} /></AdminFormField>
-          <AdminFormField label="Sandbox API key" required><input className="control w-full" name="api_key" type="password"
+          <AdminFormField label={livePreparation ? "Live API key" : "Sandbox API key"} required><input className="control w-full" name="api_key" type="password"
             autoComplete="new-password" required minLength={16} maxLength={160} /></AdminFormField>
           <AdminFormField label="X Signature key" required><input className="control w-full" name="signing_key" type="password"
             autoComplete="new-password" required minLength={16} maxLength={160} /></AdminFormField>
         </fieldset>
-        <p className="type-caption text-text-secondary">Saving credentials requires a new connection test before checkout can be enabled.</p>
+        <p className="type-caption text-text-secondary">{livePreparation
+          ? "Save the Live keys, then test the connection to verify the collection and discover its payment methods."
+          : "Saving credentials requires a new connection test before checkout can be enabled."}</p>
         {error && <p role="alert" className="type-body-sm text-danger">{error}</p>}
       </form>
     </Modal>}

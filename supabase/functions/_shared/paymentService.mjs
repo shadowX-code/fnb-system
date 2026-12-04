@@ -3,14 +3,14 @@ import { billplzAdapter } from "./billplzAdapter.mjs";
 export const paymentId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 const adapters = { billplz: billplzAdapter };
-function getAdapter(terms, send, report) {
-  if (!Object.hasOwn(adapters, terms.provider)) throw Error("Unknown payment provider");
-  return adapters[terms.provider](terms, send, report);
-}
-
-/** @param {{callbackBase?: string, makeReturnUrl?: (code: string | null, publicShop: boolean, corporate: boolean, agentOrder?: { id: string }) => string, describeOrder?: (orderNumber: string) => string, send?: typeof fetch, reportCallbackRejection?: (attemptId: string, reason: string) => void}} [options] */
+/** @param {{environment?: string, callbackBase?: string, makeReturnUrl?: (code: string | null, publicShop: boolean, corporate: boolean, agentOrder?: { id: string }) => string, describeOrder?: (orderNumber: string) => string, send?: typeof fetch, reportCallbackRejection?: (attemptId: string, reason: string) => void}} [options] */
 export function paymentService(rpc, options = {}) {
-  const { callbackBase, makeReturnUrl, describeOrder, send = fetch, reportCallbackRejection } = options;
+  const { environment = "staging", callbackBase, makeReturnUrl, describeOrder, send = fetch, reportCallbackRejection } = options;
+  function getAdapter(terms, report) {
+    if (terms.environment !== environment) throw Error("Payment environment mismatch");
+    if (!Object.hasOwn(adapters, terms.provider)) throw Error("Unknown payment provider");
+    return adapters[terms.provider](terms, send, report);
+  }
   async function worker(action, data) {
     const { data: result, error } = await rpc(action, data);
     if (error) throw Object.assign(Error("Payment authority rejected the request"), { code: error.code });
@@ -24,7 +24,7 @@ export function paymentService(rpc, options = {}) {
   }
   async function reconcile(terms, candidateBill, { failed = false, close = false, confirmationSource = "reconciliation" } = {}) {
     const id = candidateBill ?? terms.provider_id;
-    const adapter = getAdapter(terms, send);
+    const adapter = getAdapter(terms);
     const observation = await adapter.read(id, failed ? "failed" : undefined);
     if (observation.state !== "paid" && observation.state !== "closed" &&
         (close || new Date(terms.due_at).getTime() <= Date.now())) {
@@ -50,7 +50,7 @@ export function paymentService(rpc, options = {}) {
     try {
       const terms = verifiedTerms ?? await worker("test", { integration_id });
       if (terms.revision !== claim.revision) throw Error("Payment configuration changed");
-      const catalog = await getAdapter(terms, send).discoverMethods({ verifyCollection: !verifiedTerms });
+      const catalog = await getAdapter(terms).discoverMethods({ verifyCollection: !verifiedTerms });
       await worker("methods_finish", { ...scope, catalog });
       return { methods_sync: "synced" };
     } catch {
@@ -68,7 +68,7 @@ export function paymentService(rpc, options = {}) {
         await worker("observe", { attempt_id: terms.attempt_id, state: "retryable" });
         return { state: "unavailable" };
       }
-      const adapter = getAdapter(terms, send);
+      const adapter = getAdapter(terms);
       try {
         const result = await worker("observe", await adapter.create({
           callbackUrl: callbackBase + "/" + terms.attempt_id,
@@ -84,7 +84,7 @@ export function paymentService(rpc, options = {}) {
     },
     async callback(request, attempt_id) {
       const terms = await worker("inspect", { attempt_id });
-      const event = await getAdapter(terms, send, reason => reportCallbackRejection?.(attempt_id, reason)).authenticateCallback(request);
+      const event = await getAdapter(terms, reason => reportCallbackRejection?.(attempt_id, reason)).authenticateCallback(request);
       if (!event) return false;
       if (terms.state === "paid" || terms.state === "review") return true;
       await reconcile(terms, event.providerId, { failed: event.failed, confirmationSource: "signed_callback" });
@@ -92,7 +92,7 @@ export function paymentService(rpc, options = {}) {
     },
     async test(integration_id) {
       const terms = await worker("test", { integration_id });
-      await getAdapter(terms, send).testConnection();
+      await getAdapter(terms).testConnection();
       await worker("test_finish", { integration_id, revision: terms.revision });
       return { verified: true, ...await syncMethods(integration_id, { verifiedTerms: terms }) };
     },

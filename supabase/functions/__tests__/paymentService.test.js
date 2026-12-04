@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { billplzAdapter, billplzCallback } from "../_shared/billplzAdapter.mjs";
 import { billplzPaymentMethods } from "../_shared/billplzMethods.mjs";
+import { idamansPaymentReturnUrl, paymentDeployment } from "../_shared/paymentEnvironment.mjs";
 import { paymentService } from "../_shared/paymentService.mjs";
 
 const attempt = "d977f4e3-e0e2-43a3-8454-379b269bfb81";
@@ -13,10 +14,10 @@ const terms = {
 const bill = { id: "QAtest1", collection_id: "qa-collection", reference_1: attempt, amount: 1790, paid_amount: 0,
   paid: false, state: "due", url: "https://www.billplz-sandbox.com/bills/QAtest1" };
 
-function service(send, input = terms) {
+function service(send, input = terms, environment = "staging") {
   const rpc = vi.fn(async (action, data) => ({ data: action === "observe" ? { state: data.state, hosted_url: data.hosted_url } : input }));
   return { rpc, payments: paymentService(rpc, {
-    send, callbackBase: "https://staging.example.test/callback",
+    environment, send, callbackBase: "https://staging.example.test/callback",
     makeReturnUrl: code => "https://shop.example.test/shop?ref=" + code,
     describeOrder: number => "Test order " + number,
   }) };
@@ -41,7 +42,7 @@ describe("Billplz sandbox payment authority", () => {
     expect(options.body.get("deliver")).toBe("false");
     expect(options.body.toString()).not.toContain("private-secret");
     expect(rpc).toHaveBeenCalledWith("observe", expect.objectContaining({ state: "pending", currency: "MYR" }));
-    expect(() => billplzAdapter({ ...terms, environment: "production" })).toThrow();
+    expect(() => billplzAdapter({ ...terms, environment: "preview" })).toThrow();
   });
 
   it("pairs collection-enabled methods with supported active retail gateway codes", () => {
@@ -148,6 +149,62 @@ describe("Billplz sandbox payment authority", () => {
     const closed = service(vi.fn().mockResolvedValueOnce(Response.json(bill)).mockResolvedValueOnce(Response.json({})),
       { ...terms, provider_id: bill.id, due_at: "2026-12-01T00:00:00Z" });
     expect((await closed.payments.reconcile(attempt)).state).toBe("closed");
+  });
+});
+
+describe("Billplz Live preparation", () => {
+  const liveTerms = { ...terms, environment: "production", merchant_reference: "kncwbv2w", provider_id: bill.id };
+  const liveBill = { ...bill, collection_id: "kncwbv2w", url: "https://www.billplz.com/bills/QAtest1" };
+
+  it("binds known projects and generates same-environment private return routes", () => {
+    expect(paymentDeployment("https://oyfobxdoyfuzsodogpgs.supabase.co").environment).toBe("production");
+    expect(paymentDeployment("https://ujkzdaaadnvcfayuldmh.supabase.co").environment).toBe("staging");
+    expect(paymentDeployment("https://other.supabase.co")).toBeNull();
+    expect(idamansPaymentReturnUrl("production", "a+b", true, true)).toBe("https://idamans.com/track?ref=a%2Bb&payment=return");
+    expect(idamansPaymentReturnUrl("production", null, false, false, { id:attempt }))
+      .toBe("https://agent.idamans.com/portal/orders?id=" + attempt + "&payment=return");
+    expect(idamansPaymentReturnUrl("staging", "ref", true, true)).toBe("https://idamans-staging.vercel.app/track?ref=ref&payment=return");
+  });
+
+  it("discovers methods on the Live endpoint and excludes Sandbox methods and redirects", async () => {
+    const method = code => ({ code, name:code, active:true });
+    const send = vi.fn().mockImplementationOnce(async () => Response.json({ id:"kncwbv2w" }))
+      .mockImplementationOnce(async () => Response.json({ payment_methods:[method("fpx"), method("BP-FKR01"), method("faker")] }))
+      .mockImplementationOnce(async () => Response.json({ payment_gateways:[
+        { code:"MB2U0227", category:"fpx", active:true }, { code:"BP-FKR01", category:"fpx", active:true },
+      ] }))
+      .mockImplementationOnce(async () => Response.json(liveBill))
+      .mockImplementationOnce(async () => Response.json({ ...liveBill, url:bill.url }));
+    const adapter = billplzAdapter(liveTerms, send);
+    const result = await adapter.discoverMethods();
+    expect(result.methods.map(row => row.code)).toEqual(["fpx"]);
+    expect(result.checkout.map(row => row.code)).toEqual(["MB2U0227"]);
+    await expect(adapter.read(bill.id)).resolves.toMatchObject({ hosted_url:liveBill.url });
+    await expect(adapter.read(bill.id)).rejects.toThrow("Unexpected hosted payment URL");
+    expect(send.mock.calls.map(([url]) => url)).toEqual([
+      "https://www.billplz.com/api/v3/collections/kncwbv2w", "https://www.billplz.com/api/v3/collections/kncwbv2w/payment_methods",
+      "https://www.billplz.com/api/v4/payment_gateways", "https://www.billplz.com/api/v3/bills/" + bill.id,
+      "https://www.billplz.com/api/v3/bills/" + bill.id,
+    ]);
+    expect(send.mock.calls.every(([, request]) => request.method === "GET" && request.redirect === "error")).toBe(true);
+    send.mockClear();
+    await expect(service(send, terms, "production").payments.test("integration")).rejects.toThrow("environment mismatch");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("checks Live callback signatures before reading and keeps replay and reconciliation distinct", async () => {
+    const paid = { ...liveBill, paid:true, state:"paid", paid_amount:1790, paid_at:"2026-12-04 09:00:00 +0800" };
+    const send = vi.fn(async () => Response.json(paid));
+    const { payments, rpc } = service(send, liveTerms, "production");
+    const fields = { id:bill.id, collection_id:"kncwbv2w", amount:"1790", paid:"true" };
+    expect(await payments.callback(await callback(fields, { amount:"10" }), attempt)).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(await payments.callback(await callback(fields), attempt)).toBe(true);
+    expect(rpc).toHaveBeenLastCalledWith("observe", expect.objectContaining({ state:"paid", confirmation_source:"signed_callback" }));
+    expect(await service(send, { ...liveTerms, state:"paid" }, "production").payments.callback(await callback(fields), attempt)).toBe(true);
+    expect(send).toHaveBeenCalledTimes(1);
+    await payments.reconcile(attempt, "integration");
+    expect(rpc).toHaveBeenLastCalledWith("observe", expect.objectContaining({ state:"paid", confirmation_source:"reconciliation" }));
   });
 });
 

@@ -19,7 +19,7 @@ const verified = { id:"payment", number:"ID-1", programme_id:"programme", order_
 const submitted = { id:"evidence", number:"AG-CS-1", programme_id:"programme", settlement_id:"statement", channel:"consignment",
   status:"submitted", kind:"payment", method:"bank_transfer", amount:80 };
 
-function mount(path = "/factory/agent-programme/payments", provider = true, configured = entity, verify = false) {
+function mount(path = "/factory/agent-programme/payments", provider = true, configured = entity, verify = false, environment = "staging") {
   window.history.replaceState(null,"",path);
   const monitor = vi.spyOn(payments,"readAgentshipPayments").mockImplementation(async (action,input) => {
     if (action === "entities") return [entity];
@@ -29,7 +29,7 @@ function mount(path = "/factory/agent-programme/payments", provider = true, conf
     throw Error(action);
   });
   vi.spyOn(payments,"readPaymentIntegrationSettings").mockImplementation(async (action, input) => ({
-    can_manage:true,environment:"staging",entities:[{
+    can_manage:true,environment,entities:[{
       ...configured, ...(action === "save_methods" && { checkout_gateway_codes:input.codes, revision:2 }),
     }, ...(!input ? [{ id:"secondary",name:"Another Legal Entity" }] : [])],
   }));
@@ -58,6 +58,18 @@ it("keeps the legacy link on Settings and renders empty credential inputs only i
   expect([...document.querySelectorAll('input[type="password"]')].map(field => field.value)).toEqual(["",""]);
   fireEvent.click(screen.getByRole("button",{ name:"Cancel" }));
   expect(document.querySelector('input[type="password"]')).toBeNull();
+});
+
+it("labels Live credentials, omits the simulator and blocks checkout activation during preparation", async () => {
+  mount("/system/settings/payment-integrations", true, { ...entity, enabled:false, merchant_reference:"kncwbv2w" }, false, "production");
+  expect(await screen.findByText("Production · Live")).toBeTruthy();
+  expect(screen.getByText("Awaiting activation approval")).toBeTruthy();
+  expect(screen.queryByText("Sandbox Simulator")).toBeNull();
+  fireEvent.click(screen.getByRole("button",{ name:"More Actions" }));
+  expect(screen.getByRole("menuitem",{ name:"Enable Online Checkout" }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button",{ name:"Edit Credentials" }));
+  expect(screen.getByLabelText(/Live API key/).value).toBe("");
+  expect(screen.getByLabelText(/X Signature key/).value).toBe("");
 });
 
 it("allows Agentship staff to inspect payments with no provider settings access", async () => {
