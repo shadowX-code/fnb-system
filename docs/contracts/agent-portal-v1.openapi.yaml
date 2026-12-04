@@ -668,7 +668,7 @@ paths:
         A missing code selects Online Shop. A supplied code must be a valid Customer Referral
         link and its attribution is bound to that order. Both use the same published retail catalogue.
         Send estimate_only=true on a quote to price a cart by delivery postcode and state, or pickup selection.
-        This response has no quote_token. Quote again with the full delivery address before submitting.
+        This response has no quote_token. Quote again with the full delivery address before submitting. Both quote responses include stock_limits keyed by requested SKU, using allocatable stock and the shop quantity cap. The final order continues to recheck stock.
         Use the final quote_token for checkout. Keep request_id and lookup_token stable across retries.
         When published consumer terms apply, catalogue and quote include legal_terms with the UUID id,
         version, effective_from and documents object (ms and en, each containing terms, privacy, shipping,
