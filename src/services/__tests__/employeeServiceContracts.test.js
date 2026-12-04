@@ -72,10 +72,11 @@ describe("Employee and Auth lifecycle service contracts", () => {
 
   it("creates an employee without login access through one employee-row write and best-effort audit", async () => {
     mocks.responses.push({ data: employeeRow, error: null });
-    await expect(employeeService.saveEmployee({ full_name: "Aisha Rahman", nickname: "Aisha", contact: "0123456789", enable_system_login: false, employment_status: "active", created_by: "spoofed-actor" })).resolves.toEqual(expect.objectContaining({ id: employeeRow.id, auth_user_id: "", email: "" }));
+    await expect(employeeService.saveEmployee({ full_name: "Aisha Rahman", nickname: "Aisha", contact: "0123456789", enable_system_login: false, employment_status: "active", joined_date: "2026-11-09", initial_employment_effective_from: "2026-11-09", created_by: "spoofed-actor" })).resolves.toEqual(expect.objectContaining({ id: employeeRow.id, auth_user_id: "", email: "" }));
     expect(mocks.operations).toHaveLength(1);
     expect(mocks.operations[0]).toEqual(expect.objectContaining({ table: "employees", method: "insert", payload: expect.objectContaining({ full_name: "Aisha Rahman", email: null, auth_user_id: null, role_id: null, enable_system_login: false, access_state: "no_access" }) }));
     expect(mocks.operations[0].payload).not.toHaveProperty("created_by");
+    expect(mocks.operations[0].payload.initial_employment_effective_from).toBe("2026-11-09");
     expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "employee_created", module: "people", target: "Aisha Rahman" }));
   });
 
@@ -84,10 +85,10 @@ describe("Employee and Auth lifecycle service contracts", () => {
       { data: { id: loginEmployee.id, auth_user_id: loginEmployee.auth_user_id, email: loginEmployee.email }, error: null },
       { data: { ...loginEmployee, contact: "0199999999" }, error: null },
     );
-    await employeeService.saveEmployee({ ...loginEmployee, contact: "0199999999", created_by: "spoofed-editor" });
+    await employeeService.saveEmployee({ ...loginEmployee, contact: "0199999999", created_by: "spoofed-editor", initial_employment_effective_from: "2026-11-09" });
     expect(mocks.operations[1]).toEqual(expect.objectContaining({ table: "employees", method: "update", filters: [["id", loginEmployee.id]], payload: expect.objectContaining({ auth_user_id: loginEmployee.auth_user_id, email: loginEmployee.email, role_id: loginEmployee.role_id, enable_system_login: true }) }));
     expect(mocks.operations[1].payload).not.toHaveProperty("created_by");
-    for (const field of ["employment_type", "employment_status", "position", "department", "legal_entity_id", "workplace", "resigned_date"]) {
+    for (const field of ["employment_type", "employment_status", "position", "department", "legal_entity_id", "workplace", "resigned_date", "initial_employment_effective_from"]) {
       expect(mocks.operations[1].payload).not.toHaveProperty(field);
     }
   });
