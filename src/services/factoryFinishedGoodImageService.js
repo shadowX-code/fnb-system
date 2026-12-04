@@ -17,7 +17,7 @@ export async function readFinishedGoodImages(sku) {
   return previews(data);
 }
 
-export async function uploadFinishedGoodImage(sku, file) {
+async function uploadFinishedGoodImage(sku, file) {
   validateImageFile(file);
   const { blob, width, height } = await optimizeImageBlob(file, { maxLongSide: 1200 });
   if (blob.type !== "image/webp" || blob.size > 2 * 1024 * 1024) {
@@ -29,13 +29,13 @@ export async function uploadFinishedGoodImage(sku, file) {
   return { path, width, height };
 }
 
-export async function removeUnlinkedFinishedGoodImages(paths) {
+async function removeUnlinkedFinishedGoodImages(paths) {
   if (!paths.length) return;
   const { error } = await storage().remove(paths);
   if (error) throw error;
 }
 
-export async function saveFinishedGoodImages(sku, revision, images) {
+async function saveFinishedGoodImages(sku, revision, images) {
   const { data, error } = await supabase.rpc("factory_finished_good_images_save", {
     p_sku: sku,
     p_revision: revision,
@@ -43,6 +43,38 @@ export async function saveFinishedGoodImages(sku, revision, images) {
     p_primary: images.find(image => image.primary)?.path ?? null,
   });
   if (error) throw error;
-  // A preview failure must not hide a committed change or prevent detached files from being removed.
-  return previews(data).catch(() => data);
+  return data;
+}
+
+export async function commitFinishedGoodImageDraft(sku, revision, draft) {
+  const uploaded = [];
+  let saved;
+  try {
+    const images = [];
+    for (const image of draft) {
+      if (!image.file) {
+        images.push(image);
+        continue;
+      }
+      const asset = await uploadFinishedGoodImage(sku, image.file);
+      uploaded.push(asset.path);
+      images.push({ ...asset, primary: image.primary });
+    }
+    saved = await saveFinishedGoodImages(sku, revision, images);
+  } catch (error) {
+    try {
+      await removeUnlinkedFinishedGoodImages(uploaded);
+    } catch (cleanupError) {
+      // The storage policy also protects files from a commit whose response was interrupted.
+      console.warn("Unable to clean unlinked product image uploads", cleanupError?.statusCode);
+    }
+    throw error;
+  }
+
+  try {
+    await removeUnlinkedFinishedGoodImages(saved.removed);
+    return true;
+  } catch {
+    return false;
+  }
 }

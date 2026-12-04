@@ -5,10 +5,10 @@ import MetricCard from "../../../components/ui/MetricCard.jsx";
 import Badge from "../../../components/ui/Badge.jsx";
 import TagList from "../../../components/ui/TagList.jsx";
 import { FactoryTable } from "../components/FactoryDataDisplay.jsx";
-import FactoryFinishedGoodImages from "../components/finishedGoods/FactoryFinishedGoodImages.jsx";
+import { FactoryFinishedGoodImagePreview } from "../components/finishedGoods/FactoryFinishedGoodImages.jsx";
 import { money } from "../utils/factoryFormatters.js";
 
-export default function FactoryFinishedGoodDetailModal({ product, productions = [], movements = [], productionCosts = [], canEditImages = false, historyNotice, onClose, formatBalance, formatDate, formatQuantity, productionBatchReference, productionJobOrderReference }) {
+export default function FactoryFinishedGoodDetailModal({ product, productions = [], movements = [], productionCosts = [], historyNotice, onClose, formatBalance, formatDate, formatQuantity, productionBatchReference, productionJobOrderReference }) {
   const productKey = String(product.product_name || "").toLowerCase();
   const productProductions = productions.filter((row) => String(row.product_name || "").toLowerCase() === productKey);
   const productMovements = movements.filter((row) => row.finished_good_id === product.id || String(row.product_name || "").toLowerCase() === productKey);
@@ -23,8 +23,11 @@ export default function FactoryFinishedGoodDetailModal({ product, productions = 
   return (
     <Modal title={product.product_name} description="Finished goods stock, production and movement detail" onClose={onClose} size="2xl">
       <div className="space-y-4">
-        <FactoryFinishedGoodImages key={product.id} sku={product.id} canEdit={canEditImages} />
-        {historyNotice || <>
+        {historyNotice && <>
+          {historyNotice}
+          <FactoryFinishedGoodImagePreview key={product.id} sku={product.id} name={product.product_name} />
+        </>}
+        {!historyNotice && <>
         <section aria-label="Finished Good Tags"><h3 className="mb-2 text-xs text-text-secondary">Tags</h3><TagList tags={product.tags} /></section>
         <div className="grid gap-3 md:grid-cols-4">
           <MetricCard icon={PackageCheck} label="Current Balance" value={formatBalance(product)} helper={product.product_code || "Packaging SKU"} />
@@ -32,6 +35,7 @@ export default function FactoryFinishedGoodDetailModal({ product, productions = 
           <MetricCard icon={Activity} label="Movements" value={productMovements.length} helper="Stock movement rows" />
           <MetricCard icon={Truck} label="Avg Actual Cost" value={hasMissingCost ? "Missing Cost" : money(averageCost)} helper="From actual usage" />
         </div>
+        <FactoryFinishedGoodImagePreview key={product.id} sku={product.id} name={product.product_name} />
         <Card title="Production History" description="Completed production records for this finished good.">
           <FactoryTable columns={[
             { key: "production", label: "Production", render: (row) => <div><div className="font-bold text-text-primary">{productionBatchReference(row)}</div><div className="text-xs text-text-secondary">{productionJobOrderReference(row)}</div></div> },
