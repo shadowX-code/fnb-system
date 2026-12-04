@@ -27,7 +27,7 @@ import { employeeAuthOnboardingService } from "../../../services/employeeAuthOnb
 import { normalizeEmployeeLoginEmail } from "../../../services/employeeIdentity.js";
 import { jobPositionService } from "../../../services/jobPositionService.js";
 import { roleService } from "../../../services/roleService.js";
-import { formatDateTime } from "../../../lib/dateTime.js";
+import { formatDateTime, operationalDateKey } from "../../../lib/dateTime.js";
 import { normalizeRoleOutletAccess } from "../utils/roleAccess.js";
 import { canCreate, canEdit, getAccessibleOutlets, hasAllOutletAccess, hasPermission, notifyPermissionDenied } from "../../../utils/accessControl.js";
 import { crewAccessState, CREW_ACCESS_STATE_LABEL } from "../../../services/crewService.js";
@@ -73,6 +73,7 @@ function createEmptyUser() {
     email_verified: false,
     last_login_at: null,
     joined_date: "",
+    initial_employment_effective_from: "",
     resigned_date: "",
     employee_code: "",
     bank_name: "",
@@ -647,6 +648,8 @@ function UserFormModal({
   const [setupAction, setSetupAction] = useState(null);
   const isViewMode = mode === "view";
   const isEndedEmployment = ["resigned", "terminated"].includes(values.employment_status);
+  const today = operationalDateKey(new Date());
+  const initialEffectiveFrom = values.initial_employment_effective_from || (isEndedEmployment ? values.resigned_date : values.joined_date || today);
   const accessState = getAccessState(values);
   const savedAccessEnabled = Boolean(initialUser.enable_system_login ?? initialUser.email ?? initialUser.role ?? initialUser.email_verified ?? initialUser.last_login_at);
   const savedAccessState = normalizeEmployeeAccessState(
@@ -885,6 +888,14 @@ function UserFormModal({
       return;
     }
     const nextErrors = bankOnly ? {} : validateUserForm(values);
+    if (!values.id && !bankOnly) {
+      if (!isValidDateInput(initialEffectiveFrom) || (values.joined_date && initialEffectiveFrom < values.joined_date)
+        || initialEffectiveFrom > (values.joined_date > today ? values.joined_date : today)) {
+        nextErrors.initial_employment_effective_from = "Choose a valid date from Joined Date through today, or the future Joined Date.";
+      } else if (isEndedEmployment && initialEffectiveFrom !== values.resigned_date) {
+        nextErrors.initial_employment_effective_from = "Use the date employment ended.";
+      }
+    }
     if (!bankOnly && values.enable_system_login && values.email && ["invalid", "used"].includes(emailStatus)) {
       nextErrors.email = emailStatus === "used" ? "Email is already used." : "Enter a valid email address.";
     }
@@ -898,10 +909,16 @@ function UserFormModal({
     setIsSaving(true);
     const normalizedFullName = normalizeOfficialName(values.full_name);
     const nextAccessStatus = resolveSavedAccessStatus();
-    await new Promise((resolve) => window.setTimeout(resolve, 450));
     try {
+      if (!values.id && !await ui.confirm({
+        title: "Confirm initial employment",
+        message: `Confirm the employment details shown for ${normalizedFullName} apply from ${formatDateForView(initialEffectiveFrom)}. Any earlier assignment will need its own verified timeline entry.`,
+        confirmLabel: "Confirm and Create",
+      })) return;
+      await new Promise((resolve) => window.setTimeout(resolve, 450));
       await onSubmit({
         ...values,
+        ...(!values.id && { initial_employment_effective_from: initialEffectiveFrom }),
         edit_section: bankOnly ? "bank" : undefined,
         full_name: normalizedFullName,
         nickname: values.nickname.trim(),
@@ -1185,6 +1202,10 @@ function UserFormModal({
               <input className="control" value={values.employee_code || ""} onBlur={() => markTouched("employee_code")} onChange={(event) => updateValue("employee_code", event.target.value)} placeholder="EMP-001" />
             </FormField>
             <DatePickerField label="Joined Date" value={values.joined_date} onBlur={() => markTouched("joined_date")} onChange={(value) => updateValue("joined_date", value)} />
+            <DatePickerField label="Employment Effective Date" value={initialEffectiveFrom} required
+              helper="Defaults to Joined Date when known. If these employment details began later, enter that date."
+              error={visibleError("initial_employment_effective_from")}
+              onChange={(value) => updateValue("initial_employment_effective_from", value)} />
             {isEndedEmployment ? (
               <DatePickerField label={values.employment_status === "terminated" ? "Terminated Date" : "Resigned Date"} value={values.resigned_date} onBlur={() => markTouched("resigned_date")} onChange={(value) => updateValue("resigned_date", value)} />
             ) : null}

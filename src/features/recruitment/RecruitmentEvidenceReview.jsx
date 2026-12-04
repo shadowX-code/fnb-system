@@ -96,6 +96,7 @@ export default function RecruitmentEvidenceReview({
     ic_no: "",
     employment_type: "probation",
     joined_date: "",
+    initial_employment_effective_from: "",
     duplicate_name_reason: "",
   });
   const [attemptId, setAttemptId] = useState(application.attemptId || null);
@@ -1079,6 +1080,12 @@ export default function RecruitmentEvidenceReview({
                                 onChange={(v) => patchHire("joined_date", v)}
                               />
                             </AdminFormField>
+                            <DatePickerField
+                              label="Employment Effective Date"
+                              value={hire.initial_employment_effective_from || hire.joined_date}
+                              onChange={(v) => patchHire("initial_employment_effective_from", v)}
+                              helper="Defaults to Joined Date. Enter a later date if the hiring assignment began later."
+                            />
                             <AdminFormField label="Same-name clarification (only if prompted)">
                               <input
                                 className="control w-full"

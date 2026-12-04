@@ -176,6 +176,9 @@ export const employeeService = {
       workplace: employee.workplace || null,
       employee_code: employee.employee_code || null,
       joined_date: employee.joined_date || null,
+      ...(!isUpdate && employee.initial_employment_effective_from && {
+        initial_employment_effective_from: employee.initial_employment_effective_from,
+      }),
       resigned_date: employee.resigned_date || null,
       bank_name: employee.bank_name || null,
       bank_account_number: employee.bank_account_number || null,
