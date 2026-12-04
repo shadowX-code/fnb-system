@@ -72,8 +72,10 @@ export function createMailHandler(env: (key: string) => string, rpc: Rpc, fetche
     try {
       if (route === "worker-health" || route === "dispatch") {
         if (!workerAuthorized(req.headers.get("authorization"), env("MAIL_WORKER_SECRET"), route)) return reply(403);
-        const enabled = env("MAIL_OPERATIONAL_ENABLED") === "true" && operationalAllowed.size > 0 &&
-          (!deployment.live || env("MAIL_IDAMANS_OPERATIONAL_LIVE_ENABLED") === "true");
+        const enabled = env("MAIL_OPERATIONAL_ENABLED") === "true" && (deployment.live
+          ? env("MAIL_IDAMANS_OPERATIONAL_LIVE_ENABLED") === "true" &&
+            Boolean(env("MAIL_RESEND_IDAMANS_KEY") && env("MAIL_RESEND_WEBHOOK_SECRET"))
+          : operationalAllowed.size > 0);
         // This authenticated probe never claims jobs or contacts the mail provider.
         if (route === "worker-health") {
           return Response.json({ operational_enabled: enabled }, { headers: { "Cache-Control": "no-store" } });
@@ -84,9 +86,10 @@ export function createMailHandler(env: (key: string) => string, rpc: Rpc, fetche
           let outcome = "suppressed", provider = null;
           let diagnostic: string | null = "invalid_recipient";
           if (deployment.live && job.brand !== "idamans") diagnostic = "brand_not_enabled";
+          else if (deployment.live && !["guest", "agent", "delivery"].includes(job.audience)) diagnostic = "invalid_recipient";
           else if (job.obsolete) diagnostic = "event_obsolete";
           else if (singleMailbox(job.email)) {
-            if (!operationalAllowed.has(await digest(job.email.trim().toLowerCase()))) {
+            if (!deployment.live && !operationalAllowed.has(await digest(job.email.trim().toLowerCase()))) {
               diagnostic = "not_approved";
             } else {
               let message;

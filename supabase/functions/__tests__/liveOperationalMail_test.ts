@@ -38,3 +38,42 @@ Deno.test("Production delivery reports retain verified environment and never ope
   assert.equal((await deliver("staging-fixture")).status,200);
   assert.deepEqual(calls,["transactional_email_event"]);
 });
+
+Deno.test("Live operational dispatch uses the canonical Idamans business audience without a QA allowlist", async () => {
+  const base = "https://oyfobxdoyfuzsodogpgs.supabase.co";
+  const values: Record<string, string> = {
+    SUPABASE_URL: base, MAIL_WORKER_SECRET: "fixture-worker", MAIL_OPERATIONAL_ENABLED: "true",
+    MAIL_IDAMANS_OPERATIONAL_LIVE_ENABLED: "true", MAIL_RESEND_IDAMANS_KEY: "fixture-sender",
+    MAIL_RESEND_WEBHOOK_SECRET: "fixture-signature",
+  };
+  const order = {
+    brand: "idamans", email: "buyer@example.invalid", topic: "payment_result", state: "verified",
+    audience: "guest", mode: "direct", order_number: "OS-261204-01",
+    order_id: "d977f4e3-e0e2-43a3-8454-379b269bfb81", tracking_token: "0".repeat(64), lease: "fixture-lease",
+  };
+  const sent: Record<string, unknown>[] = [];
+  const outcomes = new Map();
+  const handler = createMailHandler(key => values[key] ?? "", async (name, args) => {
+    if (name === "transactional_email_claim") return [
+      { ...order, id: "buyer" },
+      { ...order, id: "feedx", brand: "feedx" },
+      { ...order, id: "unknown", audience: null },
+      { ...order, id: "obsolete", obsolete: true },
+    ];
+    outcomes.set(args?.p_id, args?.p_outcome);
+  }, async (_url, options) => {
+    sent.push(JSON.parse(String(options?.body)));
+    return Response.json({ id: "fixture-provider" });
+  });
+  const dispatch = () => handler(new Request(base + "/functions/v1/transactional-email/dispatch", {
+    method: "POST", headers: { Authorization: "Bearer fixture-worker" },
+  }));
+  assert.equal((await dispatch()).status, 200);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].to, ["buyer@example.invalid"]);
+  assert.match(String(sent[0].text), /https:\/\/idamans\.com\/track/);
+  assert.deepEqual(Object.fromEntries(outcomes), { buyer: "accepted", feedx: "suppressed", unknown: "suppressed", obsolete: "suppressed" });
+  delete values.MAIL_RESEND_WEBHOOK_SECRET;
+  assert.equal((await dispatch()).status, 403);
+  assert.equal(sent.length, 1);
+});
