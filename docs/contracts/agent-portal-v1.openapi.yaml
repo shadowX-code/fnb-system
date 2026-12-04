@@ -667,7 +667,9 @@ paths:
       description: >
         A missing code selects Online Shop. A supplied code must be a valid Customer Referral
         link and its attribution is bound to that order. Both use the same published retail catalogue.
-        Use a fresh quote_token for checkout. Keep the request_id and lookup_token stable across retries.
+        Send estimate_only=true on a quote to price a cart by delivery postcode and state, or pickup selection.
+        This response has no quote_token. Quote again with the full delivery address before submitting. Both quote responses include stock_limits keyed by requested SKU, using allocatable stock and the shop quantity cap. The final order continues to recheck stock.
+        Use the final quote_token for checkout. Keep request_id and lookup_token stable across retries.
         When published consumer terms apply, catalogue and quote include legal_terms with the UUID id,
         version, effective_from and documents object (ms and en, each containing terms, privacy, shipping,
         and returns). After explicit assent, send data.terms_acceptance with version_id and locale (ms or en).
@@ -676,8 +678,9 @@ paths:
         expose accepted_terms containing version, locale, accepted_at and the exact accepted terms text.
         Existing receipt, payment and retry behavior remains compatible.
         Status and payment start require the order ID and matching lookup token plus the original code, if supplied.
-        Online payments only. Catalogue and status return the optional payment_methods list of verified quick
-        gateways, each with a code, group and label. Send gateway_code with storefront_start_payment to use one.
+        Online payments only. Catalogue hosted_fpx reports whether the verified provider collection offers
+        hosted FPX. Catalogue and status optionally return payment_methods, the verified quick gateways,
+        each with a code, group and label. Send gateway_code with storefront_start_payment to use one.
         An unavailable option or a change on an already-issued bill opens Billplz’s method selector.
         The hosted redirect indicates a return to the shop. FeedX verifies payment separately.
         New Corporate Staging bills return to its /track route. Legacy bills keep their original provider return URL.
@@ -1278,6 +1281,7 @@ components:
               type: object
               properties:
                 gateway_code: { type: string, pattern: '^[A-Za-z0-9_-]{2,48}$', description: Optional discovered quick gateway for storefront_start_payment. }
+                estimate_only: { type: boolean, description: Optional on storefront_quote to return pricing without a token. }
     RetailIntent:
       type: object
       additionalProperties: false
