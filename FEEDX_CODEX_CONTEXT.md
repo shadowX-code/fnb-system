@@ -82,7 +82,15 @@ Production actions, including linking or pushing the Production database, mergin
 
 ### Production Secret Custody
 
-Yap Hy (FeedX Owner) is the designated Production secret custodian and manually maintains recovery records. Before generating or rotating any Production secret, encryption key, API credential or token, explain its purpose, environment and storage destination and obtain explicit approval. Generation approval does not authorize installation or activation. After generation, identify exactly which credential the custodian must record and use a secure local or provider-native handoff; never expose values in chat, logs or Git. Do not install or activate the credential until the custodian confirms that the recovery copy is secured. Reuse existing Production secret infrastructure where appropriate; do not require a new password manager or vault solely for Marketing. Continue independent non-secret preparation while awaiting these gates.
+Yap Hy (FeedX Owner) maintains recovery records for owner-managed Production credentials. External provider credentials, recovery-critical encryption or signing keys, and other credentials outside the system-managed class require explicit approval before generation or rotation. State their purpose, environment, and storage destination. Use a secure local or provider-native handoff and wait for the custodian to confirm that the recovery copy is secured before installation or activation. Generation approval alone authorizes neither.
+
+System-managed Production credentials are internally generated, single-purpose machine credentials scoped to one service and environment and recoverable by replacement. They must not grant broad platform access or control third-party accounts. An authorized automation identity may generate, provision, rotate, replace, and revoke these credentials within the approved service scope without an owner-held recovery copy or separate owner confirmation.
+
+- Use approved secret stores and least-privilege runtime and provisioning permissions.
+- Coordinate rotation across all consumers. Pause the affected operation if required, verify the replacement with a scoped health check, and resume only after verification. Revoke the superseded credential after cutover and document recovery by replacement.
+- Audit generation, provisioning, rotation, replacement, and revocation with the service, environment, credential version, actor, timestamp, and outcome. Exclude secret values and material that could authenticate.
+
+Keep all credential values out of chat, logs, Git, and audit records. Production service activation remains subject to its existing approval and readiness gates.
 
 `main` is the Production branch and `dev` is the Staging/integration branch. Short-lived task branches and worktrees may isolate work. Preserve unrelated changes and never automatically reset, clean, stash, overwrite, prune, or delete a dirty worktree, protected workspace, or branch with unique or unclear work. Before cleanup, verify patch equivalence and reconcile required changes; ancestry alone is insufficient. Detailed delivery and worktree procedures live in `docs/architecture/platform.md`.
 

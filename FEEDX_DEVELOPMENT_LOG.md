@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-12-04 — System-managed Production machine credentials
+
+Authorized automation can provision and rotate eligible internal machine credentials in approved stores. External provider credentials and recovery-critical keys retain owner custody. The Idamans operational email scheduler uses the new credential class. [Production custody](FEEDX_CODEX_CONTEXT.md#production-secret-custody) · [Transactional Email](docs/contracts/transactional-email.md#production-idamans-operational-worker)
+
 ## 2026-12-01 — Agentship Factory Customer provisioning
 
 Approve & Activate resolves a canonical customer against the effective operating Legal Entity. Agent Details can verify missing customer links for existing members. [Agentship onboarding](docs/domains/factory-agent-programme.md#applications-membership-and-agreements)
