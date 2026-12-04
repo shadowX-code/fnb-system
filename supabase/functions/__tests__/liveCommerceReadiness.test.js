@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createPortalHandler } from "../agent-portal-v1/handler.mjs";
 import { liveAgentPasswordDelivery } from "../agent-portal-v1/liveAgentMail.mjs";
-import { idamansDeployment, liveUatOpen } from "../_shared/idamansDeployment.mjs";
+import { idamansDeployment } from "../_shared/idamansDeployment.mjs";
 import { stagingDeliveryEvent, workflowMessage } from "../transactional-email/mail.mjs";
 
 const base = "https://oyfobxdoyfuzsodogpgs.supabase.co";
@@ -14,14 +14,11 @@ const agent = { id:subject, email, role:"feedx_portal_agent",
   app_metadata:{ feedx_identity:"agent_portal_v1", feedx_agent_programme:"idamans" } };
 
 describe("Production Idamans isolation", () => {
-  it("binds different Production workloads and expires the Live test window", () => {
+  it("binds distinct Production and Staging workloads", () => {
     expect(live.workload("shop").projectId).toBe("prj_lrmF35QS9xnRpKqQLfhAg5kOFVSO");
     expect(live.workload("agent").projectId).toBe("prj_D0d0nEiuwAbVG4P97tpgMVT3XmyM");
     expect(idamansDeployment("https://ujkzdaaadnvcfayuldmh.supabase.co").environment).toBe("staging");
     expect(idamansDeployment("https://other.supabase.co")).toBeNull();
-    expect(liveUatOpen("2026-12-04T07:15:00Z",Date.parse("2026-12-04T06:15:00Z"))).toBe(true);
-    expect(liveUatOpen("2026-12-04T07:15:00Z",Date.parse("2026-12-04T07:15:00Z"))).toBe(false);
-    expect(liveUatOpen("2026-12-04T09:15:00Z",Date.parse("2026-12-04T06:15:00Z"))).toBe(false);
   });
 
   it("requires the Live Agent workload and accepts exactly six digits while keeping Email Change closed", async () => {

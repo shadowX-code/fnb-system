@@ -31,9 +31,3 @@ export function idamansDeployment(supabaseUrl) {
     }),
   };
 }
-
-/** A Live tester route requires an explicitly configured short window. */
-export function liveUatOpen(until, now = Date.now()) {
-  const endsAt = Date.parse(until ?? "");
-  return endsAt > now && endsAt <= now + 2 * 60 * 60 * 1000;
-}

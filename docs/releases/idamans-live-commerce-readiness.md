@@ -32,3 +32,27 @@ The controlled candidate is separate from Production activation. Billplz Live co
 - For Shop, use a one-pack S30 transaction for an approved buyer, once with the agreed retailer/affiliate view if required. Verify shipping or pickup, approved bilingual terms in checkout, saved tracking token and accepted immutable version. For Dropshipping, verify Agent price and separate delivery recipient. Use hosted FPX, given the confirmed collection methods, and the preapproved cap. Confirm reservation and one attempt before completing the genuine Live payment. Reject altered or unsigned callbacks and a replay without a duplicate record. Record the valid signed callback, provider bill, gross amount and first authoritative verification source. Return to the private tracking page in the same browser, then verify private link reentry and direct reconciliation. A polling/reconciliation result is recorded separately from genuine signed success. Leave stock movement and refunds to their existing owner-approved procedures.
 - Use only approved mail recipients. Check sender, correct brand, private tracking return, financial details restricted to the buyer and blind-delivery messages excluding agent financial figures. Capture signed Resend outcomes and the actual inbox shows for receipt, payment and dispatch cases. Exercise a synthetic rejected webhook with no live side effect. Keep the recurring worker disabled.
 - Close the test window and remove admission/recipient switches before public release. Keep callbacks, existing bill observations and audit records available for resolution. Reconcile all issued bills before expiry or stock release. Report any money still outstanding and any retained test audit evidence. Leave public routes and all new schedulers closed. Prefer candidate rollback or a forward fix. Full database restore requires separate owner approval.
+
+## Production soft launch
+
+The independent Agent and Corporate builds use their exact Vercel Production
+project identities. Agent signup and recovery use six-digit native Supabase Auth
+codes and the Idamans Resend sender without changing the shared Auth Hook. Email
+Change remains independently disabled. Public Shop uses the merchant enable
+switch, current terms acceptance and hosted Live FPX. The checkout authority
+fails closed when merchant, legal entity, verified collection or FPX capabilities
+do not match. Callback verification and reconciliation use their original
+payment authority. The prior time window, tester admission and payment cap are
+retained only in historical UAT data.
+
+Pause new online payments by disabling the Idamans merchant in FeedX Payments.
+Keep callback verification and payment reconciliation available for issued
+bills. Stop Agent admission by disabling the Production gateway switch.
+Use the previous Vercel alias targets for application rollback. The operating
+programme policy, orders and recorded payments have their own lifecycle and
+must never be reverted as part of an application rollback.
+
+Production operational mail requires the dedicated scheduler credential both in
+Vault (feedx_production_transactional_email_worker) and Edge (MAIL_WORKER_SECRET),
+with a secured recovery copy, read-only worker health and signed delivery
+verification before enabling event capture or scheduled dispatch.
