@@ -147,3 +147,13 @@ Keep contact IDs out of checkout quotes and fulfilment. Use the selected contact
 ## Business references
 
 Display FeedX's supplied `number`, `agent_code`, `application_code`, `reference_code`, `payment_code` and `payout_reference` where available. Some legacy daily and monthly records only have the prior reference or external evidence. Do not parse reference text to identify a sales channel, infer a date or construct a tracking link. Keep UUID and private lookup-token routes unchanged. Retail tracking can display the authorized payment or return record code and still uses the existing receipt grant.
+
+## Production controlled verification
+
+Live Agent uses `agent.idamans.com` on Vercel project `prj_D0d0nEiuwAbVG4P97tpgMVT3XmyM`. Live Shop uses `idamans.com` on `prj_lrmF35QS9xnRpKqQLfhAg5kOFVSO`. Production server requests use the exact deployment owner, project, issuer, audience and Vercel Production target. A Vercel token for either project cannot enter the other surface or enter Staging. The browser receives only its host-local opaque session cookie. Live Agentship is limited to explicitly approved Agent mailboxes during a controlled window.
+
+Both Live surfaces default closed. The protected test entry is `/api/uat-access` on each canonical origin. The deployment flag, expiry and SHA-256 of the independently issued 256-bit enrollment code must all match. The code is submitted only in a same-origin POST. The Secure, HttpOnly, host-only cookie expires at the window close. Pages and BFF check it independently. The FeedX gateway also requires its own expiry and scope gates. The Shop gateway restricts submission to the approved test buyer mailboxes.
+
+Live Agent registration and password setup/recovery accept the eight digits configured by existing Production Supabase Auth. Staging continues to use six. The canonical password challenge registry still enforces the five-minute binding, intent, identity and replay rules. Live verification mail uses the dedicated Idamans sender in the existing shared email relay, with no Production Send Email Hook change. The sole prepared future Agent Auth redirect is `https://agent.idamans.com/portal/profile`. Password verification uses numeric codes and does not depend on this redirect. Live two-mailbox address changes are unavailable in the controlled candidate and require a separate rehearsal before enabling that operation. Keep existing FeedX Auth redirect entries.
+
+See the [controlled verification checklist](../releases/idamans-live-commerce-readiness.md) for exact installation fields, owner approvals and rollback.

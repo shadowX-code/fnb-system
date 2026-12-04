@@ -959,3 +959,7 @@ Prepared the HR Employees, Legal Entities, Payroll Preparation and Product Sales
 ### 2026-12-04 Malaysia — Agentship Admin permission separation
 
 Audited Staging role grants, route visibility and the RPCs for membership, payout destinations, payment evidence, settlements, publication and Warehouse fulfilment. Added separate capabilities to canonical Role Management without updating existing role assignments or historical business records. See [Admin RBAC review](docs/audits/agentship-admin-rbac-20261204.md).
+
+## 2026-12-04 — Controlled Idamans Live readiness
+
+Prepared isolated OTP, mail, payment-window and tester admission boundaries. The [controlled verification checklist](docs/releases/idamans-live-commerce-readiness.md) owns the scoped release and approval sequence.

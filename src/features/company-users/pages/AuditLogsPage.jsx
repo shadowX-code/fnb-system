@@ -11,7 +11,7 @@ import DataTable from "../../../components/tables/DataTable.jsx";
 import { formatOperationalMoment } from "../../../lib/dateTime.js";
 import { getAuditActionLabel, getAuditModuleLabel } from "../../../../config/auditLog.ts";
 import { auditLogService } from "../../../services/auditLogService.js";
-import { TRANSACTIONAL_EMAIL_STAGING } from "../../../services/transactionalEmailService.js";
+import { TRANSACTIONAL_EMAIL_ENVIRONMENT } from "../../../services/transactionalEmailService.js";
 
 const scopes = [{ value:"system",label:"System" },{ value:"business",label:"Business" },{ value:"all",label:"All" }];
 const name = (value, label) => label(value) === value ? auditLabel(value) : label(value);
@@ -48,7 +48,7 @@ export default function AuditLogsPage({ auth, ui, store }) {
   return <div className="space-y-4">
     <PageHeader section="System" title="Audit Logs" description="Investigate system, security, access and business events."
       actions={<div className="flex flex-wrap gap-2">
-        {TRANSACTIONAL_EMAIL_STAGING && <a className="btn-secondary" href="/system/transactional-email">Transactional Email</a>}
+        {TRANSACTIONAL_EMAIL_ENVIRONMENT && <a className="btn-secondary" href="/system/transactional-email">Transactional Email</a>}
         {auth?.hasPermission?.("audit_logs.export") && <button className="btn-secondary" type="button" disabled={!rows.length}
           onClick={() => ui.notify({ title:"Audit export prepared",message:`${rows.length} audit rows included.` })}>Export</button>}
       </div>} />

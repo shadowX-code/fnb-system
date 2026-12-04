@@ -35,7 +35,7 @@ export function authBrand(user) {
   if (user.role !== "authenticated" || meta.feedx_identity === "agent_portal_v1" || meta.feedx_agent_programme) throw Error("Unrecognized identity realm");
   return "feedx";
 }
-export function authMessages({user,email_data:d}, {supabaseUrl, origins, agentPurpose}) {
+export function authMessages({user,email_data:d}, {supabaseUrl, origins, agentPurpose, agentOtpLength = 6}) {
   const brand=authBrand(user), type=d.email_action_type, title=subjects[type];
   if (!Object.hasOwn(subjects,type)) throw Error("Unsupported auth action");
   function message(to, token, hash) {
@@ -50,14 +50,17 @@ export function authMessages({user,email_data:d}, {supabaseUrl, origins, agentPu
       template=render(brand,title,"Verify the code sent to your current address, then confirm this new address. Your existing sign-in stays active until both are verified.",{url:url.href,action:"Confirm new email address"});
     }
     else if ((brand==="idamans" && ["magiclink","signup","email","recovery","email_change"].includes(type)) || type==="reauthentication") {
-      if (!(brand==="idamans" ? /^\d{6}$/ : /^\d{6,10}$/).test(token)) throw Error("Missing verification code");
+      const validCode = brand === "idamans"
+        ? typeof token === "string" && token.length === agentOtpLength && /^\d+$/.test(token)
+        : /^\d{6,10}$/.test(token);
+      if (!validCode) throw Error("Missing verification code");
       if (brand==="idamans" && type==="email_change") {
-        template=render(brand,title,"Enter this six-digit code for your current address in Agent Portal. Never share it with anyone.",{code:token});
+        template=render(brand,title,"Enter this code for your current address in Agent Portal. Never share it with anyone.",{code:token});
         return {brand,to,...template};
       }
       const agentTitle={register:"Verify your Agent registration",setup:"Set your Agent password",reset:"Reset your Agent password"};
       const heading=brand==="idamans" ? (agentTitle[agentPurpose] || (type==="recovery" ? agentTitle.reset : "Your Agent verification code")) : title;
-      template=render(brand,heading,agentTitle[agentPurpose] && brand==="idamans" ? "Enter this six-digit code within five minutes on the screen where you started. Never share it with anyone." : "Enter this one-time code in the screen where you started. Never share it with anyone.",{code:token});
+      template=render(brand,heading,agentTitle[agentPurpose] && brand==="idamans" ? "Enter this code within five minutes on the screen where you started. Never share it with anyone." : "Enter this one-time code in the screen where you started. Never share it with anyone.",{code:token});
     } else {
       const redirect=new URL(d.redirect_to || origins[brand][0]);
       if (!origins[brand].includes(redirect.origin) || redirect.username || redirect.password || !hash) throw Error("Unrecognized confirmation destination");
@@ -116,10 +119,9 @@ const retailOrderPattern = /^(?:(?:ID|AG-W)-[0-9]+|(?:OS|AS)-[0-9]{6}-[0-9]{2,})
 const tradeOrderPattern = /^(?:AG-[WCD]-[0-9]+|(?:WS|CS|DS)-[0-9]{6}-[0-9]{2,})$/;
 const businessRecordPattern = /^(?:AG-[0-9]{4,}|APP-[0-9]{4,}|(?:PM|RF)-[0-9]{6}-[0-9]{2,}|(?:ST|RP)-[0-9]{4}-[0-9]{2,}|ASS-[0-9]+)$/;
 const tokenPattern = /^[0-9a-f]{64}$/;
-const agentOrigin = "https://idamans-agent.vercel.app";
-const shopOrigin = "https://idamans-staging.vercel.app";
 
-function idamansWorkflow({ brand,email,topic,state,audience,order_id,order_number,mode,delivery_method,related_id,tracking_token,referral,record_reference }) {
+
+function idamansWorkflow({ brand,email,topic,state,audience,order_id,order_number,mode,delivery_method,related_id,tracking_token,referral,record_reference }, { agentOrigin, shopOrigin }) {
   if (brand !== "idamans" || !["agent","guest","delivery"].includes(audience)) throw Error("Invalid notification audience");
   const isGuest = audience === "guest", isDelivery = audience === "delivery";
   const hasOrder = idPattern.test(order_id ?? "") && (retailOrderPattern.test(order_number ?? "") || tradeOrderPattern.test(order_number ?? ""));
@@ -166,8 +168,10 @@ function idamansWorkflow({ brand,email,topic,state,audience,order_id,order_numbe
     {url:link.href,action,operational:true})};
 }
 
-export function workflowMessage(job,origin) {
-  if (job.audience) return idamansWorkflow(job);
+export function workflowMessage(job,origin, idamansOrigins = {
+  agentOrigin: "https://idamans-agent.vercel.app", shopOrigin: "https://idamans-staging.vercel.app",
+}) {
+  if (job.audience) return idamansWorkflow(job,idamansOrigins);
   const {brand,email,topic,state,order_number,delivery_method} = job;
   if (["shop_order", "shop_payment", "shop_dispatch"].includes(topic)) {
     if (brand !== "idamans" || !retailOrderPattern.test(order_number ?? "") ||
@@ -187,7 +191,7 @@ export function workflowMessage(job,origin) {
   const path=brand==="feedx"?"/factory/agent-programme/"+factoryPaths[topic]:portalPath;
   return {brand,to:email,...render(brand,title,"Current status: "+state.replaceAll("_"," ")+". Sign in to see the details.",{url:new URL(path,origin).href,action:brand==="feedx"?"View in Factory":"View in portal"})};
 }
-export function resendProvider(keyForBrand,fetcher=fetch) {
+export function resendProvider(keyForBrand,fetcher=fetch,environment="staging") {
   return async function deliver({brand,to,subject,html,text},key,signal=AbortSignal.timeout(4500)) {
     if (!Object.hasOwn(brands,brand)) throw Error("Unrecognized sender");
     const token = keyForBrand(brand);
@@ -198,7 +202,7 @@ export function resendProvider(keyForBrand,fetcher=fetch) {
       headers: {"Authorization":"Bearer "+token,"Content-Type":"application/json","Idempotency-Key":key},
       body: JSON.stringify({
         from: sender.name+" <"+sender.address+">", to:[to], subject, html, text,
-        tags: [{name:"feedx_service",value:stagingService}, {name:"feedx_brand",value:brand}],
+        tags: [{name:"feedx_service",value:serviceTag(environment)}, {name:"feedx_brand",value:brand}],
       }),
     });
     if (!response.ok) {
@@ -218,17 +222,18 @@ export function resendProvider(keyForBrand,fetcher=fetch) {
   };
 }
 
-const stagingService = "transactional_email_staging";
+const serviceTag = (environment) => "transactional_email_" + environment;
 export const trackedEvents = Object.freeze([
   "email.sent", "email.delivered", "email.delivery_delayed", "email.bounced",
   "email.complained", "email.failed", "email.suppressed",
 ]);
 
 // A Resend team can send webhook events for other senders and environments.
-export function stagingDeliveryEvent(event, eventId) {
+export function stagingDeliveryEvent(event, eventId, environment="staging") {
   const data = event?.data;
   const brand = data?.tags?.feedx_brand;
-  if (!trackedEvents.includes(event?.type) || data?.tags?.feedx_service !== stagingService || !Object.hasOwn(brands,brand)) return null;
+  if (environment === "production" && brand !== "idamans") return null;
+  if (!trackedEvents.includes(event?.type) || data?.tags?.feedx_service !== serviceTag(environment) || !Object.hasOwn(brands,brand)) return null;
   const sender = brands[brand];
   if (data.from !== sender.address && data.from !== sender.name + " <" + sender.address + ">") return null;
   if (!eventId || typeof data.email_id !== "string" || !data.email_id || !Number.isFinite(Date.parse(event.created_at))) {

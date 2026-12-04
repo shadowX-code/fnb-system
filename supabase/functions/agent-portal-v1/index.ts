@@ -1,6 +1,8 @@
 import { paymentService } from "../_shared/paymentService.mjs";
+import { idamansDeployment, liveUatOpen } from "../_shared/idamansDeployment.mjs";
+import { liveAgentPasswordDelivery } from "./liveAgentMail.mjs";
 import { idamansPaymentReturnUrl } from "../_shared/paymentEnvironment.mjs";
-import { createClient, type AdminUserAttributes } from "https://esm.sh/@supabase/supabase-js@2.105.4";
+import { createClient, type AdminUserAttributes, type GenerateLinkParams } from "https://esm.sh/@supabase/supabase-js@2.105.4";
 import { verifyVercelOidcToken } from "npm:@vercel/oidc@4.0.7";
 import { createPortalIdentity, stagingAgentEmailAccess } from "./identity.mjs";
 import { createPortalHandler } from "./handler.mjs";
@@ -8,18 +10,32 @@ import { createPortalHandler } from "./handler.mjs";
 const url = Deno.env.get("SUPABASE_URL") || "";
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const publicKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
-const stagingHost = "ujkzdaaadnvcfayuldmh.supabase.co";
-const host = url ? new URL(url).hostname : "";
-const staging = host === stagingHost;
-const testEmailAccess = stagingAgentEmailAccess(Deno.env.get("AGENT_PORTAL_STAGING_TEST_EMAIL_SHA256"));
-// The Live release candidate carries the gateway without enabling Agent traffic.
-const allowed = staging && Boolean(key && publicKey) && testEmailAccess.enabled;
+const deployment = idamansDeployment(url);
+const staging = deployment?.environment === "staging";
+const live = deployment?.live === true;
+const testEmailAccess = stagingAgentEmailAccess(Deno.env.get(staging
+  ? "AGENT_PORTAL_STAGING_TEST_EMAIL_SHA256" : "AGENT_PORTAL_LIVE_UAT_EMAIL_SHA256"));
+const liveShopEmails = stagingAgentEmailAccess(Deno.env.get("IDAMANS_LIVE_SHOP_UAT_EMAIL_SHA256"));
+const liveAgentAllowed = live && Deno.env.get("AGENT_PORTAL_LIVE_UAT_ENABLED") === "true" && testEmailAccess.enabled;
+const liveShopAllowed = live && Deno.env.get("IDAMANS_LIVE_SHOP_UAT_ENABLED") === "true" && liveShopEmails.enabled;
+const allowed = Boolean(key && publicKey) && ((staging && testEmailAccess.enabled) || liveAgentAllowed || liveShopAllowed);
 const opts = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, flowType: "implicit" as const } };
 const service = allowed ? createClient(url, key, opts) : null;
 const programmes = new Set(allowed ? (Deno.env.get("AGENT_PORTAL_ENABLED_PROGRAMMES") || "").split(",").map((value) => value.trim()).filter(Boolean) : []);
 const identity = createPortalIdentity({
   issuer: url ? new URL("/auth/v1", url).href : "",
-  allowsEmail: staging ? testEmailAccess.allows : undefined,
+  allowsEmail: testEmailAccess.allows,
+  legacyOtp: !live,
+  deliverPasswordCode: live ? liveAgentPasswordDelivery({
+    getUser: (subject: string) => service!.auth.admin.getUserById(subject),
+    generateLink: (params: GenerateLinkParams) => service!.auth.admin.generateLink(params),
+    record: async (params: Record<string, string>) => {
+      const { error } = await service!.rpc("transactional_auth_receipt", params);
+      if (error) throw Error("Agent email receipt unavailable");
+    },
+    supabaseUrl: url,
+    senderKey: Deno.env.get("MAIL_IDAMANS_AGENT_AUTH_ENABLED") === "true" ? Deno.env.get("MAIL_RESEND_IDAMANS_KEY") : "",
+  }) : undefined,
   reportOtpFailure: (details: { programme: string; purpose: string; code: string; status: number | null }) => {
     console.warn("Agent OTP request failed at Supabase Auth", details);
   },
@@ -58,26 +74,33 @@ const identity = createPortalIdentity({
     return data;
   },
 });
-const payments = staging && service ? paymentService((p_action: string, p_data: object) =>
+const payments = deployment && service ? paymentService((p_action: string, p_data: object) =>
   service.rpc("feedx_payment_worker", { p_action, p_data }), {
-  environment: "staging",
+  environment: deployment.environment,
   callbackBase: url + "/functions/v1/payment-integrations/callback/billplz",
-  makeReturnUrl: (code, publicShop, corporate, agentOrder) => idamansPaymentReturnUrl("staging", code, publicShop, corporate, agentOrder),
+  makeReturnUrl: (code, publicShop, corporate, agentOrder) => idamansPaymentReturnUrl(deployment.environment, code, publicShop, corporate, agentOrder),
   describeOrder: (number: string) => "Idamans order " + number,
 }) : null;
-async function verifyStagingWorkload(token: string) {
-  if (!staging) throw Error();
-  await verifyVercelOidcToken(token, {
-    projectId: "prj_6OqDzpEHcAjqrx5NUzbcHuWEL02q",
-    ownerId: "team_4Xt5PL4r56PxeproAxgfJgqa",
-    environment: "production", // Primary target of the dedicated Staging project.
-    issuer: "https://oidc.vercel.com/shadowxs-projects-5e91a0d4",
-    audience: "https://vercel.com/shadowxs-projects-5e91a0d4",
-  });
+async function verifyWorkload(token: string, surface: "agent" | "shop") {
+  if (!deployment) throw Error();
+  await verifyVercelOidcToken(token, deployment.workload(surface));
 }
 
 Deno.serve(createPortalHandler({
   programmes,
+  otpLength: deployment?.otpLength ?? 6,
+  emailChangesAvailable: !live,
+  authorizeWorkload: live ? async (token: string, surface: "shop" | "agent") => {
+    if (!liveUatOpen(Deno.env.get("IDAMANS_LIVE_UAT_UNTIL"))) return false;
+    if (!(surface === "shop" ? liveShopAllowed : liveAgentAllowed)) return false;
+    await verifyWorkload(token, surface);
+    return true;
+  } : undefined,
+  allowStorefrontIntent: live ? async (intent: {action: string; data?: {customer?: {email?: unknown}}}) => {
+    if (intent.action !== "submit") return true;
+    const address = intent.data?.customer?.email;
+    return typeof address === "string" && await liveShopEmails.allows(address);
+  } : undefined,
   ...identity,
   async changeEmail(programme: string, actor: { issuer: string; subject: string; email: string }, email: string, token: string) {
     const attempt = await service!.rpc("factory_agent_portal_password_attempt", {
@@ -140,8 +163,8 @@ Deno.serve(createPortalHandler({
   },
   command: (parameters: Record<string, unknown>) => service!.rpc("factory_agent_portal_v1", parameters),
   commerce: (parameters: Record<string, unknown>) => service!.rpc("factory_agentship_portal", parameters),
-  verifyStorefront: verifyStagingWorkload,
-  verifyRecipientDelivery: verifyStagingWorkload,
+  verifyStorefront: (token: string, surface: string) => verifyWorkload(token, surface === "public_shop" ? "shop" : "agent"),
+  verifyRecipientDelivery: (token: string) => verifyWorkload(token, "agent"),
   recipientDelivery: async (parameters: {p_order: string; p_token: string}) => await service!.rpc("factory_agentship_recipient_delivery", parameters),
   startStorefrontPayment: payments?.start,
   startDropshippingPayment: payments ? (programme: string, agentOrder: {id: string; agent_id: string}) =>

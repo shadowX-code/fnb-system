@@ -76,11 +76,15 @@ function normalizedEmail(email) {
   return email.trim().toLowerCase();
 }
 
-function readPasswordAuth(action, data, minimumPasswordLength) {
+function isOtp(value, length) {
+  return typeof value === "string" && value.length === length && /^\d+$/.test(value);
+}
+
+function readPasswordAuth(action, data, minimumPasswordLength, otpLength) {
   const fields = passwordFields[action];
   if (Object.keys(data).length !== fields.length || fields.some((field) => !Object.hasOwn(data, field))) throw Error();
   if ("purpose" in data && !passwordPurposes.has(data.purpose)) throw Error();
-  if ("code" in data && (typeof data.code !== "string" || !/^\d{6}$/.test(data.code))) throw Error();
+  if ("code" in data && !isOtp(data.code, otpLength)) throw Error();
   if ("password" in data && (typeof data.password !== "string" || !data.password.isWellFormed() ||
     [...data.password].length < minimumPasswordLength || new TextEncoder().encode(data.password).length > 72)) throw Error();
   return { ...data, email: normalizedEmail(data.email) };
@@ -110,6 +114,7 @@ async function readJson(request, payload = "") {
 
 export function createPortalHandler({
   programmes, authenticate, startAuth, verifyAuth, signInPassword, startPassword, completePassword,
+  otpLength = 6, emailChangesAvailable = true, authorizeWorkload, allowStorefrontIntent,
   command, commerce, changeEmail, verifyEmailChange, verifyStorefront, storefront, startStorefrontPayment, startDropshippingPayment, verifyRecipientDelivery, recipientDelivery,
 }) {
   return async (request) => {
@@ -171,6 +176,15 @@ export function createPortalHandler({
     if (!action) return error(404, "not_found", "Endpoint unavailable.");
     if (request.headers.has("origin")) return error(403, "forbidden", "Use the Agent Portal server.");
     const programme = path[1];
+    if (authorizeWorkload) {
+      const token = request.headers.get("x-feedx-idamans-workload") || "";
+      try {
+        if (programme !== "idamans" || token.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) return unavailable();
+        if (!await authorizeWorkload(token, action === "public_shop" ? "shop" : "agent")) return unavailable();
+      } catch {
+        return unavailable();
+      }
+    }
     if (action === "start_auth" || action === "verify_auth") {
       if (!programmes.has(programme)) return error(503, "unavailable", "Portal sign-in is unavailable for this programme.");
       let data;
@@ -180,7 +194,7 @@ export function createPortalHandler({
         if (typeof data.email !== "string" || data.email.length > 254 ||
           !/^[^\s@]+@[^\s@]+[.][^\s@]+$/.test(data.email.trim()) ||
           Object.keys(data).length !== (action === "verify_auth" ? 2 : 1) ||
-          (action === "verify_auth" && (typeof data.code !== "string" || !/^\d{6}$/.test(data.code)))) throw Error();
+          (action === "verify_auth" && !isOtp(data.code, otpLength))) throw Error();
       } catch {
         return error(400, "invalid_request", "Check the sign-in details.");
       }
@@ -210,7 +224,7 @@ export function createPortalHandler({
       let data;
       try {
         if (url.search) throw Error();
-        data = readPasswordAuth(action, await readJson(request), minimumPasswordLength);
+        data = readPasswordAuth(action, await readJson(request), minimumPasswordLength, otpLength);
       } catch {
         return error(400, "invalid_request", `Check the sign-in details. Passwords must be at least ${minimumPasswordLength} characters and at most 72 UTF-8 bytes.`);
       }
@@ -268,7 +282,7 @@ export function createPortalHandler({
         return error(403, "forbidden", "Use the Idamans storefront.");
       }
       try {
-        await verifyStorefront(token);
+        await verifyStorefront(token, action);
       } catch {
         return error(403, "forbidden", "Use the Idamans storefront.");
       }
@@ -278,6 +292,9 @@ export function createPortalHandler({
         intent = readCommerceCommand(action, await readJson(request, action === "storefront"));
       } catch {
         return error(400, "invalid_request", "Check the request fields.");
+      }
+      if (allowStorefrontIntent && !await allowStorefrontIntent(intent)) {
+        return error(403, "forbidden", "This checkout is unavailable.");
       }
       if (intent.action === "start_payment") {
         if (!startStorefrontPayment) return unavailable();
@@ -292,6 +309,8 @@ export function createPortalHandler({
       }
       return reply(() => storefront({ p_slug: programme, p_code: intent.code, p_action: intent.action, p_data: action === "public_shop" && ["catalogue", "quote", "submit"].includes(intent.action) ? { ...intent.data, online_only: true } : intent.data }), "storefront_" + intent.action);
     }
+
+    if (!emailChangesAvailable && (action === "account_email" || action === "account_email_verify")) return unavailable();
 
     const authorization = request.headers.get("authorization") || "";
     if (authorization.length > 8192 || !/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(authorization)) {
@@ -337,7 +356,7 @@ export function createPortalHandler({
         const body = await readJson(request);
         if (verifying) {
           if (Object.keys(body).length !== 3 || !["current", "new"].includes(body.address)
-            || typeof body.code !== "string" || !/^\d{6}$/.test(body.code)) throw Error();
+            || !isOtp(body.code, otpLength)) throw Error();
           ({ address, code } = body);
         } else if (Object.keys(body).length !== 1) throw Error();
         email = normalizedEmail(body.email);

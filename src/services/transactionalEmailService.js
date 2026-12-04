@@ -1,7 +1,11 @@
 import { supabase } from "../lib/supabase";
 import { throwSupabaseError } from "./supabaseError.js";
 
-export const TRANSACTIONAL_EMAIL_STAGING = import.meta.env?.VITE_SUPABASE_URL === "https://ujkzdaaadnvcfayuldmh.supabase.co";
+const knownMailEnvironments = {
+  "https://ujkzdaaadnvcfayuldmh.supabase.co":"Staging",
+  "https://oyfobxdoyfuzsodogpgs.supabase.co":"Production",
+};
+export const TRANSACTIONAL_EMAIL_ENVIRONMENT = knownMailEnvironments[import.meta.env?.VITE_SUPABASE_URL] ?? null;
 
 export const transactionalEmailService = {
   async read(filters) {

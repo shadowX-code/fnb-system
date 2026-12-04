@@ -46,7 +46,7 @@ export function stagingAgentEmailAccess(raw = "") {
 }
 
 export function createPortalIdentity({
-  issuer, authClient, createUser, lookup, allowsEmail = async () => true, passwordAuth, reportOtpFailure = (/** @type {{programme: string, purpose: string, code: string, status: number | null}} */ _details) => {},
+  issuer, authClient, createUser, lookup, allowsEmail = async () => true, passwordAuth, deliverPasswordCode, legacyOtp = true, reportOtpFailure = (/** @type {{programme: string, purpose: string, code: string, status: number | null}} */ _details) => {},
 }) {
   async function verifiedAccount(token, programme) {
     const payload = claims(token);
@@ -92,7 +92,7 @@ export function createPortalIdentity({
   return {
     authenticate,
     async startAuth(programme, email) {
-      if (!await allowsEmail(email)) return;
+      if (!legacyOtp || !await allowsEmail(email)) return;
       const state = await lookup(programme, email, null, true);
       if (state === "limited") return "limited";
       if (state === "new") {
@@ -102,7 +102,7 @@ export function createPortalIdentity({
       await authClient().signInWithOtp({ email, options: { shouldCreateUser: false } });
     },
     async verifyAuth(programme, email, code) {
-      if (!await allowsEmail(email) || await lookup(programme, email) !== "portal" ||
+      if (!legacyOtp || !await allowsEmail(email) || await lookup(programme, email) !== "portal" ||
         !await legacyAllowed(programme, email)) return null;
       const { data, error } = await authClient().verifyOtp({ email, token: code, type: "email" });
       const session = data?.session;
@@ -127,6 +127,13 @@ export function createPortalIdentity({
         challenge = await passwordAuth.challenge(programme, email, purpose, "reserve");
       }
       if (!challenge?.reservation) return;
+      if (deliverPasswordCode) {
+        await deliverPasswordCode({
+          email, programme, purpose, subject: challenge.subject, reservation: challenge.reservation,
+          confirm: () => passwordAuth.challenge(programme, email, purpose, "confirm", { reservation: challenge.reservation }),
+        });
+        return;
+      }
       const { error } = await authClient().signInWithOtp({ email, options: { shouldCreateUser: false } });
       if (error) {
         const code = /^[a-z0-9_]{1,64}$/.test(error.code ?? "") ? error.code : "unknown";

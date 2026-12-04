@@ -1,3 +1,4 @@
+import { paymentDeployment } from "../_shared/paymentEnvironment.mjs";
 type Env = (key: string) => string;
 type Access = (authorization: string) => Promise<boolean>;
 
@@ -10,17 +11,17 @@ function quota(value: unknown) {
 }
 
 export function createEmailAdmin(env: Env, mayRead: Access, fetcher = fetch) {
-  const origin = "https://fnb-system-staging.vercel.app";
+  const deployment = paymentDeployment(env("SUPABASE_URL"));
   return async (req: Request) => {
+    const origin = req.headers.get("Origin");
+    if (!deployment || (origin && !deployment.adminOrigins.includes(origin))) return new Response(null, { status:404 });
     const headers = {
-      "Access-Control-Allow-Origin": origin,
+      ...(origin && { "Access-Control-Allow-Origin": origin }),
       "Access-Control-Allow-Methods": "POST, OPTIONS",
       "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
       "Cache-Control": "no-store",
       "Vary": "Origin",
     };
-    if (env("SUPABASE_URL") !== "https://ujkzdaaadnvcfayuldmh.supabase.co" ||
-        (req.headers.has("origin") && req.headers.get("origin") !== origin)) return new Response(null, { status:404 });
     if (req.method === "OPTIONS") return new Response(null,{status:204,headers});
     if (req.method !== "POST") return new Response(null,{status:405,headers});
     const authorization = req.headers.get("authorization") || "";
@@ -30,8 +31,10 @@ export function createEmailAdmin(env: Env, mayRead: Access, fetcher = fetch) {
 
     const runtime = {
       worker_configured: Boolean(env("MAIL_WORKER_SECRET")),
-      operational_enabled: env("MAIL_OPERATIONAL_ENABLED") === "true",
-      auth_enabled: env("MAIL_AUTH_ENABLED") === "true",
+      operational_enabled: env("MAIL_OPERATIONAL_ENABLED") === "true" &&
+        (deployment.environment === "staging" || env("MAIL_IDAMANS_OPERATIONAL_LIVE_ENABLED") === "true"),
+      auth_enabled: deployment.environment === "staging" && env("MAIL_AUTH_ENABLED") === "true",
+      agent_auth_enabled: deployment.environment === "production" && env("MAIL_IDAMANS_AGENT_AUTH_ENABLED") === "true",
       operational_recipients: new Set(env("MAIL_OPERATIONAL_QA_RECIPIENT_HASHES").split(",")
         .map(hash=>hash.trim()).filter(hash=>/^[0-9a-f]{64}$/.test(hash))).size,
       feedx_sender_configured: Boolean(env("MAIL_RESEND_FEEDX_KEY")),

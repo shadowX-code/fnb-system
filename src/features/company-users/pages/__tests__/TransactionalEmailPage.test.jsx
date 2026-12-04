@@ -5,7 +5,7 @@ import AuditDetailsDrawer from "../../../../components/audit/AuditDetailsDrawer.
 
 const { read, provider } = vi.hoisted(() => ({ read:vi.fn(),provider:vi.fn() }));
 vi.mock("../../../../services/transactionalEmailService.js",()=>({
-  TRANSACTIONAL_EMAIL_STAGING:true,transactionalEmailService:{read,provider},
+  TRANSACTIONAL_EMAIL_ENVIRONMENT:"Staging",transactionalEmailService:{read,provider},
 }));
 afterEach(()=>{cleanup();vi.resetAllMocks();});
 

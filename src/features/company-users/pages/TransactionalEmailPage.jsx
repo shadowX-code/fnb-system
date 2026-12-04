@@ -13,7 +13,7 @@ import DataTable from "../../../components/tables/DataTable.jsx";
 import Badge from "../../../components/ui/Badge.jsx";
 import MetricCard from "../../../components/ui/MetricCard.jsx";
 import { formatOperationalMoment } from "../../../lib/dateTime.js";
-import { TRANSACTIONAL_EMAIL_STAGING, transactionalEmailService } from "../../../services/transactionalEmailService.js";
+import { TRANSACTIONAL_EMAIL_ENVIRONMENT, transactionalEmailService } from "../../../services/transactionalEmailService.js";
 
 const tabs = [{ value:"overview",label:"Overview" },{ value:"logs",label:"Delivery Logs" },{ value:"configuration",label:"Configuration" }];
 const brands = { feedx:"FeedX",idamans:"Idamans" };
@@ -104,7 +104,7 @@ function Configuration({ data, provider }) {
   const recent = data.last_tick_at && Date.now()-Date.parse(data.last_tick_at)<180000;
   const healthy = recent && data.last_tick_status === "succeeded";
   const facts = [
-    ["Environment","Staging"],["Idamans capture",data.capture_open ? "Open" : "Paused"],
+    ["Environment",TRANSACTIONAL_EMAIL_ENVIRONMENT],["Idamans capture",data.capture_open ? "Open" : "Paused"],
     ["Capture ends",data.capture_until ? formatOperationalMoment(data.capture_until) : data.capture_open ? "Standing approval" : "—"],
     ["Worker",!runtime ? "Runtime unavailable" : data.worker_configured && runtime.worker_configured ? "Configured" : "Credential missing"],
     ["Scheduler",!data.scheduler_configured ? "Inactive" : healthy ? "Last run succeeded" : data.last_tick_status === "running" && recent ? "Running" : "Check last run"],
@@ -112,7 +112,9 @@ function Configuration({ data, provider }) {
     ["Operational send switch",runtime ? runtime.operational_enabled ? "Enabled" : "Disabled" : "Unavailable"],
     ["Operational recipients",runtime ? `${runtime.operational_recipients} exact addresses approved` : "Unavailable"],
     ["Auth email switch",runtime ? runtime.auth_enabled ? "Enabled · separate Auth eligibility rules" : "Disabled" : "Unavailable"],
-    ["FeedX sending",runtime ? runtime.feedx_sender_configured ? "Configured" : "Missing" : "Unavailable"],
+    ...(TRANSACTIONAL_EMAIL_ENVIRONMENT === "Production"
+      ? [["Idamans Agent Auth",runtime ? runtime.agent_auth_enabled ? "Enabled" : "Disabled" : "Unavailable"]]
+      : [["FeedX sending",runtime ? runtime.feedx_sender_configured ? "Configured" : "Missing" : "Unavailable"]]),
     ["Idamans sending",runtime ? runtime.idamans_sender_configured ? "Configured" : "Missing" : "Unavailable"],
     ["Signed delivery webhook",runtime ? runtime.webhook_configured ? "Configured" : "Missing" : "Unavailable"],
     ["Last signed provider event",formatOperationalMoment(data.last_signed_at)],
@@ -139,7 +141,7 @@ export default function TransactionalEmailPage() {
   const logs=tab==="logs";
 
   useEffect(() => {
-    if (!TRANSACTIONAL_EMAIL_STAGING || (logs && invalid)) return;
+    if (!TRANSACTIONAL_EMAIL_ENVIRONMENT || (logs && invalid)) return;
     let current=true;
     setChanged(true);setError(false);
     const timer=setTimeout(()=>{
@@ -152,13 +154,13 @@ export default function TransactionalEmailPage() {
   }, [filters,page,logs,revision,invalid]);
 
   useEffect(() => {
-    if (!TRANSACTIONAL_EMAIL_STAGING) return;
+    if (!TRANSACTIONAL_EMAIL_ENVIRONMENT) return;
     let current=true;
     transactionalEmailService.provider().then(info=>{if(current)setProvider(info);}).catch(()=>{if(current)setProvider(null);});
     return ()=>{current=false;};
   }, [revision]);
 
-  if (!TRANSACTIONAL_EMAIL_STAGING) return <EmptyState icon={Mail} title="Transactional Email is available on FeedX Staging" description="Open the Staging workspace to view delivery records." />;
+  if (!TRANSACTIONAL_EMAIL_ENVIRONMENT) return <EmptyState icon={Mail} title="Transactional Email is unavailable here" />;
   function edit(key,value) { setPage(0);setFilters(current=>({...current,[key]:value})); }
   function inspect(row) {
     setEvent({
@@ -172,7 +174,7 @@ export default function TransactionalEmailPage() {
   }
   return <div className="space-y-4">
     <PageHeader section="System" title="Transactional Email" description="Monitor Auth receipts and Idamans operational deliveries."
-      metadata={<Badge>Staging</Badge>} actions={<div className="flex flex-wrap gap-2">
+      metadata={<Badge>{TRANSACTIONAL_EMAIL_ENVIRONMENT}</Badge>} actions={<div className="flex flex-wrap gap-2">
         <a href="/system/audit-logs" className="btn-secondary">Audit Logs</a>
         <button className="btn-secondary" type="button" onClick={()=>refresh(value=>value+1)} disabled={changed}>Refresh</button>
       </div>} />

@@ -61,3 +61,7 @@ Dropshipping reuses the active Legal Entity merchant configuration. FeedX verifi
 ## Admin permission boundary
 
 Payments owns legal-entity provider configuration grants in Role Management. View Provider Settings exposes provider metadata and online transaction status. Manage Provider Settings authorizes credentials, connection testing, gateway method preferences and receiving bank-transfer instructions where the operator also has Programme View. Verify & Reconcile Payments authorizes provider reconciliation with Provider View, and manual payment evidence and review with Agents View. Generic Role Management permissions carry no payment-provider authority. Worker and signed callback execution use their separate service boundaries.
+
+### Controlled Production payment rehearsal
+
+The dormant commerce readiness candidate admits new Live bills only through an explicitly authorized private UAT window. The database gate is limited to verified `kncwbv2w` for Idamans Food Industry Sdn Bhd and requires an exact buyer hash, a shipping-inclusive amount cap and a window no longer than two hours. Retail orders must carry recorded consumer terms acceptance. Dropshipping must resolve to the approved, active Agent and the established buyer email. The existing Admin checkout enable command stays closed. The migration creates no window. Expiry of the window stops new bills while existing signed callbacks and authorized reconciliation remain available. See the [controlled verification checklist](../releases/idamans-live-commerce-readiness.md).

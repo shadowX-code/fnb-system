@@ -1,3 +1,4 @@
+import { idamansDeployment } from "../_shared/idamansDeployment.mjs";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Webhook } from "npm:standardwebhooks@1.0.0";
 import { authBrand, authMessages, resendProvider, stagingDeliveryEvent, workflowMessage } from "./mail.mjs";
@@ -53,24 +54,26 @@ function workerAuthorized(authorization: string | null, secret: string, route: s
 
 export function createMailHandler(env: (key: string) => string, rpc: Rpc, fetcher = fetch) {
   const base = env("SUPABASE_URL");
+  const deployment = idamansDeployment(base);
   const origins = {
     feedx: [
       "https://fnb-system-staging.vercel.app",
       ...env("MAIL_FEEDX_EXTRA_ORIGINS").split(",").filter(Boolean),
     ],
-    idamans: ["https://idamans-agent.vercel.app"],
+    idamans: [deployment?.agentOrigin ?? "https://idamans-agent.vercel.app"],
   };
   const allowed = new Set(env("MAIL_QA_RECIPIENT_HASHES").split(",").map((x) => x.trim()).filter(Boolean));
   const operationalAllowed = new Set(env("MAIL_OPERATIONAL_QA_RECIPIENT_HASHES").split(",")
     .map((hash) => hash.trim()).filter((hash) => /^[0-9a-f]{64}$/.test(hash)));
-  const send = resendProvider((brand: string) => env("MAIL_RESEND_" + brand.toUpperCase() + "_KEY"), fetcher);
+  const send = resendProvider((brand: string) => env("MAIL_RESEND_" + brand.toUpperCase() + "_KEY"), fetcher, deployment?.environment);
   return async function handle(req: Request) {
-    if (req.method !== "POST" || base !== "https://ujkzdaaadnvcfayuldmh.supabase.co") return reply(404);
+    if (req.method !== "POST" || !deployment) return reply(404);
     const route = new URL(req.url).pathname.split("/").at(-1);
     try {
       if (route === "worker-health" || route === "dispatch") {
         if (!workerAuthorized(req.headers.get("authorization"), env("MAIL_WORKER_SECRET"), route)) return reply(403);
-        const enabled = env("MAIL_OPERATIONAL_ENABLED") === "true" && operationalAllowed.size > 0;
+        const enabled = env("MAIL_OPERATIONAL_ENABLED") === "true" && operationalAllowed.size > 0 &&
+          (!deployment.live || env("MAIL_IDAMANS_OPERATIONAL_LIVE_ENABLED") === "true");
         // This authenticated probe never claims jobs or contacts the mail provider.
         if (route === "worker-health") {
           return Response.json({ operational_enabled: enabled }, { headers: { "Cache-Control": "no-store" } });
@@ -80,14 +83,15 @@ export function createMailHandler(env: (key: string) => string, rpc: Rpc, fetche
         await Promise.all(jobs.map(async (job: any) => {
           let outcome = "suppressed", provider = null;
           let diagnostic: string | null = "invalid_recipient";
-          if (job.obsolete) diagnostic = "event_obsolete";
+          if (deployment.live && job.brand !== "idamans") diagnostic = "brand_not_enabled";
+          else if (job.obsolete) diagnostic = "event_obsolete";
           else if (singleMailbox(job.email)) {
             if (!operationalAllowed.has(await digest(job.email.trim().toLowerCase()))) {
               diagnostic = "not_approved";
             } else {
               let message;
               try {
-                message = workflowMessage(job, origins[job.brand as keyof typeof origins][0]);
+                message = workflowMessage(job, origins[job.brand as keyof typeof origins][0], deployment);
               } catch {
                 outcome = "failed";
                 diagnostic = "invalid_template";
@@ -126,11 +130,11 @@ export function createMailHandler(env: (key: string) => string, rpc: Rpc, fetche
         } catch {
           return reply(401);
         }
-        const event = stagingDeliveryEvent(e, req.headers.get("svix-id"));
+        const event = stagingDeliveryEvent(e, req.headers.get("svix-id"), deployment.environment);
         if (event) await rpc("transactional_email_event", event);
         return reply(200);
       }
-      if (env("MAIL_AUTH_ENABLED") !== "true") return reply(503);
+      if (deployment.live || env("MAIL_AUTH_ENABLED") !== "true") return reply(503);
       // Reserve headroom for the response inside Supabase Auth's five-second deadline.
       const budget = AbortSignal.timeout(4000);
       let payload;
