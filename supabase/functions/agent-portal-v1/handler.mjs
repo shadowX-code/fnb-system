@@ -111,7 +111,7 @@ async function readJson(request, payload = "") {
 
 export function createPortalHandler({
   programmes, authenticate, startAuth, verifyAuth, signInPassword, startPassword, completePassword,
-  emailChangesAvailable = true, authorizeWorkload, allowStorefrontIntent,
+  emailChangesAvailable = true, authorizeWorkload,
   command, commerce, changeEmail, verifyEmailChange, verifyStorefront, storefront, startStorefrontPayment, startDropshippingPayment, verifyRecipientDelivery, recipientDelivery,
 }) {
   return async (request) => {
@@ -289,9 +289,6 @@ export function createPortalHandler({
         intent = readCommerceCommand(action, await readJson(request, action === "storefront"));
       } catch {
         return error(400, "invalid_request", "Check the request fields.");
-      }
-      if (allowStorefrontIntent && !await allowStorefrontIntent(intent)) {
-        return error(403, "forbidden", "This checkout is unavailable.");
       }
       if (intent.action === "start_payment") {
         if (!startStorefrontPayment) return unavailable();

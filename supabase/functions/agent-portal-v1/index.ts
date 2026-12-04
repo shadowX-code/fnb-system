@@ -1,5 +1,6 @@
+import { catalogueWithProductPresentation } from "./cataloguePresentation.mjs";
 import { paymentService } from "../_shared/paymentService.mjs";
-import { idamansDeployment, liveUatOpen } from "../_shared/idamansDeployment.mjs";
+import { idamansDeployment } from "../_shared/idamansDeployment.mjs";
 import { liveAgentPasswordDelivery } from "./liveAgentMail.mjs";
 import { idamansPaymentReturnUrl } from "../_shared/paymentEnvironment.mjs";
 import { createClient, type AdminUserAttributes, type GenerateLinkParams } from "https://esm.sh/@supabase/supabase-js@2.105.4";
@@ -13,18 +14,17 @@ const publicKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
 const deployment = idamansDeployment(url);
 const staging = deployment?.environment === "staging";
 const live = deployment?.live === true;
-const testEmailAccess = stagingAgentEmailAccess(Deno.env.get(staging
-  ? "AGENT_PORTAL_STAGING_TEST_EMAIL_SHA256" : "AGENT_PORTAL_LIVE_UAT_EMAIL_SHA256"));
-const liveShopEmails = stagingAgentEmailAccess(Deno.env.get("IDAMANS_LIVE_SHOP_UAT_EMAIL_SHA256"));
-const liveAgentAllowed = live && Deno.env.get("AGENT_PORTAL_LIVE_UAT_ENABLED") === "true" && testEmailAccess.enabled;
-const liveShopAllowed = live && Deno.env.get("IDAMANS_LIVE_SHOP_UAT_ENABLED") === "true" && liveShopEmails.enabled;
+const testEmailAccess = stagingAgentEmailAccess(Deno.env.get("AGENT_PORTAL_STAGING_TEST_EMAIL_SHA256"));
+const liveAgentAllowed = live && Deno.env.get("AGENT_PORTAL_LIVE_ENABLED") === "true" &&
+  Deno.env.get("MAIL_IDAMANS_AGENT_AUTH_ENABLED") === "true" && Boolean(Deno.env.get("MAIL_RESEND_IDAMANS_KEY"));
+const liveShopAllowed = live && Deno.env.get("IDAMANS_LIVE_SHOP_ENABLED") === "true";
 const allowed = Boolean(key && publicKey) && ((staging && testEmailAccess.enabled) || liveAgentAllowed || liveShopAllowed);
 const opts = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, flowType: "implicit" as const } };
 const service = allowed ? createClient(url, key, opts) : null;
 const programmes = new Set(allowed ? (Deno.env.get("AGENT_PORTAL_ENABLED_PROGRAMMES") || "").split(",").map((value) => value.trim()).filter(Boolean) : []);
 const identity = createPortalIdentity({
   issuer: url ? new URL("/auth/v1", url).href : "",
-  allowsEmail: testEmailAccess.allows,
+  allowsEmail: staging ? testEmailAccess.allows : undefined,
   legacyOtp: !live,
   deliverPasswordCode: live ? liveAgentPasswordDelivery({
     getUser: (subject: string) => service!.auth.admin.getUserById(subject),
@@ -90,15 +90,9 @@ Deno.serve(createPortalHandler({
   programmes,
   emailChangesAvailable: staging,
   authorizeWorkload: live ? async (token: string, surface: "shop" | "agent") => {
-    if (!liveUatOpen(Deno.env.get("IDAMANS_LIVE_UAT_UNTIL"))) return false;
     if (!(surface === "shop" ? liveShopAllowed : liveAgentAllowed)) return false;
     await verifyWorkload(token, surface);
     return true;
-  } : undefined,
-  allowStorefrontIntent: live ? async (intent: {action: string; data?: {customer?: {email?: unknown}}}) => {
-    if (intent.action !== "submit") return true;
-    const address = intent.data?.customer?.email;
-    return typeof address === "string" && await liveShopEmails.allows(address);
   } : undefined,
   ...identity,
   async changeEmail(programme: string, actor: { issuer: string; subject: string; email: string }, email: string, token: string) {
@@ -160,7 +154,10 @@ Deno.serve(createPortalHandler({
     }
     if (String(result.code) === "200") return "partial";
   },
-  command: (parameters: Record<string, unknown>) => service!.rpc("factory_agent_portal_v1", parameters),
+  command: async (parameters: Record<string, unknown>) => {
+    const result = await service!.rpc("factory_agent_portal_v1", parameters);
+    return ["catalogue", "pricing"].includes(String(parameters.p_action)) ? catalogueWithProductPresentation(result, service) : result;
+  },
   commerce: (parameters: Record<string, unknown>) => service!.rpc("factory_agentship_portal", parameters),
   verifyStorefront: (token: string, surface: string) => verifyWorkload(token, surface === "public_shop" ? "shop" : "agent"),
   verifyRecipientDelivery: (token: string) => verifyWorkload(token, "agent"),
@@ -168,5 +165,8 @@ Deno.serve(createPortalHandler({
   startStorefrontPayment: payments?.start,
   startDropshippingPayment: payments ? (programme: string, agentOrder: {id: string; agent_id: string}) =>
     payments.start(programme, null, null, false, null, false, agentOrder) : undefined,
-  storefront: (parameters: Record<string, unknown>) => service!.rpc("factory_agent_referral_storefront", parameters),
+  storefront: async (parameters: Record<string, unknown>) => {
+    const result = await service!.rpc("factory_agent_referral_storefront", parameters);
+    return parameters.p_action === "catalogue" ? catalogueWithProductPresentation(result, service) : result;
+  },
 }));
