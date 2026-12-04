@@ -34,6 +34,7 @@ const routes = {
   "POST earnings": "earnings",
   "POST storefront": "storefront",
   "POST public-shop": "public_shop",
+  "POST measurement": "measurement",
   "POST recipient-delivery": "recipient_delivery",
 };
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -111,6 +112,7 @@ async function readJson(request, payload = "") {
 export function createPortalHandler({
   programmes, authenticate, startAuth, verifyAuth, signInPassword, startPassword, completePassword,
   command, commerce, changeEmail, verifyEmailChange, verifyStorefront, storefront, startStorefrontPayment, startDropshippingPayment, verifyRecipientDelivery, recipientDelivery,
+  storefrontMeasurement, measuredStorefrontSubmit,
 }) {
   return async (request) => {
     const request_id = crypto.randomUUID();
@@ -261,7 +263,7 @@ export function createPortalHandler({
       return result.error ? unavailable() : result.data ? json(200, result.data) : error(404, "not_found", "This delivery link is unavailable.");
     }
 
-    if (action === "storefront" || action === "public_shop") {
+    if (action === "storefront" || action === "public_shop" || action === "measurement") {
       if (!programmes.has(programme)) return unavailable();
       const token = request.headers.get("x-feedx-storefront-oidc") || "";
       if (token.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) {
@@ -271,6 +273,18 @@ export function createPortalHandler({
         await verifyStorefront(token);
       } catch {
         return error(403, "forbidden", "Use the Idamans storefront.");
+      }
+      const corporate = request.headers.get("x-feedx-storefront-surface") === "corporate";
+      if (action === "measurement") {
+        if (!corporate || programme !== "idamans" || !storefrontMeasurement || url.search ||
+            request.headers.has("authorization")) return error(404, "not_found", "Endpoint unavailable.");
+        let input;
+        try { input = await readJson(request); } catch { return error(400, "invalid_request", "Check the request fields."); }
+        if (!["choice", "consent", "claim", "finish"].includes(input.action) || !input.data ||
+            typeof input.data !== "object" || Array.isArray(input.data)) {
+          return error(400, "invalid_request", "Check the request fields.");
+        }
+        return reply(() => storefrontMeasurement({ p_action: input.action, p_data: input.data }));
       }
       let intent;
       try {
@@ -289,6 +303,14 @@ export function createPortalHandler({
         } catch (cause) {
           return cause?.code === "P0002" ? error(404, "not_found", "This order is unavailable.") : unavailable();
         }
+      }
+      const session = request.headers.get("x-idamans-measurement-session");
+      if (programme === "idamans" && corporate && action === "public_shop" && intent.action === "submit" &&
+          session && uuid.test(session) && measuredStorefrontSubmit) {
+        return reply(() => measuredStorefrontSubmit({
+          p_slug: programme, p_code: intent.code, p_data: { ...intent.data, online_only: true },
+          p_context: { session, agent: request.headers.get("x-idamans-measurement-agent") },
+        }), "storefront_submit");
       }
       return reply(() => storefront({ p_slug: programme, p_code: intent.code, p_action: intent.action, p_data: action === "public_shop" && ["catalogue", "quote", "submit"].includes(intent.action) ? { ...intent.data, online_only: true } : intent.data }), "storefront_" + intent.action);
     }

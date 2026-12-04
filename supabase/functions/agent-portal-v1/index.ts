@@ -145,6 +145,10 @@ Deno.serve(createPortalHandler({
   },
   commerce: (parameters: Record<string, unknown>) => service!.rpc("factory_agentship_portal", parameters),
   verifyStorefront: verifyStagingWorkload,
+  storefrontMeasurement: staging && service ? (parameters: Record<string, unknown>) =>
+    service.rpc("idamans_measurement_workload", parameters) : undefined,
+  measuredStorefrontSubmit: staging && service ? (parameters: Record<string, unknown>) =>
+    service.rpc("idamans_measurement_storefront_submit", parameters) : undefined,
   verifyRecipientDelivery: verifyStagingWorkload,
   recipientDelivery: async (parameters: {p_order: string; p_token: string}) => await service!.rpc("factory_agentship_recipient_delivery", parameters),
   startStorefrontPayment: payments?.start,

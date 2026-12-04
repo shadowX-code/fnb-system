@@ -5,7 +5,7 @@ import { createPortalHandler } from "../agent-portal-v1/handler.mjs";
 const base = "https://example.test/functions/v1/agent-portal-v1";
 const verified = { issuer: "https://identity.example.test/", subject: "person-1", email: "agent@example.test" };
 const auth = { authorization: "Bearer e30.e30.e30" };
-function setup(programmes = new Set(["idamans"])) {
+function setup(programmes = new Set(["idamans"]), measurement = {}) {
   const authenticate = vi.fn().mockResolvedValue(verified);
   const command = vi.fn().mockResolvedValue({ data: { state: "submitted" } });
   const startAuth = vi.fn().mockResolvedValue(undefined);
@@ -18,7 +18,7 @@ function setup(programmes = new Set(["idamans"])) {
   const storefront = vi.fn().mockResolvedValue({ data: { items: [] } });
   const startStorefrontPayment = vi.fn().mockResolvedValue({ state: "pending" });
   const handler = createPortalHandler({ programmes, authenticate, startAuth, verifyAuth,
-    signInPassword, startPassword, completePassword, command, commerce, verifyStorefront, storefront, startStorefrontPayment });
+    signInPassword, startPassword, completePassword, command, commerce, verifyStorefront, storefront, startStorefrontPayment, ...measurement });
   return { handler, authenticate, command, startAuth, verifyAuth, signInPassword, startPassword, completePassword,
     commerce, verifyStorefront, storefront, startStorefrontPayment };
 }
@@ -225,6 +225,27 @@ describe("Agent Portal gateway", () => {
     expect(quota.status).toBe(429);
     expect(await quota.text()).not.toContain("Internal rate details");
   });
+  it("requires the Idamans Corporate workload for server-side measurement", async () => {
+    const storefrontMeasurement = vi.fn().mockResolvedValue({ data: { analytics: true, marketing: false } });
+    const { handler, verifyStorefront, authenticate } = setup(new Set(["idamans", "other"]), { storefrontMeasurement });
+    const workload = { "x-feedx-storefront-oidc": "e30.e30.e30", "x-feedx-storefront-surface": "corporate" };
+    const data = { session: "22222222-2222-4222-8222-222222222222" };
+    const post = (headers = workload, slug = "idamans", action = "consent") => new Request(base + "/" + slug + "/measurement", {
+      method: "POST", headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify({ action, data }),
+    });
+    expect((await handler(post({}))).status).toBe(403);
+    expect((await handler(post({ ...workload, ...auth }))).status).toBe(404);
+    expect((await handler(post({ ...workload, "x-feedx-storefront-surface": "legacy" }))).status).toBe(404);
+    expect((await handler(post(workload, "other"))).status).toBe(404);
+    expect((await handler(post(workload, "idamans", "link"))).status).toBe(400);
+    verifyStorefront.mockRejectedValueOnce(Error("untrusted workload"));
+    expect((await handler(post())).status).toBe(403);
+    expect(await (await handler(post())).json()).toEqual({ analytics: true, marketing: false });
+    expect(storefrontMeasurement).toHaveBeenCalledExactlyOnceWith({ p_action: "consent", p_data: data });
+    expect(authenticate).not.toHaveBeenCalled();
+  });
+
   it("selects the Corporate bill return only for authenticated Public Shop workloads", async () => {
     const { handler, startStorefrontPayment, verifyStorefront } = setup();
     const code = "a".repeat(32);
