@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-12-05 — Idamans dormant Live measurement candidate
+
+Ported the Staging measurement subscriber to the serving Production gateway baseline with a separate Live merchant and activation-time gate. The candidate preserves the existing commerce authority and starts with optional capture, provider delivery and scheduling disabled. See [Agent Programme](docs/domains/factory-agent-programme.md).
+
 ## 2026-12-04 — System-managed Production machine credentials
 
 Authorized automation can provision and rotate eligible internal machine credentials in approved stores. External provider credentials and recovery-critical keys retain owner custody. The Idamans operational email scheduler uses the new credential class. [Production custody](FEEDX_CODEX_CONTEXT.md#production-secret-custody) · [Transactional Email](docs/contracts/transactional-email.md#production-idamans-operational-worker)

@@ -35,6 +35,7 @@ const routes = {
   "POST earnings": "earnings",
   "POST storefront": "storefront",
   "POST public-shop": "public_shop",
+  "POST measurement": "measurement",
   "POST recipient-delivery": "recipient_delivery",
 };
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -111,7 +112,7 @@ async function readJson(request, payload = "") {
 
 export function createPortalHandler({
   programmes, authenticate, startAuth, verifyAuth, signInPassword, startPassword, completePassword,
-  emailChangesAvailable = true, authorizeWorkload,
+  emailChangesAvailable = true, authorizeWorkload, storefrontMeasurement, measuredStorefrontSubmit,
   command, commerce, changeEmail, verifyEmailChange, verifyStorefront, storefront, startStorefrontPayment, startDropshippingPayment, verifyRecipientDelivery, recipientDelivery,
 }) {
   return async (request) => {
@@ -170,14 +171,14 @@ export function createPortalHandler({
     const url = new URL(request.url);
     const path = url.pathname.match(/^(?:\/functions\/v1)?\/agent-portal-v1\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\/([a-z/-]+)$/);
     const action = path && routes[`${request.method} ${path[2]}`];
-    if (!action) return error(404, "not_found", "Endpoint unavailable.");
+    if (!action || (action === "measurement" && !storefrontMeasurement)) return error(404, "not_found", "Endpoint unavailable.");
     if (request.headers.has("origin")) return error(403, "forbidden", "Use the Agent Portal server.");
     const programme = path[1];
     if (authorizeWorkload) {
       const token = request.headers.get("x-feedx-idamans-workload") || "";
       try {
         if (programme !== "idamans" || token.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) return unavailable();
-        if (!await authorizeWorkload(token, action === "public_shop" ? "shop" : "agent")) return unavailable();
+        if (!await authorizeWorkload(token, ["public_shop", "measurement"].includes(action) ? "shop" : "agent")) return unavailable();
       } catch {
         return unavailable();
       }
@@ -272,16 +273,25 @@ export function createPortalHandler({
       return result.error ? unavailable() : result.data ? json(200, result.data) : error(404, "not_found", "This delivery link is unavailable.");
     }
 
-    if (action === "storefront" || action === "public_shop") {
+    if (["storefront", "public_shop", "measurement"].includes(action)) {
       if (!programmes.has(programme)) return unavailable();
       const token = request.headers.get("x-feedx-storefront-oidc") || "";
       if (token.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) {
         return error(403, "forbidden", "Use the Idamans storefront.");
       }
       try {
-        await verifyStorefront(token, action);
+        await verifyStorefront(token, action === "measurement" ? "public_shop" : action);
       } catch {
         return error(403, "forbidden", "Use the Idamans storefront.");
+      }
+      if (action === "measurement") {
+        if (programme !== "idamans" || url.search || request.headers.has("authorization") ||
+            request.headers.get("x-feedx-storefront-surface") !== "corporate") return unavailable();
+        let input;
+        try { input = await readJson(request); } catch { return error(400, "invalid_request", "Check the request fields."); }
+        if (!["choice", "consent", "claim", "authorize", "finish"].includes(input.action) || !input.data ||
+            typeof input.data !== "object" || Array.isArray(input.data)) return error(400, "invalid_request", "Check the request fields.");
+        return reply(() => storefrontMeasurement(input));
       }
       let intent;
       try {
@@ -300,6 +310,14 @@ export function createPortalHandler({
         } catch (cause) {
           return cause?.code === "P0002" ? error(404, "not_found", "This order is unavailable.") : unavailable();
         }
+      }
+      const session = request.headers.get("x-idamans-measurement-session");
+      if (measuredStorefrontSubmit && programme === "idamans" && action === "public_shop" && intent.action === "submit" &&
+          request.headers.get("x-feedx-storefront-surface") === "corporate" && session && uuid.test(session)) {
+        return reply(() => measuredStorefrontSubmit({
+          p_slug: programme, p_code: intent.code, p_data: { ...intent.data, online_only: true },
+          p_context: { session, agent: request.headers.get("x-idamans-measurement-agent") },
+        }), "storefront_submit");
       }
       return reply(() => storefront({ p_slug: programme, p_code: intent.code, p_action: intent.action, p_data: action === "public_shop" && ["catalogue", "quote", "submit"].includes(intent.action) ? { ...intent.data, online_only: true } : intent.data }), "storefront_" + intent.action);
     }

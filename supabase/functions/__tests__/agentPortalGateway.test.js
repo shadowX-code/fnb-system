@@ -5,7 +5,7 @@ import { createPortalHandler } from "../agent-portal-v1/handler.mjs";
 const base = "https://example.test/functions/v1/agent-portal-v1";
 const verified = { issuer: "https://identity.example.test/", subject: "person-1", email: "agent@example.test" };
 const auth = { authorization: "Bearer e30.e30.e30" };
-function setup(programmes = new Set(["idamans"])) {
+function setup(programmes = new Set(["idamans"]), options = {}) {
   const authenticate = vi.fn().mockResolvedValue(verified);
   const command = vi.fn().mockResolvedValue({ data: { state: "submitted" } });
   const startAuth = vi.fn().mockResolvedValue(undefined);
@@ -18,7 +18,7 @@ function setup(programmes = new Set(["idamans"])) {
   const storefront = vi.fn().mockResolvedValue({ data: { items: [] } });
   const startStorefrontPayment = vi.fn().mockResolvedValue({ state: "pending" });
   const handler = createPortalHandler({ programmes, authenticate, startAuth, verifyAuth,
-    signInPassword, startPassword, completePassword, command, commerce, verifyStorefront, storefront, startStorefrontPayment });
+    signInPassword, startPassword, completePassword, command, commerce, verifyStorefront, storefront, startStorefrontPayment, ...options });
   return { handler, authenticate, command, startAuth, verifyAuth, signInPassword, startPassword, completePassword,
     commerce, verifyStorefront, storefront, startStorefrontPayment };
 }
@@ -192,6 +192,33 @@ describe("Agent Portal gateway", () => {
     const unavailable = await handler(new Request(`${base}/idamans/policy`, { headers: auth }));
     expect(unavailable.status).toBe(503);
     expect(await unavailable.text()).not.toContain("private dependency detail");
+  });
+
+  it("keeps dormant measurement unavailable and admits only the Corporate shop workload when enabled", async () => {
+    const purchaseJobs = vi.fn().mockResolvedValue({ data: [] });
+    const authorizeWorkload = vi.fn(async (token, surface) => token === "e30.e30.e30" && surface === "shop");
+    const disabled = setup(new Set(["idamans"]), { authorizeWorkload });
+    const enabled = setup(new Set(["idamans"]), { authorizeWorkload, storefrontMeasurement: purchaseJobs });
+    const workload = {
+      "x-feedx-idamans-workload": "e30.e30.e30", "x-feedx-storefront-oidc": "e30.e30.e30",
+      "x-feedx-storefront-surface": "corporate",
+    };
+    const post = (headers = workload, action = "claim", data = { providers: ["ga4"] }) =>
+      new Request(`${base}/idamans/measurement`, {
+        method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ action, data }),
+      });
+    expect((await disabled.handler(post())).status).toBe(404);
+    expect(authorizeWorkload).not.toHaveBeenCalled();
+    expect((await enabled.handler(post({}))).status).toBe(503);
+    expect((await enabled.handler(post({ ...workload, "x-feedx-idamans-workload": "a.a.a" }))).status).toBe(503);
+    expect((await enabled.handler(post({ ...workload, "x-feedx-storefront-surface": "agent" }))).status).toBe(503);
+    expect((await enabled.handler(post({ ...workload, ...auth }))).status).toBe(503);
+    expect((await enabled.handler(post(workload, "link"))).status).toBe(400);
+    expect(purchaseJobs).not.toHaveBeenCalled();
+    expect((await enabled.handler(post())).status).toBe(200);
+    expect(enabled.verifyStorefront).toHaveBeenLastCalledWith("e30.e30.e30", "public_shop");
+    expect(purchaseJobs).toHaveBeenCalledExactlyOnceWith({ action: "claim", data: { providers: ["ga4"] } });
+    expect(enabled.storefront).not.toHaveBeenCalled();
   });
 
   it("requires verified actor and strictly gates public and Admin commerce actions", async () => {

@@ -18,6 +18,7 @@ const testEmailAccess = stagingAgentEmailAccess(Deno.env.get("AGENT_PORTAL_STAGI
 const liveAgentAllowed = live && Deno.env.get("AGENT_PORTAL_LIVE_ENABLED") === "true" &&
   Deno.env.get("MAIL_IDAMANS_AGENT_AUTH_ENABLED") === "true" && Boolean(Deno.env.get("MAIL_RESEND_IDAMANS_KEY"));
 const liveShopAllowed = live && Deno.env.get("IDAMANS_LIVE_SHOP_ENABLED") === "true";
+const liveMeasurementAllowed = liveShopAllowed && Deno.env.get("IDAMANS_LIVE_MEASUREMENT_ENABLED") === "true";
 const allowed = Boolean(key && publicKey) && ((staging && testEmailAccess.enabled) || liveAgentAllowed || liveShopAllowed);
 const opts = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, flowType: "implicit" as const } };
 const service = allowed ? createClient(url, key, opts) : null;
@@ -165,6 +166,12 @@ Deno.serve(createPortalHandler({
   startStorefrontPayment: payments?.start,
   startDropshippingPayment: payments ? (programme: string, agentOrder: {id: string; agent_id: string}) =>
     payments.start(programme, null, null, false, null, false, agentOrder) : undefined,
+  storefrontMeasurement: liveMeasurementAllowed && service ? ({ action, data }: { action: string; data: object }) =>
+    service.rpc("idamans_measurement_workload", { p_action: action, p_data: { ...data, environment: "production" } }) : undefined,
+  measuredStorefrontSubmit: liveMeasurementAllowed && service ? (parameters: { p_context: object }) =>
+    service.rpc("idamans_measurement_storefront_submit", {
+      ...parameters, p_context: { ...parameters.p_context, environment: "production" },
+    }) : undefined,
   storefront: async (parameters: Record<string, unknown>) => {
     const result = await service!.rpc("factory_agent_referral_storefront", parameters);
     return parameters.p_action === "catalogue" ? catalogueWithProductPresentation(result, service) : result;
