@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-12-04 — System-managed Production machine credentials
+
+Authorized automation can provision and rotate eligible internal machine credentials in approved stores. External provider credentials and recovery-critical keys retain owner custody. The Idamans operational email scheduler uses the new credential class. [Production custody](FEEDX_CODEX_CONTEXT.md#production-secret-custody) · [Transactional Email](docs/contracts/transactional-email.md#production-idamans-operational-worker)
+
 ## 2026-11-23 — Crew Month-End Closing confirmation
 
 Crew Confirm submits the complete count through the scoped Stock Check gateway and opens the saved result. Publication remains an authorized Admin action on the submitted evidence. See [Inventory and Assets](docs/domains/inventory-and-assets.md).
