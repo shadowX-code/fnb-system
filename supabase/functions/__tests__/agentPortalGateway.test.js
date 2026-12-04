@@ -218,6 +218,10 @@ describe("Agent Portal gateway", () => {
     expect((await enabled.handler(post())).status).toBe(200);
     expect(enabled.verifyStorefront).toHaveBeenLastCalledWith("e30.e30.e30", "public_shop");
     expect(purchaseJobs).toHaveBeenCalledExactlyOnceWith({ action: "claim", data: { providers: ["ga4"] } });
+    expect((await disabled.handler(post(workload, "notice", {}))).status).toBe(404);
+    expect((await enabled.handler(post({ ...workload, "x-feedx-storefront-surface": "agent" }, "notice", {}))).status).toBe(503);
+    expect((await enabled.handler(post(workload, "notice", {}))).status).toBe(200);
+    expect(purchaseJobs).toHaveBeenLastCalledWith({ action: "notice", data: {} });
     expect(enabled.storefront).not.toHaveBeenCalled();
   });
 

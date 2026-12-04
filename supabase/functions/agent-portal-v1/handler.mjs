@@ -289,7 +289,7 @@ export function createPortalHandler({
             request.headers.get("x-feedx-storefront-surface") !== "corporate") return unavailable();
         let input;
         try { input = await readJson(request); } catch { return error(400, "invalid_request", "Check the request fields."); }
-        if (!["choice", "consent", "claim", "authorize", "finish"].includes(input.action) || !input.data ||
+        if (!["notice", "choice", "consent", "claim", "authorize", "finish"].includes(input.action) || !input.data ||
             typeof input.data !== "object" || Array.isArray(input.data)) return error(400, "invalid_request", "Check the request fields.");
         return reply(() => storefrontMeasurement(input));
       }
