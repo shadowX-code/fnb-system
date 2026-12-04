@@ -88,8 +88,7 @@ async function verifyWorkload(token: string, surface: "agent" | "shop") {
 
 Deno.serve(createPortalHandler({
   programmes,
-  otpLength: deployment?.otpLength ?? 6,
-  emailChangesAvailable: !live,
+  emailChangesAvailable: staging,
   authorizeWorkload: live ? async (token: string, surface: "shop" | "agent") => {
     if (!liveUatOpen(Deno.env.get("IDAMANS_LIVE_UAT_UNTIL"))) return false;
     if (!(surface === "shop" ? liveShopAllowed : liveAgentAllowed)) return false;

@@ -4,6 +4,10 @@ export const liveAgentOrigin = "https://agent.idamans.com";
 export const liveShopOrigin = "https://idamans.com";
 export const liveAgentRedirect = liveAgentOrigin + "/portal/profile";
 
+export function isAgentEmailOtp(value) {
+  return typeof value === "string" && value.length === 6 && /^[0-9]+$/.test(value);
+}
+
 const workload = {
   ownerId: "team_4Xt5PL4r56PxeproAxgfJgqa",
   environment: "production",
@@ -18,7 +22,7 @@ export function idamansDeployment(supabaseUrl) {
   if (!environment) return null;
   const live = environment === "production";
   return {
-    environment, live, otpLength: live ? 8 : 6,
+    environment, live,
     agentOrigin: live ? liveAgentOrigin : "https://idamans-agent.vercel.app",
     shopOrigin: live ? liveShopOrigin : "https://idamans-staging.vercel.app",
     workload: surface => ({

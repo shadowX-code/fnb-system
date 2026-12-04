@@ -1,3 +1,4 @@
+import { isAgentEmailOtp } from "../_shared/idamansDeployment.mjs";
 import { readCommerceCommand } from "./commerce.mjs";
 
 const routes = {
@@ -76,15 +77,11 @@ function normalizedEmail(email) {
   return email.trim().toLowerCase();
 }
 
-function isOtp(value, length) {
-  return typeof value === "string" && value.length === length && /^\d+$/.test(value);
-}
-
-function readPasswordAuth(action, data, minimumPasswordLength, otpLength) {
+function readPasswordAuth(action, data, minimumPasswordLength) {
   const fields = passwordFields[action];
   if (Object.keys(data).length !== fields.length || fields.some((field) => !Object.hasOwn(data, field))) throw Error();
   if ("purpose" in data && !passwordPurposes.has(data.purpose)) throw Error();
-  if ("code" in data && !isOtp(data.code, otpLength)) throw Error();
+  if ("code" in data && !isAgentEmailOtp(data.code)) throw Error();
   if ("password" in data && (typeof data.password !== "string" || !data.password.isWellFormed() ||
     [...data.password].length < minimumPasswordLength || new TextEncoder().encode(data.password).length > 72)) throw Error();
   return { ...data, email: normalizedEmail(data.email) };
@@ -114,7 +111,7 @@ async function readJson(request, payload = "") {
 
 export function createPortalHandler({
   programmes, authenticate, startAuth, verifyAuth, signInPassword, startPassword, completePassword,
-  otpLength = 6, emailChangesAvailable = true, authorizeWorkload, allowStorefrontIntent,
+  emailChangesAvailable = true, authorizeWorkload, allowStorefrontIntent,
   command, commerce, changeEmail, verifyEmailChange, verifyStorefront, storefront, startStorefrontPayment, startDropshippingPayment, verifyRecipientDelivery, recipientDelivery,
 }) {
   return async (request) => {
@@ -194,7 +191,7 @@ export function createPortalHandler({
         if (typeof data.email !== "string" || data.email.length > 254 ||
           !/^[^\s@]+@[^\s@]+[.][^\s@]+$/.test(data.email.trim()) ||
           Object.keys(data).length !== (action === "verify_auth" ? 2 : 1) ||
-          (action === "verify_auth" && !isOtp(data.code, otpLength))) throw Error();
+          (action === "verify_auth" && !isAgentEmailOtp(data.code))) throw Error();
       } catch {
         return error(400, "invalid_request", "Check the sign-in details.");
       }
@@ -224,7 +221,7 @@ export function createPortalHandler({
       let data;
       try {
         if (url.search) throw Error();
-        data = readPasswordAuth(action, await readJson(request), minimumPasswordLength, otpLength);
+        data = readPasswordAuth(action, await readJson(request), minimumPasswordLength);
       } catch {
         return error(400, "invalid_request", `Check the sign-in details. Passwords must be at least ${minimumPasswordLength} characters and at most 72 UTF-8 bytes.`);
       }
@@ -356,7 +353,7 @@ export function createPortalHandler({
         const body = await readJson(request);
         if (verifying) {
           if (Object.keys(body).length !== 3 || !["current", "new"].includes(body.address)
-            || !isOtp(body.code, otpLength)) throw Error();
+            || !isAgentEmailOtp(body.code)) throw Error();
           ({ address, code } = body);
         } else if (Object.keys(body).length !== 1) throw Error();
         email = normalizedEmail(body.email);

@@ -1,5 +1,5 @@
 import { authBrand, authMessages, resendProvider } from "../transactional-email/mail.mjs";
-import { liveAgentOrigin, liveAgentRedirect } from "../_shared/idamansDeployment.mjs";
+import { isAgentEmailOtp, liveAgentOrigin, liveAgentRedirect } from "../_shared/idamansDeployment.mjs";
 
 const purposeType = {
   register: { link: "signup", action: "signup", notification: "agent_registration" },
@@ -22,10 +22,10 @@ export function liveAgentPasswordDelivery({ getUser, generateLink, record, sende
     const { data, error } = await generateLink({ ...requested, options: { redirectTo: liveAgentRedirect } });
     const code = data?.properties?.email_otp;
     if (error || !validUser(data?.user) || data.properties.verification_type !== action.link ||
-        typeof code !== "string" || !/^\d{8}$/.test(code)) return;
+        !isAgentEmailOtp(code)) return;
     if ((await confirm())?.subject !== subject) return;
     const [message] = authMessages({ user: data.user, email_data: { email_action_type: action.action, token: code } }, {
-      supabaseUrl, origins: { idamans: [liveAgentOrigin] }, agentPurpose: purpose, agentOtpLength: 8,
+      supabaseUrl, origins: { idamans: [liveAgentOrigin] }, agentPurpose: purpose,
     });
     const idempotencyKey = "auth/agent/" + reservation;
     const provider = await send(message, idempotencyKey);

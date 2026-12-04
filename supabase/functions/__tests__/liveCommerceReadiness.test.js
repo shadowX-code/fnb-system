@@ -17,36 +17,44 @@ describe("Production Idamans isolation", () => {
   it("binds different Production workloads and expires the Live test window", () => {
     expect(live.workload("shop").projectId).toBe("prj_lrmF35QS9xnRpKqQLfhAg5kOFVSO");
     expect(live.workload("agent").projectId).toBe("prj_D0d0nEiuwAbVG4P97tpgMVT3XmyM");
-    expect(live.otpLength).toBe(8);
-    expect(idamansDeployment("https://ujkzdaaadnvcfayuldmh.supabase.co").otpLength).toBe(6);
+    expect(idamansDeployment("https://ujkzdaaadnvcfayuldmh.supabase.co").environment).toBe("staging");
     expect(idamansDeployment("https://other.supabase.co")).toBeNull();
     expect(liveUatOpen("2026-12-04T07:15:00Z",Date.parse("2026-12-04T06:15:00Z"))).toBe(true);
     expect(liveUatOpen("2026-12-04T07:15:00Z",Date.parse("2026-12-04T07:15:00Z"))).toBe(false);
     expect(liveUatOpen("2026-12-04T09:15:00Z",Date.parse("2026-12-04T06:15:00Z"))).toBe(false);
   });
 
-  it("requires the Live Agent workload and accepts the configured code length", async () => {
+  it("requires the Live Agent workload and accepts exactly six digits while keeping Email Change closed", async () => {
     const completePassword = vi.fn().mockResolvedValue({ state:"password_updated" });
     const check = vi.fn().mockResolvedValue(true);
+    const verifyEmailChange = vi.fn();
     const handler = createPortalHandler({
-      programmes:new Set(["idamans"]), otpLength:8, authorizeWorkload:check, completePassword,
+      programmes:new Set(["idamans"]), emailChangesAvailable:false,
+      authorizeWorkload:check, completePassword, verifyEmailChange,
     });
     const call = (code, withProof) => handler(new Request(base + "/functions/v1/agent-portal-v1/idamans/auth/password/complete", {
       method:"POST",
       headers:{ "Content-Type":"application/json", ...(withProof && { "x-feedx-idamans-workload":"proof.test.token" }) },
       body:JSON.stringify({ email, code, password:"isolated-password", purpose:"reset" }),
     }));
-    expect((await call("01234567",false)).status).not.toBe(200);
-    expect((await call("012345",true)).status).toBe(400);
+    expect((await call("012345",false)).status).not.toBe(200);
+    expect((await call("01234567",true)).status).toBe(400);
     expect(completePassword).not.toHaveBeenCalled();
-    expect((await call("01234567",true)).status).toBe(200);
+    expect((await call("012345",true)).status).toBe(200);
     expect(check).toHaveBeenCalledWith("proof.test.token","agent");
     expect(completePassword).toHaveBeenCalledTimes(1);
+    const emailChange = await handler(new Request(base + "/functions/v1/agent-portal-v1/idamans/account/email/verify", {
+      method:"POST",
+      headers:{ "Content-Type":"application/json", "x-feedx-idamans-workload":"proof.test.token", authorization:"Bearer agent.test.token" },
+      body:JSON.stringify({ email, address:"current", code:"012345" }),
+    }));
+    expect(emailChange.status).toBe(503);
+    expect(verifyEmailChange).not.toHaveBeenCalled();
   });
 
-  it("uses the eight-digit native code only after verified beneficiary and challenge checks", async () => {
+  it("uses the six-digit native code only after verified beneficiary and challenge checks", async () => {
     const record = vi.fn();
-    const generateLink = vi.fn().mockResolvedValue({ data:{ user:agent, properties:{ email_otp:"01234567", verification_type:"signup" } } });
+    const generateLink = vi.fn().mockResolvedValue({ data:{ user:agent, properties:{ email_otp:"012345", verification_type:"signup" } } });
     const fetcher = vi.fn().mockResolvedValue(Response.json({ id:"fixture-provider" }));
     const confirm = vi.fn().mockResolvedValue({ subject });
     const delivery = liveAgentPasswordDelivery({ getUser:vi.fn().mockResolvedValue({ data:{ user:agent } }),
@@ -56,13 +64,20 @@ describe("Production Idamans isolation", () => {
     expect(url).toBe("https://api.resend.com/emails");
     expect(generateLink).toHaveBeenCalledWith(expect.objectContaining({ type:"signup", email, password:"" }));
     expect(JSON.parse(request.body)).toMatchObject({
-      from:"Idamans <noreply@idamans.com>", to:[email], text:expect.stringContaining("01234567"),
+      from:"Idamans <noreply@idamans.com>", to:[email], text:expect.stringContaining("012345"),
       tags:expect.arrayContaining([{ name:"feedx_service", value:"transactional_email_production" }]),
     });
     expect(record).toHaveBeenCalledWith(expect.objectContaining({ p_brand:"idamans", p_notification:"agent_registration", p_provider:"fixture-provider" }));
-    expect(JSON.stringify(record.mock.calls)).not.toContain("01234567");
+    expect(JSON.stringify(record.mock.calls)).not.toContain("012345");
     fetcher.mockClear();
-    generateLink.mockResolvedValue({ data:{ user:{ ...agent, role:"authenticated" }, properties:{ email_otp:"01234567", verification_type:"signup" } } });
+    record.mockClear();
+    confirm.mockClear();
+    generateLink.mockResolvedValue({ data:{ user:agent, properties:{ email_otp:"01234567", verification_type:"signup" } } });
+    await delivery({ email,programme:"idamans",purpose:"register",subject,reservation,confirm });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+    generateLink.mockResolvedValue({ data:{ user:{ ...agent, role:"authenticated" }, properties:{ email_otp:"012345", verification_type:"signup" } } });
     await expect(delivery({ email,programme:"idamans",purpose:"register",subject,reservation,confirm })).rejects.toThrow();
     expect(fetcher).not.toHaveBeenCalled();
   });

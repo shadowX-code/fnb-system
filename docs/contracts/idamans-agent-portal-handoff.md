@@ -130,7 +130,7 @@ The contact update endpoint accepts contact name, phone and a list of sales chan
 
 The first bank destination can be saved after application submission or in Account. Later destinations require approval. Saving or approving without ownership evidence does not verify ownership. A pending bank change blocks positive payouts. Finance reconciles the recipient for the bank version when recording its first payout; FeedX checks the current version and records the actor, reconciliation and destination snapshot atomically. Bank numbers stay in Vault. Authorized access to evidence and full account numbers is audited.
 
-Email changes verify a six-digit code at the current inbox and a native confirmation link at the new inbox. The existing address remains the sign-in address until both are verified. The signed hook keeps Staff Auth templates and realm routing independent.
+Email changes verify a six-digit code at the current inbox and a native confirmation link at the new inbox. The existing address remains the sign-in address until both are verified. This workflow is independently restricted to Staging. Production registration and recovery also use six-digit codes. The signed hook keeps Staff Auth templates and realm routing independent.
 
 ## V1.27 effective rank and restricted membership
 
