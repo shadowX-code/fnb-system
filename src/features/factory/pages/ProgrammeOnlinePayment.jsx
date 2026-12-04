@@ -14,7 +14,7 @@ const connectionStates = {
   enabled: ["Checkout enabled", "success"],
 };
 const providers = { billplz: "Billplz" };
-const environments = { staging: "Staging (Sandbox)" };
+const environments = { staging: "Staging (Sandbox)", production: "Production (Live)" };
 
 export default function ProgrammeOnlinePayment({ entity, entityName, canView }) {
   const [revision, refresh] = useState(0);

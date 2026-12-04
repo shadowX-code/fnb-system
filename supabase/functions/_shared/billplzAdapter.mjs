@@ -1,6 +1,6 @@
 import { billplzPaymentMethods } from "./billplzMethods.mjs";
+import { billplzOrigin } from "./paymentEnvironment.mjs";
 
-const sandbox = "https://www.billplz-sandbox.com";
 const billId = /^[A-Za-z0-9_-]{3,80}$/;
 
 class ProviderError extends Error {
@@ -12,9 +12,10 @@ class ProviderError extends Error {
 
 export function billplzAdapter(terms, send = fetch, report = () => {}) {
   const { api_key, environment } = terms;
-  if (environment !== "staging" || !api_key) throw Error("Sandbox credentials unavailable");
+  if (!api_key) throw Error("Billplz credentials unavailable");
+  const origin = billplzOrigin(environment);
   async function call(path, method = "GET", fields, version = "v3") {
-    const response = await send(sandbox + "/api/" + version + "/" + path, {
+    const response = await send(origin + "/api/" + version + "/" + path, {
       method, body: fields ? new URLSearchParams(fields) : undefined,
       headers: { Authorization: "Basic " + btoa(api_key + ":"), Accept: "application/json" },
       redirect: "error", signal: AbortSignal.timeout(5000),
@@ -42,7 +43,7 @@ export function billplzAdapter(terms, send = fetch, report = () => {}) {
         reference_1_label: "Bank Code", reference_1: terms.gateway_code,
         reference_2_label: "FeedX payment", reference_2: terms.attempt_id,
       } : { reference_1_label: "FeedX payment", reference_1: terms.attempt_id };
-      return normalize(terms, await call("bills", "POST", {
+      return normalize(terms, origin, await call("bills", "POST", {
         collection_id: terms.merchant_reference, amount: String(terms.amount_minor), name: terms.buyer_name,
         email: terms.buyer_email, description, ...references,
         callback_url: callbackUrl, redirect_url: redirectUrl, deliver: "false",
@@ -50,7 +51,7 @@ export function billplzAdapter(terms, send = fetch, report = () => {}) {
     },
     async read(id, attemptedState) {
       if (!billId.test(id ?? "") || (terms.provider_id && terms.provider_id !== id)) throw Error("Invalid bill reference");
-      return normalize(terms, await call("bills/" + id), id, attemptedState);
+      return normalize(terms, origin, await call("bills/" + id), id, attemptedState);
     },
     async close(id) { await call("bills/" + id, "DELETE"); },
     mayHaveClosed(error) { return error instanceof ProviderError && [404, 409, 422].includes(error.status); },
@@ -73,7 +74,7 @@ export function billplzAdapter(terms, send = fetch, report = () => {}) {
   };
 }
 
-function normalize(terms, bill, expectedBill, stateOverride) {
+function normalize(terms, origin, bill, expectedBill, stateOverride) {
   const reference = terms.gateway_code ? bill?.reference_2 : bill?.reference_1;
   if (!billId.test(bill?.id ?? "") || (expectedBill && bill.id !== expectedBill) ||
       bill.collection_id !== terms.merchant_reference || reference !== terms.attempt_id ||
@@ -85,7 +86,7 @@ function normalize(terms, bill, expectedBill, stateOverride) {
   let hosted_url;
   if (state === "pending" || state === "failed") {
     const url = new URL(bill.url);
-    if (url.origin !== sandbox || url.pathname !== "/bills/" + bill.id || url.search || url.hash || url.username || url.password) {
+    if (url.origin !== origin || url.pathname !== "/bills/" + bill.id || url.search || url.hash || url.username || url.password) {
       throw Error("Unexpected hosted payment URL");
     }
     hosted_url = url.href;

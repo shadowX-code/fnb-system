@@ -1,27 +1,35 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.105.4";
 import { paymentId, paymentService } from "../_shared/paymentService.mjs";
+import { paymentDeployment } from "../_shared/paymentEnvironment.mjs";
 
 const url = Deno.env.get("SUPABASE_URL") || "";
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
-const staging = url === "https://ujkzdaaadnvcfayuldmh.supabase.co";
+const deployment = paymentDeployment(url);
 const clientOptions = { auth: { persistSession: false, autoRefreshToken: false } };
-const service = staging && serviceKey ? createClient(url, serviceKey, clientOptions) : null;
+const service = deployment && serviceKey && anonKey ? createClient(url, serviceKey, clientOptions) : null;
 const payments = paymentService((p_action: string, p_data: object) => service!.rpc("feedx_payment_worker", { p_action, p_data }), {
+  environment: deployment?.environment,
   reportCallbackRejection: (attemptId, reason) => console.warn("Payment callback rejected", { attemptId, reason }),
 });
 const cors = {
-  "Access-Control-Allow-Origin": "https://fnb-system-staging.vercel.app",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
+  "Vary": "Origin",
 };
 
 Deno.serve(async (request) => {
-  const json = (body: object, status = 200) => Response.json(body, { status, headers: cors });
-  if (!service) return json({ error: "Service unavailable" }, 503);
-  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  const headers = new Headers(cors);
+  const origin = request.headers.get("Origin");
+  const json = (body: object, status = 200) => Response.json(body, { status, headers });
+  if (!service || !deployment) return json({ error: "Service unavailable" }, 503);
+  if (origin) {
+    if (!deployment.adminOrigins.includes(origin)) return json({ error: "Origin unavailable" }, 403);
+    headers.set("Access-Control-Allow-Origin", origin);
+  }
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
   if (request.method !== "POST") return json({ error: "Method unavailable" }, 405);
   const path = new URL(request.url).pathname.split("/payment-integrations")[1];
   const callback = path?.match(/^\/callback\/billplz\/([0-9a-f-]+)$/);
@@ -65,6 +73,7 @@ Deno.serve(async (request) => {
     const { data, error } = await admin.rpc("feedx_payment_admin", { p_action: path === "/admin/reconcile" ? "authorize_reconciliation" : "authorize", p_data: { legal_entity_id: input.legal_entity_id } });
     const id = data?.entities?.[0]?.integration_id;
     if (error || !id) return json({ error: "Payment Integrations permission is required" }, 403);
+    if (data.environment !== deployment.environment) return json({ error: "Payment environment setup is incomplete" }, 503);
     if (path === "/admin/methods") return json(await payments.discoverMethods(id, input.only_if_due === true));
     if (path === "/admin/test") return json(await payments.test(id));
     else {

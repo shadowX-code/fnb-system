@@ -68,17 +68,18 @@ function routeDefinition(code, category, sandbox) {
 
 export function billplzPaymentMethods(collection, gateways, environment = "staging") {
   if (!Array.isArray(collection?.payment_methods)) throw Error("Collection payment methods unavailable");
+  const sandbox = environment === "staging";
   const methods = collection.payment_methods.filter(method => validCode.test(method?.code ?? "") &&
-    typeof method.name === "string" && typeof method.active === "boolean").slice(0, 100)
+    typeof method.name === "string" && typeof method.active === "boolean" &&
+    (sandbox || !/sandbox|simulator|faker|bp-fkr01/i.test(`${method.code} ${method.name}`))).slice(0, 100)
     .map(({ code, name, active }) => ({ code, name: name.slice(0, 90), active }));
   if (!Array.isArray(gateways?.payment_gateways)) return { methods, checkout: [], gateways_verified: false };
 
-  const sandbox = environment === "staging";
   const categories = new Map(Object.entries(groups).filter(([key]) => key !== "simulator" || sandbox)
     .map(([key,[label,codes]]) => [key,{ key,label,methods:methods.filter(item => codes.includes(item.code.toLowerCase())),routes:[] }]));
   const knownCodes = new Set([...categories.values()].flatMap(category => category.methods.map(item => item.code)));
   for (const method of methods) {
-    if (!knownCodes.has(method.code) && (sandbox || !["simulator","faker"].includes(method.code.toLowerCase()))) {
+    if (!knownCodes.has(method.code)) {
       const key = "collection-" + method.code;
       categories.set(key,{ key,label:method.name,methods:[method],routes:[] });
     }

@@ -1,4 +1,5 @@
 import { paymentService } from "../_shared/paymentService.mjs";
+import { idamansPaymentReturnUrl } from "../_shared/paymentEnvironment.mjs";
 import { createClient, type AdminUserAttributes } from "https://esm.sh/@supabase/supabase-js@2.105.4";
 import { verifyVercelOidcToken } from "npm:@vercel/oidc@4.0.7";
 import { createPortalIdentity, stagingAgentEmailAccess } from "./identity.mjs";
@@ -59,16 +60,9 @@ const identity = createPortalIdentity({
 });
 const payments = staging && service ? paymentService((p_action: string, p_data: object) =>
   service.rpc("feedx_payment_worker", { p_action, p_data }), {
+  environment: "staging",
   callbackBase: url + "/functions/v1/payment-integrations/callback/billplz",
-  makeReturnUrl: (code: string | null, publicShop: boolean, corporate: boolean, agentOrder?: { id: string }) => {
-    const origin = agentOrder ? "https://idamans-agent.vercel.app/portal/orders" : corporate ? "https://idamans-staging.vercel.app/track" : publicShop
-      ? "https://idamans-shop-staging.vercel.app/track" : "https://idamans-agent.vercel.app/shop";
-    const redirect = new URL(origin);
-    if (agentOrder) redirect.searchParams.set("id", agentOrder.id);
-    if (code) redirect.searchParams.set("ref", code);
-    redirect.searchParams.set("payment", "return");
-    return redirect.href;
-  },
+  makeReturnUrl: (code, publicShop, corporate, agentOrder) => idamansPaymentReturnUrl("staging", code, publicShop, corporate, agentOrder),
   describeOrder: (number: string) => "Idamans order " + number,
 }) : null;
 async function verifyStagingWorkload(token: string) {
