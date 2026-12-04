@@ -2,6 +2,8 @@ import { useRef, useState } from "react";
 import Modal from "../../../../components/feedback/Modal.jsx";
 import { Field, inputClass } from "../../components/FactoryBulkSelectionModal.jsx";
 import SearchableSelect from "../../components/SearchableSelect.jsx";
+import { FactoryFinishedGoodImageEditor, useFinishedGoodImages } from "../../components/finishedGoods/FactoryFinishedGoodImages.jsx";
+import { commitFinishedGoodImageDraft } from "../../../../services/factoryFinishedGoodImageService.js";
 
 function focusFirstInvalid(refs, firstKey) { setTimeout(() => { const node = refs.current?.[firstKey]; node?.scrollIntoView?.({ behavior: "smooth", block: "center" }); node?.focus?.({ preventScroll: true }); }, 0); }
 
@@ -10,7 +12,7 @@ const packagingTypes = ["Pack", "Bottle", "Sachet", "Tub", "Pail", "Bag", "Carto
 const compactPackSizeText = (sku) => Number(sku?.pack_size_qty || 0) > 0 ? `${sku.pack_size_qty}${sku.pack_size_uom || ""}`.trim() : "";
 const packagingTypeLabel = (sku) => sku?.packaging_type || "Pack";
 const packagingSkuDisplayName = (sku) => [compactPackSizeText(sku), packagingTypeLabel(sku)].filter(Boolean).join(" ") || sku?.variant_name || "Packaging SKU";
-export default function FinishedGoodMasterModal({ initialValue, categories, storageLocations = [], productFamilies = [], onClose, onSave, onArchive }) {
+export default function FinishedGoodMasterModal({ initialValue, categories, storageLocations = [], productFamilies = [], onClose, onSave, onSaved, onArchive }) {
   const fieldRefs = useRef({});
   const [form, setForm] = useState(() => ({
     product_code: "",
@@ -39,6 +41,12 @@ export default function FinishedGoodMasterModal({ initialValue, categories, stor
     remarks: "",
     ...initialValue,
   }));
+  const savedForm = useRef(form);
+  const savedFields = useRef(false);
+  const submitting = useRef(false);
+  const imageSource = useFinishedGoodImages(initialValue?.id);
+  const [imageDraft, setImageDraft] = useState(null);
+  const [imageConflict, setImageConflict] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
@@ -52,9 +60,19 @@ export default function FinishedGoodMasterModal({ initialValue, categories, stor
     ...activeStorageLocations.map((location) => ({ value: location.id, label: location.location_name, helper: [location.location_code, location.location_type].filter(Boolean).join(" · ") || location.status })),
   ];
 
+  function close() {
+    if (!submitting.current) onClose(savedFields.current);
+  }
+
   async function submit(event) {
     event.preventDefault();
+    if (submitting.current || imageConflict) return;
     setError("");
+    const savedImages = imageSource.record?.images ?? [];
+    const imagesChanged = imageDraft && (imageDraft.length !== savedImages.length || imageDraft.some((image, index) =>
+      image.path !== savedImages[index]?.path || image.primary !== savedImages[index]?.primary));
+    const fieldsChanged = Object.keys(form).some(key => form[key] !== savedForm.current[key]);
+    const saveFields = !initialValue?.id || fieldsChanged || (!imagesChanged && !savedFields.current);
     const nextErrors = {
       category_id: !form.category_id ? "Category is required." : "",
       product_code: !String(form.product_code || "").trim() ? "SKU Code is required." : "",
@@ -62,11 +80,11 @@ export default function FinishedGoodMasterModal({ initialValue, categories, stor
       pack_size_qty: !Number(form.pack_size_qty || 0) ? "Pack Size Qty is required." : "",
       pack_size_uom: !String(form.pack_size_uom || "").trim() ? "Pack Size UOM is required." : "",
       uom: !String(form.uom || "").trim() ? "UOM is required." : "",
-      shelf_life_days: form.shelf_life_days !== "" && (!Number.isInteger(Number(form.shelf_life_days)) || Number(form.shelf_life_days) <= 0) ? "Shelf Life must be a whole number greater than zero." : "",
-      b2b_price: form.b2b_price !== "" && (!Number.isFinite(Number(form.b2b_price)) || Number(form.b2b_price) <= 0) ? "B2B Price must be greater than zero." : "",
+      shelf_life_days: form.shelf_life_days != null && form.shelf_life_days !== "" && (!Number.isInteger(Number(form.shelf_life_days)) || Number(form.shelf_life_days) <= 0) ? "Shelf Life must be a whole number greater than zero." : "",
+      b2b_price: form.b2b_price != null && form.b2b_price !== "" && (!Number.isFinite(Number(form.b2b_price)) || Number(form.b2b_price) <= 0) ? "B2B Price must be greater than zero." : "",
       status: !String(form.status || "").trim() ? "Status is required." : "",
     };
-    const activeErrors = Object.fromEntries(Object.entries(nextErrors).filter(([, message]) => message));
+    const activeErrors = saveFields ? Object.fromEntries(Object.entries(nextErrors).filter(([, message]) => message)) : {};
     setFieldErrors(activeErrors);
     const firstError = Object.keys(activeErrors)[0];
     if (firstError) {
@@ -74,28 +92,41 @@ export default function FinishedGoodMasterModal({ initialValue, categories, stor
       focusFirstInvalid(fieldRefs, firstError);
       return;
     }
+    submitting.current = true;
     setSaving(true);
     try {
-      const skuUom = form.pack_size_uom || form.uom;
-      const variantName = packagingSkuDisplayName(form);
-      const parentProductName = selectedFamily?.name_en || form.product_family_name || parentName;
-      const productName = [parentProductName, variantName].filter(Boolean).join(" - ") || String(form.product_code || "").trim();
-      await onSave({
-        ...form,
-        product_name: productName,
-        product_name_en: productName,
-        product_name_cn: selectedFamily?.name_cn || form.product_name_cn || "",
-        product_name_bm: selectedFamily?.name_bm || form.product_name_bm || "",
-        category: selectedCategory?.name || selectedFamily?.category || form.category || "",
-        product_family_id: selectedFamily?.id || form.product_family_id || "",
-        product_family_name: parentProductName || "",
-        variant_name: variantName,
-        packaging_type: form.packaging_type || "Pack",
-        base_qty: form.pack_size_qty,
-        base_uom: skuUom,
-        uom: skuUom,
-      });
+      if (saveFields) {
+        const skuUom = form.pack_size_uom || form.uom;
+        const variantName = packagingSkuDisplayName(form);
+        const parentProductName = selectedFamily?.name_en || form.product_family_name || parentName;
+        const productName = [parentProductName, variantName].filter(Boolean).join(" - ") || String(form.product_code || "").trim();
+        await onSave({
+          ...form,
+          product_name: productName,
+          product_name_en: productName,
+          product_name_cn: selectedFamily?.name_cn || form.product_name_cn || "",
+          product_name_bm: selectedFamily?.name_bm || form.product_name_bm || "",
+          category: selectedCategory?.name || selectedFamily?.category || form.category || "",
+          product_family_id: selectedFamily?.id || form.product_family_id || "",
+          product_family_name: parentProductName || "",
+          variant_name: variantName,
+          packaging_type: form.packaging_type || "Pack",
+          base_qty: form.pack_size_qty,
+          base_uom: skuUom,
+          uom: skuUom,
+        });
+        savedForm.current = form;
+        savedFields.current = true;
+      }
+      const cleanupSucceeded = !imagesChanged ||
+        await commitFinishedGoodImageDraft(initialValue.id, imageSource.record.revision, imageDraft);
+      await onSaved?.({ isExisting: Boolean(initialValue?.id), cleanupSucceeded });
+    } catch (cause) {
+      if (cause?.code === "PT409") setImageConflict(true);
+      const message = cause?.message || "Packaging SKU could not be saved.";
+      setError(savedFields.current ? `Packaging changes were saved. ${message}` : message);
     } finally {
+      submitting.current = false;
       setSaving(false);
     }
   }
@@ -115,14 +146,22 @@ export default function FinishedGoodMasterModal({ initialValue, categories, stor
       title={initialValue?.id ? "Edit Packaging SKU" : "Add Packaging SKU"}
       description={`${initialValue?.id ? "Edit" : "Add"} a packaging SKU under ${parentName}.`}
       size="lg"
-      onClose={saving ? undefined : onClose}
+      onClose={saving ? undefined : close}
       footer={(
         <>
+          {error && <div className="flex flex-wrap w-full items-center gap-2">
+            <p className="text-sm text-danger" role="alert">{error}</p>
+            {imageConflict && <button type="button" className="btn-secondary" onClick={() => {
+              setImageDraft(null);
+              setImageConflict(false);
+              setError("");
+              imageSource.retry();
+            }}>Reload saved images</button>}
+          </div>}
           {initialValue?.id && initialValue.status !== "archived" ? <button className="btn-secondary" type="button" disabled={saving} onClick={archive}>Archive</button> : <span />}
-          <div className="flex gap-2">
-            {error ? <div className="self-center text-sm font-semibold text-rose-600">{error}</div> : null}
-            <button className="btn-secondary" type="button" disabled={saving} onClick={onClose}>Cancel</button>
-            <button className="btn-primary" type="submit" form="factory-finished-good-form" disabled={saving}>{saving ? "Saving..." : "Save Packaging SKU"}</button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button className="btn-secondary" type="button" disabled={saving} onClick={close}>Cancel</button>
+            <button className="btn-primary" type="submit" form="factory-finished-good-form" disabled={saving || imageConflict}>{saving ? "Saving..." : "Save Packaging SKU"}</button>
           </div>
         </>
       )}
@@ -259,6 +298,9 @@ export default function FinishedGoodMasterModal({ initialValue, categories, stor
               />
             </Field>
           </section>
+
+          {initialValue?.id && <FactoryFinishedGoodImageEditor source={imageSource}
+            images={imageDraft ?? imageSource.record?.images ?? []} disabled={saving || imageConflict} onChange={setImageDraft} />}
 
           <section className="space-y-3 rounded-2xl border border-border bg-[var(--theme-subtle)] p-4">
             <div>

@@ -2270,13 +2270,16 @@ export default function FactoryWorkspaceRuntime({ initialTab = "dashboard", ui, 
   }
 
   async function saveFinishedGood(form) {
-    try {
-      await factoryService.saveFinishedGood(form, auth?.profile?.id);
-    } catch (error) {
-      ui?.notify?.({ title: "Failed to save Packaging SKU", message: error.message, tone: "error" });
-      throw error;
-    }
-    ui?.notify?.({ title: form.id ? "Packaging SKU updated" : "Packaging SKU created", tone: "success" });
+    return factoryService.saveFinishedGood(form, auth?.profile?.id);
+  }
+
+  async function finishPackagingSkuSave({ isExisting, cleanupSucceeded }) {
+    ui?.notify?.({ title: isExisting ? "Packaging SKU updated" : "Packaging SKU created", tone: "success" });
+    if (!cleanupSucceeded) ui?.notify?.({
+      title: "Product images saved",
+      message: "A detached image file could not be cleaned up.",
+      tone: "warning",
+    });
     setModal(null);
     await refreshFactoryAfterMutation();
   }
@@ -3821,12 +3824,17 @@ export default function FactoryWorkspaceRuntime({ initialTab = "dashboard", ui, 
       ) : null}
       {modal?.type === "finished-good" ? (
         <FinishedGoodMasterModal
+          key={modal.value?.id || "new-packaging-sku"}
           initialValue={modal.value}
           categories={data.finishedGoodCategories}
           storageLocations={data.storageLocations}
           productFamilies={data.productFamilies}
-          onClose={() => setModal(null)}
+          onClose={fieldsSaved => {
+            setModal(null);
+            if (fieldsSaved) void refreshFactoryAfterMutation();
+          }}
           onSave={saveFinishedGood}
+          onSaved={finishPackagingSkuSave}
           onArchive={archiveFinishedGood}
         />
       ) : null}

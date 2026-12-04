@@ -1,111 +1,176 @@
-import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, ImageIcon, Star } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Ellipsis, ImageIcon, ImagePlus } from "lucide-react";
 import AdminEvidenceFilePicker from "../../../../components/forms/AdminEvidenceFilePicker.jsx";
+import ActionMenu from "../../../../components/ui/ActionMenu.jsx";
 import Badge from "../../../../components/ui/Badge.jsx";
-import Card from "../../../../components/ui/Card.jsx";
-import { IMAGE_UPLOAD_ACCEPT } from "../../../../utils/imageUpload.js";
-import {
-  readFinishedGoodImages, removeUnlinkedFinishedGoodImages, saveFinishedGoodImages, uploadFinishedGoodImage,
-} from "../../../../services/factoryFinishedGoodImageService.js";
+import { IMAGE_UPLOAD_ACCEPT, validateImageFile } from "../../../../utils/imageUpload.js";
+import { readFinishedGoodImages } from "../../../../services/factoryFinishedGoodImageService.js";
+import { FactoryBulkThumbnail, FactoryImagePreview } from "../FactoryImagePreview.jsx";
 
-export default function FactoryFinishedGoodImages({ sku, canEdit }) {
+export function useFinishedGoodImages(sku) {
   const [record, setRecord] = useState(null);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [replacement, setReplacement] = useState(null);
-  const [reload, setReload] = useState(0);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (!sku) return;
     let current = true;
     readFinishedGoodImages(sku).then(
       result => { if (current) setRecord(result); },
       cause => { if (current) setError(cause.message || "Product images could not be loaded."); },
-    ).finally(() => { if (current) setLoading(false); });
+    );
     return () => { current = false; };
-  }, [sku, reload]);
+  }, [sku, attempt]);
 
-  const images = record?.images ?? [];
-  const refresh = () => {
-    setError("");
-    setLoading(true);
-    setReload(value => value + 1);
+  return {
+    record, error,
+    retry() {
+      setRecord(null);
+      setError("");
+      setAttempt(value => value + 1);
+    },
   };
+}
 
-  async function persist(makeList) {
-    if (!record || busy) return;
-    setBusy(true);
-    setError("");
-    let uploaded;
+function DraftThumbnail({ image, index }) {
+  const [localUrl, setLocalUrl] = useState("");
+  useEffect(() => {
+    if (!image.file) return;
+    const url = URL.createObjectURL(image.file);
+    setLocalUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [image.file]);
+
+  const url = localUrl || image.url;
+  return url
+    ? <img src={url} alt={`Product image ${index + 1}`} className="h-full w-full object-contain" loading="lazy" />
+    : <ImageIcon size={20} aria-hidden="true" />;
+}
+
+function ImageActions({ image, index, count, disabled, onAction, onReplace }) {
+  const [open, setOpen] = useState(false);
+  const label = `Image ${index + 1} actions`;
+  const triggerButton = useRef(null);
+  const items = [
+    { name: "Set as primary", action: "primary", disabled: image.primary },
+    { name: "Move earlier", action: "earlier", disabled: index === 0 },
+    { name: "Move later", action: "later", disabled: index + 1 === count },
+    { name: "Replace image", action: "replace" },
+    { name: "Remove image", action: "remove" },
+  ];
+  return <AdminEvidenceFilePicker disabled={disabled} accept={IMAGE_UPLOAD_ACCEPT} label={`Replace image ${index + 1}`} onChange={onReplace}
+    renderTrigger={choose => <ActionMenu open={open} onOpenChange={setOpen} width={168} ariaLabel={label}
+      trigger={({ toggle }) => <button ref={triggerButton} type="button" className="icon-btn h-8 w-8" disabled={disabled}
+        aria-label={label} aria-haspopup="menu" aria-expanded={open} title={label} onClick={toggle}><Ellipsis size={16} /></button>}>
+      <div role="menu" aria-label={label}>
+        {items.map(item => <button key={item.action} type="button" role="menuitem" disabled={item.disabled}
+          className={`w-full rounded-control px-3 py-1.5 text-left hover:bg-[var(--theme-hover)] focus-visible:bg-[var(--theme-hover)] disabled:opacity-50 ${item.action === "remove" ? "text-danger" : "text-text-primary"}`}
+          onClick={() => {
+            setOpen(false);
+            triggerButton.current?.focus();
+            if (item.action === "replace") choose();
+            else onAction(item.action);
+          }}>{item.name}</button>)}
+      </div>
+    </ActionMenu>} />;
+}
+
+export function FactoryFinishedGoodImageEditor({ source, images, disabled, onChange }) {
+  const [fileError, setFileError] = useState("");
+  const titleId = useId();
+
+  function select(file, index) {
     try {
-      const next = await makeList(path => { uploaded = path; });
-      const result = await saveFinishedGoodImages(sku, record.revision, next);
-      setRecord(result);
-      setReplacement(null);
-      try {
-        await removeUnlinkedFinishedGoodImages(result.removed);
-      } catch {
-        setError("The images were saved. A detached file could not be cleaned up.");
-      }
-    } catch (cause) {
-      if (uploaded) await removeUnlinkedFinishedGoodImages([uploaded]).catch(() => {});
-      setError(cause.message || "Product images could not be saved.");
-    } finally {
-      setBusy(false);
+      validateImageFile(file);
+      setFileError("");
+    } catch (error) {
+      setFileError(error.message);
+      return;
     }
+    const next = { file, draftId: crypto.randomUUID(), primary: index == null ? images.length === 0 : images[index].primary };
+    onChange(index == null ? [...images, next] : images.map((image, position) => position === index ? next : image));
   }
 
-  function upload(file) {
-    void persist(async rememberUpload => {
-      const added = await uploadFinishedGoodImage(sku, file);
-      rememberUpload(added.path);
-      return replacement
-        ? images.map(image => image.path === replacement ? { ...added, primary: image.primary } : image)
-        : [...images, { ...added, primary: images.length === 0 }];
-    });
-  }
-
-  function move(at, by) {
+  function change(action, index) {
     const next = [...images];
-    [next[at], next[at + by]] = [next[at + by], next[at]];
-    void persist(() => next);
+    if (action === "primary") {
+      onChange(next.map((image, position) => ({ ...image, primary: position === index })));
+      return;
+    }
+    if (action === "remove") {
+      const [removed] = next.splice(index, 1);
+      if (removed.primary && next.length) next[0] = { ...next[0], primary: true };
+    } else {
+      const target = action === "earlier" ? index - 1 : index + 1;
+      [next[index], next[target]] = [next[target], next[index]];
+    }
+    onChange(next);
   }
 
-  function remove(path) {
-    const next = images.filter(image => image.path !== path);
-    if (next.length && !next.some(image => image.primary)) next[0] = { ...next[0], primary: true };
-    void persist(() => next);
-  }
-
-  return <Card title="Product Images">
-    <div className="space-y-3" aria-busy={loading || busy}>
-      {error && <div className="flex flex-wrap items-center gap-3"><p className="text-sm text-danger" role="alert">{error}</p>
-        <button className="btn-secondary" type="button" onClick={refresh} disabled={busy || loading}>Refresh images</button></div>}
-      {loading ? <p className="type-body-sm text-text-secondary" role="status">Loading images…</p>
-        : !images.length && record && <p className="type-body-sm text-text-secondary">No images have been added.</p>}
-      {images.length > 0 && <ol className="grid gap-3 sm:grid-cols-2">
-        {images.map((image, index) => <li key={image.path} className="min-w-0 rounded-control border border-border p-3">
-          <div className="relative flex h-28 items-center justify-center rounded-control bg-[var(--theme-subtle)]">
-            {image.url ? <img src={image.url} width={image.width} height={image.height} alt={"Product image " + (index + 1)}
-              className="h-full max-w-full object-contain" loading="lazy" /> : <ImageIcon size={28} aria-hidden="true" />}
-            {image.primary && <span className="absolute left-2 top-2"><Badge tone="success">Primary</Badge></span>}
-          </div>
-          {canEdit && <div className="mt-2 flex flex-wrap items-center gap-1">
-            <button type="button" className="icon-btn" aria-label={"Move image " + (index + 1) + " earlier"} disabled={busy || loading || index === 0} onClick={() => move(index, -1)}><ArrowUp size={16} /></button>
-            <button type="button" className="icon-btn" aria-label={"Move image " + (index + 1) + " later"} disabled={busy || loading || index === images.length - 1} onClick={() => move(index, 1)}><ArrowDown size={16} /></button>
-            {!image.primary && <button type="button" className="icon-btn" title="Set primary" aria-label={"Set image " + (index + 1) + " as primary"} disabled={busy || loading}
-              onClick={() => void persist(() => images.map(item => ({ ...item, primary: item.path === image.path })))}><Star size={16} /></button>}
-            <button type="button" className="btn-secondary" disabled={busy || loading} onClick={() => setReplacement(image.path)}>Replace <span className="sr-only">image {index + 1}</span></button>
-            <button type="button" className="btn-secondary" disabled={busy || loading} onClick={() => remove(image.path)}>Remove <span className="sr-only">image {index + 1}</span></button>
-          </div>}
-        </li>)}
-      </ol>}
-      {record && canEdit && (images.length < 8 || replacement) && <div>
-        <AdminEvidenceFilePicker file={null} disabled={busy || loading} accept={IMAGE_UPLOAD_ACCEPT} onChange={upload}
-          label={busy ? "Saving images…" : replacement ? "Choose replacement for image " + (images.findIndex(image => image.path === replacement) + 1) : "Add product image"}
-          helper="JPG, PNG or WebP · up to 5 MB · up to 8 images per SKU" />
-        {replacement && <button className="btn-ghost mt-2" type="button" disabled={busy} onClick={() => setReplacement(null)}>Cancel replacement</button>}
-      </div>}
+  return <section aria-labelledby={titleId} className="space-y-3 rounded-xl border border-border p-4">
+    <div>
+      <h3 id={titleId} className="text-sm font-semibold text-text-primary">Product Images</h3>
+      <p className="mt-1 text-xs text-text-secondary">JPG, PNG or WebP · up to 5 MB each · 8 images per SKU</p>
     </div>
-  </Card>;
+    {fileError && <p role="alert" className="text-sm text-danger">{fileError}</p>}
+    {source.error ? <div className="flex flex-wrap items-center gap-2">
+      <p role="alert" className="text-sm text-danger">{source.error}</p>
+      <button type="button" className="btn-secondary" disabled={disabled} onClick={source.retry}>Retry loading images</button>
+    </div> : !source.record ? <p role="status" className="text-sm text-text-secondary">Loading images…</p> :
+      <ul aria-label="Product image order" className="flex flex-wrap gap-2">
+        {images.map((image, index) => <li key={image.path || image.draftId} className="w-28 rounded-control border border-border">
+          <div className="flex h-20 items-center justify-center rounded-t-control bg-[var(--theme-subtle)] p-1 text-text-muted">
+            <DraftThumbnail image={image} index={index} />
+          </div>
+          <div className="flex min-h-9 items-center justify-between gap-1 px-1.5">
+            {image.primary ? <Badge tone="success">Primary</Badge> : <span className="pl-1 text-xs text-text-secondary">{index + 1}</span>}
+            <ImageActions image={image} index={index} count={images.length} disabled={disabled}
+              onAction={action => change(action, index)} onReplace={file => select(file, index)} />
+          </div>
+        </li>)}
+        {images.length < 8 && <li className="w-28">
+          <AdminEvidenceFilePicker disabled={disabled} accept={IMAGE_UPLOAD_ACCEPT} label="Add Image" onChange={file => select(file)}
+            renderTrigger={choose => <button type="button" disabled={disabled} onClick={choose}
+              className="btn-secondary flex h-full min-h-[118px] w-full flex-col gap-2 border-dashed bg-[var(--theme-subtle)] px-2 text-xs">
+              <ImagePlus size={18} aria-hidden="true" /> Add Image
+            </button>} />
+        </li>}
+      </ul>}
+  </section>;
+}
+
+export function FactoryFinishedGoodImagePreview({ sku, name }) {
+  const { record } = useFinishedGoodImages(sku);
+  const [expanded, setExpanded] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const trigger = useRef(null);
+  const galleryId = useId();
+  const images = record?.images.filter(image => image.url) ?? [];
+  const primary = images.find(image => image.primary) ?? images[0];
+  if (!primary) return null;
+
+  function thumbnail(image, label) {
+    return <FactoryBulkThumbnail item={{ primary: label, imageUrl: image.url }} onPreview={(item, button) => {
+      trigger.current = button;
+      setPreview(item);
+    }} />;
+  }
+
+  return <section aria-label="Product images" className="space-y-2">
+    <div className="flex items-center gap-3">
+      {thumbnail(primary, name)}
+      <div>
+        <h3 className="text-sm font-semibold text-text-primary">Product image</h3>
+        {images.length > 1 && <button type="button" className="btn-ghost -ml-2 min-h-7 px-2 text-xs" aria-controls={galleryId}
+          aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? "Hide gallery" : `View gallery (${images.length})`}</button>}
+      </div>
+    </div>
+    {expanded && <ul id={galleryId} className="flex flex-wrap gap-2">
+      {images.map((image, index) => <li key={image.path}>{thumbnail(image, `${name}, image ${index + 1}`)}</li>)}
+    </ul>}
+    {preview && <FactoryImagePreview item={preview} onClose={() => {
+      setPreview(null);
+      window.requestAnimationFrame(() => trigger.current?.focus());
+    }} />}
+  </section>;
 }
