@@ -1,5 +1,11 @@
 # Factory Warehouse
 
+## Finished Goods product images
+
+Product Details manages up to eight ordered images for the selected packaging SKU. Finished Goods View reads the list and previews. Edit also permits uploading, replacing, removing, changing order, and selecting one primary image. Images are re-encoded as WebP at up to 1200 pixels on the longest side and stored in the private `finished-goods-images` bucket under the SKU's UUID. The save command validates the storage object, locks the SKU and checks the image revision. Removing the primary chooses the first remaining image. Image changes leave stock, recipes and commercial snapshots intact and write to the Factory audit ledger.
+
+The existing storefront and Agent catalogue responses add current Product Master names, packaging and the ordered presentation of enrolled SKU images. The gateway signs only selected product objects for short-lived reads. Images and names are independent of quoted pricing and historical order records. Retired image links expire without changing order evidence.
+
 ## Purpose And Scope
 
 This domain owns Factory Finished Goods, Dispatch, product movements and stock checks, Raw Material Receiving, raw inventory, raw movements, raw stock checks, and the Factory physical-cash Petty Cash ledger.

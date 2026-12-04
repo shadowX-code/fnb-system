@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 const mocks=vi.hoisted(()=>({ query:vi.fn() }));
 vi.mock("../../hooks/useFactoryActionData.js",()=>({default:mocks.query}));
 vi.mock("../../hooks/useFactoryPermissions.js",()=>({default:()=>({can:()=>true,permissionSet:["factory_finished_goods.view"]})}));
-vi.mock("../FactoryFinishedGoodDetailModal.jsx",()=>({default:props=><div>{props.movements.length} history movements; {props.productionCosts.length} cost rows</div>}));
+vi.mock("../FactoryFinishedGoodDetailModal.jsx",()=>({default:props=>props.historyNotice ?? <div>{props.movements.length} history movements; {props.productionCosts.length} cost rows</div>}));
 import Detail from "../FactoryFinishedGoodHistoryDetail.jsx";
 afterEach(cleanup);
 const props={product:{id:"sku",product_name:"Product"},recipes:[],receivings:[],onClose:vi.fn()};
