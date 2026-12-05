@@ -611,6 +611,7 @@ function UserFormModal({
   onSendLoginSetup,
   onSwitchToEdit,
   canEditEmployee = false,
+  canConfirmTransferPay = false,
   canEnableLogin = false,
   canDeactivateEmployee = false,
   canResetPassword = false,
@@ -1211,7 +1212,7 @@ function UserFormModal({
             ) : null}
             </div>
           )}
-          {values.id && <EmployeeEmploymentTimelinePanel employeeId={values.id} joinedDate={initialUser?.joined_date} canEdit={canEditEmployee}
+          {values.id && <EmployeeEmploymentTimelinePanel employeeId={values.id} joinedDate={initialUser?.joined_date} canEdit={canEditEmployee} canConfirmPay={canConfirmTransferPay}
             positions={jobPositions} workplaces={workplaceOptions} legalEntities={legalEntities}
             onSaved={refreshEmployment} />}
         </FormSection></div>
@@ -2052,6 +2053,7 @@ export default function UsersPage({ ui, store, auth }) {
           users={users}
           ui={ui}
           canEditEmployee={canEditEmployee}
+          canConfirmTransferPay={hasPermission(auth, "payroll.setup")}
           canEnableLogin={canEnableLogin}
           canDeactivateEmployee={canDeactivateEmployee}
           canResetPassword={canResetPassword}
@@ -2085,6 +2087,7 @@ export default function UsersPage({ ui, store, auth }) {
           users={users}
           ui={ui}
           canEditEmployee={formState.mode === "add" ? canCreateEmployee : canEditEmployee}
+          canConfirmTransferPay={hasPermission(auth, "payroll.setup")}
           canEnableLogin={canEnableLogin}
           canDeactivateEmployee={canDeactivateEmployee}
           canResetPassword={canResetPassword}

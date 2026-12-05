@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const read = vi.hoisted(() => vi.fn());
 const save = vi.hoisted(() => vi.fn());
-vi.mock("../../../../services/employeeEmploymentService.js", () => ({ employeeEmploymentService: { read, save } }));
+const previewTransferPay = vi.hoisted(() => vi.fn());
+vi.mock("../../../../services/employeeEmploymentService.js", () => ({ employeeEmploymentService: { read, save, previewTransferPay } }));
 vi.mock("../../../../components/feedback/Modal.jsx", () => ({ default: ({ title, children, footer }) => <div role="dialog" aria-label={title}>{children}{footer}</div> }));
 vi.mock("../../../../components/forms/DatePickerField.jsx", () => ({ default: ({ label, value, onChange }) => <input aria-label={label} type="date" value={value} onChange={(event) => onChange(event.target.value)} /> }));
 vi.mock("../../../../components/forms/SelectField.jsx", () => ({ default: ({ label, value, onChange, options }) => <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>{!options.some((option) => option.value === "") && <option value="">Select</option>}{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> }));
@@ -66,4 +67,34 @@ it("confirms jurisdiction through the existing complete employment correction co
  fireEvent.change(screen.getByPlaceholderText("Why is this assignment changing?"),{target:{value:"Verified applicable employment law"}});
  fireEvent.click(screen.getByRole("button",{name:"Confirm Employment Change"}));
  await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({expectedRevisionId:"baseline",assignment:expect.objectContaining({employment_jurisdiction:"peninsular_labuan",workplace:"JYMT Kopitiam"})})));
+});
+
+const transferProps = {...props, legalEntities: [...props.legalEntities, {id:"new",is_active:true,display_name:"New Employer"}]};
+async function openTransfer() {
+  fireEvent.click(screen.getByRole("button",{name:"Change Employment"}));
+  fireEvent.change(await screen.findByLabelText("Legal Employer"),{target:{value:"new"}});
+  fireEvent.change(screen.getByPlaceholderText("Why is this assignment changing?"),{target:{value:"Reviewed employer transfer"}});
+}
+
+it("keeps prior pay on the default transfer date through the combined command", async () => {
+  previewTransferPay.mockResolvedValue({profile_exists:true,previous_pay:{id:"pay",basis:"hourly",rate:8,currency:"MYR"}});
+  render(<EmployeeEmploymentTimelinePanel {...transferProps} canConfirmPay />);
+  await openTransfer();
+  fireEvent.change(await screen.findByLabelText("Pay for the new employer"),{target:{value:"keep"}});
+  expect(screen.getByLabelText("Pay effective from").value).toBe("2026-09-30");
+  fireEvent.click(screen.getByRole("button",{name:"Confirm Employment Change"}));
+  await waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    effectiveFrom:"2026-09-30", expectedRevisionId:"baseline",
+    pay:{mode:"keep",effective_from:"2026-09-30",previous_pay_id:"pay"},
+  })));
+});
+
+it("defers pay without reading terms when the operator has no Payroll setup permission", async () => {
+  render(<EmployeeEmploymentTimelinePanel {...transferProps} />);
+  await openTransfer();
+  expect(screen.getByText(/Configure later. A Payroll operator/)).toBeTruthy();
+  expect(previewTransferPay).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Confirm Employment Change"}));
+  await screen.findByText("Employment transfer saved. Payroll Setup Required.");
+  expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({pay:undefined}));
 });
