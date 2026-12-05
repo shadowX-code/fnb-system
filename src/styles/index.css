@@ -1066,6 +1066,30 @@
     backdrop-filter: saturate(1.1);
   }
 
+  .badge-success {
+    background-color: var(--factory-success-bg);
+    border-color: var(--factory-success-border);
+    color: var(--factory-success-text);
+  }
+
+  .badge-warning {
+    background-color: var(--factory-warning-bg);
+    border-color: var(--factory-warning-border);
+    color: var(--factory-warning-text);
+  }
+
+  .badge-danger {
+    background-color: var(--factory-danger-bg);
+    border-color: var(--factory-danger-border);
+    color: var(--factory-danger-text);
+  }
+
+  .badge-info {
+    background-color: var(--factory-info-bg);
+    border-color: var(--factory-info-border);
+    color: var(--factory-info-text);
+  }
+
   .z-sticky-layer {
     z-index: var(--z-sticky);
   }
