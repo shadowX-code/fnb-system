@@ -2,7 +2,7 @@ import { payrollCapabilities } from "../payrollCapabilities.js";
 const allPayroll = payrollCapabilities(() => true);
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-const mocks = vi.hoisted(() => ({ readTime: vi.fn(), readCalculation: vi.fn(), readStatutory: vi.fn(), readPcb: vi.fn(), readPreparation: vi.fn(), recalculateEmployee: vi.fn(), saveDraftAdjustment: vi.fn(), decideTime: vi.fn() }));
+const mocks = vi.hoisted(() => ({ readTime: vi.fn(), readRunEmployeeEvidence: vi.fn(), readPhStatutory: vi.fn().mockResolvedValue([]), readCalculation: vi.fn(), readStatutory: vi.fn(), readPcb: vi.fn(), readPreparation: vi.fn(), recalculateEmployee: vi.fn(), saveDraftAdjustment: vi.fn(), decideTime: vi.fn() }));
 vi.mock("../../../../services/payrollService.js", () => ({ payrollService: mocks }));
 vi.mock("../../../../services/employeeService.js", () => ({ employeeService: { readBankInfo: async ids => ids.map(id => ({ id, bank_name: "" })) } }));
 import PayrollRunEmployeesPanel from "../PayrollRunEmployeesPanel.jsx";
@@ -262,6 +262,26 @@ it('Ready → View Time → Draft correction invalidates the employee and resume
  await waitFor(()=>expect(refresh).toHaveBeenCalled());
  expect(reloadFoundation).not.toHaveBeenCalled();
  expect(screen.queryByText('Unable to refresh Payroll evidence.')).toBeNull();
+});
+
+it('loads one employee on demand and closes unchanged Time Review without refreshing the Summary', async () => {
+ mocks.readTime.mockClear();
+ const member={employee_id:'employee',approved_minutes:480,time_exception_count:0,projection:{status:'ready',inputs:{compensation_start:{id:'pay',pay_basis:'hourly',hourly_rate:8}}}};
+ const data={summary:true,preparation:{results:[member]},calculation:{results:[],adjustments:[]},statutory:{results:[]},pcb:{results:[]}};
+ const time={id:'saved',employee_id:'employee',work_date:'2026-09-25',status:'approved_auto',approved_minutes:480,evidence:{},review_state:{required:true,state:'ready'}};
+ mocks.readRunEmployeeEvidence.mockClear().mockImplementation(async (_run,_employee,includeTime)=>({...data,time:includeTime ? [time] : null}));
+ const refresh=vi.fn();
+ render(<PayrollRunEmployeesPanel {...props} runRead={{data,refresh,setTimeReviewActive:vi.fn()}} />);
+ expect(await screen.findByText(/8.00 h approved/)).toBeTruthy();
+ expect(mocks.readTime).not.toHaveBeenCalled();
+ expect(mocks.readRunEmployeeEvidence).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'View time evidence for QA Employee'}));
+ await screen.findByText('2026-09-25');
+ expect(mocks.readRunEmployeeEvidence).toHaveBeenCalledExactlyOnceWith('run','employee',true);
+ fireEvent.click(screen.getByRole('button',{name:'Back to Employee Review'}));
+ await screen.findByRole('heading',{name:'Compensation'});
+ expect(mocks.readRunEmployeeEvidence).toHaveBeenNthCalledWith(2,'run','employee',false);
+ expect(refresh).not.toHaveBeenCalled();
 });
 
 it('shows unpriced clocks without offering a payable-time decision', async () => {

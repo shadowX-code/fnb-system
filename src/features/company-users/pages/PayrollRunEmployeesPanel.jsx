@@ -38,6 +38,11 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
   const [busy, setBusy] = useState(false);
   const [employeeId, setEmployeeId] = useState("");
   const [reviewHours, setReviewHours] = useState(false);
+  const [detail, setDetail] = useState(null);
+  const [detailRevision, setDetailRevision] = useState(0);
+  const [returningFromSave, setReturningFromSave] = useState(false);
+  const [showPh, setShowPh] = useState(false);
+  const savedTime = useRef(false);
   const [paySetup, setPaySetup] = useState(null);
   const [pcbDraft, setPcbDraft] = useState(null);
   const [adjustment, setAdjustment] = useState(null);
@@ -48,6 +53,9 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
   const requests = useRef(0);
   const syncButton = useRef(null);
   const scope = `${run.id}:${entityId}:${month}`;
+  const usesSummary = runRead?.data?.summary === true;
+  const detailKey = `${scope}:${employeeId}:${reviewHours}`;
+  const detailFingerprint = reviewHours ? undefined : runRead?.data?.fingerprints?.[employeeId];
   useEffect(() => () => runRead?.setTimeReviewActive?.(false), [scope, runRead?.setTimeReviewActive]);
   const load = useCallback(async () => {
     const request = ++requests.current;
@@ -67,9 +75,19 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
       return time;
     } catch (cause) { if (requests.current === request) setError(cause.message || "Unable to load employee payroll evidence."); throw cause; }
   }, [entityId, month, run.id, runRead?.data]);
-  useEffect(() => { setEvidence(runRead?.data ? {...runRead.data, scope} : null); setEmployeeId(""); setReviewHours(false); setPaySetup(null); setCalculationFailures({}); }, [scope]);
+  useEffect(() => { setEvidence(runRead?.data ? {...runRead.data, scope} : null); setEmployeeId(""); setReviewHours(false); setDetail(null); setReturningFromSave(false); setPaySetup(null); setCalculationFailures({}); }, [scope]);
   useEffect(() => { if (!reviewHours && (!runRead || runRead.data)) load().catch(() => {}); return () => { ++requests.current; }; }, [load, reviewHours]);
   useEffect(() => { if (focusEmployeeId) setEmployeeId(focusEmployeeId); }, [focusEmployeeId]);
+  useEffect(() => { setShowPh(false); }, [scope,employeeId]);
+  useEffect(() => {
+    if (!usesSummary || !employeeId) { setDetail(null); return; }
+    if (returningFromSave) return;
+    let active = true;
+    payrollService.readRunEmployeeEvidence(run.id,employeeId,reviewHours)
+      .then(data => { if (active) setDetail({key:detailKey,revision:detailRevision,fingerprint:detailFingerprint,data}); })
+      .catch(error => { if (active) setDetail({key:detailKey,revision:detailRevision,error}); });
+    return () => { active = false; };
+  }, [usesSummary, run.id, employeeId, reviewHours, detailKey, detailFingerprint, detailRevision, returningFromSave]);
   const rows = useMemo(() => (evidence?.scope === scope ? payrollReviewRows(evidence) : []).map((member) => {
     const employee = (data.employees || []).find((item) => item.id === member.employee_id)
       || { id: member.employee_id, name: evidence?.calculation?.results?.find((item) => item.employee_id === member.employee_id)?.employee_name || "Employee", employee_code: "" };
@@ -85,7 +103,9 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
     const periodPay = projection?.inputs?.compensation_start?.id ? projection.inputs.compensation_start : projection?.inputs?.compensation_end;
     const employerPayRequired = projection?.issues?.includes("legal_employer_change_requires_review");
     const pay = periodPay?.id && !employerPayRequired ? periodPay : null;
-    const recordedAttendance = time.filter(item => item.status === "attendance_only").length;
+    const recordedAttendance = preparation?.recorded_attendance ?? time.filter(item => item.status === "attendance_only").length;
+    const approvedMinutes = preparation?.approved_minutes ?? time.filter(item => item.review_state?.state !== "ph_review")
+      .reduce((sum,item) => sum + Number(item.approved_minutes || 0),0);
     const timeRelevant = preparation?.time_relevant === true;
     const timeExceptionCount = preparation?.time_exception_count ?? time.filter(payrollTimeNeedsReview).length;
     const timeNeedsReview = timeExceptionCount > 0;
@@ -96,7 +116,7 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
       position: periodAssignment?.position || "",
       employment_type: periodAssignment?.employment_type || "",
       legal_entity_id: periodAssignment?.legal_entity_id || null,
-      profile, time, calculation, statutory, result: payrollEmployeeResult(calculation, statutory), pcb,
+      profile, time, approvedMinutes, calculation, statutory, result: payrollEmployeeResult(calculation, statutory), pcb,
       adjustments, pay, preparation, projection, timeRelevant, timeNeedsReview, timeExceptionCount, needsReview, employerPayRequired, recordedAttendance };
   }), [data, entityId, evidence, month, scope]);
   useEffect(() => { if (evidence) onSnapshot?.({ runId: run.id, rows }); }, [evidence, rows, run.id, onSnapshot]);
@@ -109,7 +129,27 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
     && (workplaceFilter === "all" || row.workplace === workplaceFilter)
     && `${row.name} ${row.employee_code || ""} ${row.workplace || ""}`.toLowerCase().includes(search.toLowerCase().trim()))))
     .sort((a, b) => Number(b.needsReview) - Number(a.needsReview) || a.name.localeCompare(b.name));
-  const selected = rows.find((row) => row.id === employeeId);
+  const selectedSummary = rows.find((row) => row.id === employeeId);
+  const employeeDetail = detail?.key === detailKey ? detail : null;
+  const detailData = employeeDetail?.data;
+  const selected = selectedSummary && detailData ? (() => {
+    const preparation = detailData.preparation?.results?.[0];
+    const projection = preparation?.projection;
+    const stale = (row,summary) => row && (summary?.is_stale || employeeDetail.revision !== detailRevision ||
+      employeeDetail.fingerprint !== detailFingerprint)
+      ? {...row,is_stale:true} : row;
+    const calculation = stale(detailData.calculation?.results?.[0],selectedSummary.calculation);
+    const statutory = stale(detailData.statutory?.results?.[0],selectedSummary.statutory);
+    const current = payrollReviewRows(detailData)[0];
+    const timeExceptionCount = preparation?.time_exception_count ?? selectedSummary.timeExceptionCount;
+    const employerPayRequired = projection?.issues?.includes('legal_employer_change_requires_review');
+    const periodPay = projection?.inputs?.compensation_start?.id ? projection.inputs.compensation_start : projection?.inputs?.compensation_end;
+    return {...selectedSummary, preparation, projection, calculation, statutory, timeExceptionCount,
+      timeNeedsReview:timeExceptionCount > 0, needsReview:current?.needsReview || calculation?.is_stale || statutory?.is_stale,
+      employerPayRequired, pay:periodPay?.id && !employerPayRequired ? periodPay : null,
+      result:payrollEmployeeResult(calculation,statutory),time:detailData.time || [],
+      pcb:detailData.pcb?.results?.[0],adjustments:detailData.calculation?.adjustments || []};
+  })() : selectedSummary;
   const adjustmentComponent = (data.components || []).find((item) => item.id === adjustment?.componentId);
   const active = ["draft", "review_required"].includes(run.status);
   const showPcbEvidence = active || run.status === "ready";
@@ -129,6 +169,7 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
   const refresh = async () => {
     if (runRead) {
       await runRead.refresh({ throwOnError: true });
+      if (usesSummary) setDetailRevision(value => value + 1);
       return;
     }
     await load();
@@ -191,19 +232,26 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
   };
   const timeDecisionSaved = async result => {
     if (result?.row) {
-      const updated = evidence.time.map(row => row.employee_id === result.row.employee_id && row.work_date === result.row.work_date ? result.row : row);
+      const currentTime = usesSummary ? detailData?.time || [] : evidence.time;
+      const updated = currentTime.map(row => row.employee_id === result.row.employee_id && row.work_date === result.row.work_date ? result.row : row);
       const stale = data => data && {...data, results: data.results?.map(row => row.employee_id === selected.id ? {...row,is_stale:true} : row)};
-      setEvidence(previous => ({...previous,time:updated,calculation:stale(previous.calculation),statutory:stale(previous.statutory)}));
+      if (usesSummary) setDetail(previous => ({...previous,data:{...previous.data,time:updated,
+        calculation:stale(previous.data.calculation),statutory:stale(previous.data.statutory)}}));
+      else setEvidence(previous => ({...previous,time:updated,calculation:stale(previous.calculation),statutory:stale(previous.statutory)}));
+      savedTime.current = true;
       runRead?.invalidateEmployee?.(selected.id);
       return updated.filter(row => row.employee_id === selected.id);
     }
     throw new Error('Unsupported decision response. Do not submit another decision; return to Employee Review to reload the saved evidence.');
   };
-  const openTimeReview = () => { runRead?.setTimeReviewActive?.(true); setReviewHours(true); };
+  const openTimeReview = () => { savedTime.current = false; runRead?.setTimeReviewActive?.(true); setReviewHours(true); };
   const closeTimeReview = () => {
     setReviewHours(false);
-    runRead?.setTimeReviewActive?.(false);
-    (runRead ? refresh() : updateCalculation(selected.id).then(refresh)).catch(cause => setError(cause.message));
+    const needsRefresh = runRead?.setTimeReviewActive?.(false);
+    if (usesSummary && !savedTime.current && !needsRefresh) return;
+    if (usesSummary) setReturningFromSave(true);
+    (runRead ? runRead.refresh({throwOnError:true}) : updateCalculation(selected.id).then(refresh))
+      .catch(cause => setError(cause.message)).finally(() => setReturningFromSave(false));
   };
   const openEvidenceSync = () => {
     setReviewHours(false);
@@ -237,7 +285,7 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
     { key: "pay", header: "Pay", render: (row) => row.pay ? <span>{human(row.pay.pay_basis)}<small className="block text-text-secondary">{money(row.pay.basic_salary || row.pay.hourly_rate)}{row.pay.pay_basis === "hourly" ? " / hour" : ""}</small></span> : <Badge tone="warning">Setup required</Badge> },
     { key: "time", header: "Time & Attendance", render: row => <PayrollTimeEvidenceCell employeeName={row.name} needsReview={row.timeNeedsReview} exceptionCount={row.timeExceptionCount}
       paySetupRequired={row.employerPayRequired || row.recordedAttendance > 0}
-      summary={row.recordedAttendance ? `${row.recordedAttendance} recorded clock entries` : row.pay?.pay_basis === "hourly" ? `${hours(row.time.filter(item => item.review_state?.state !== "ph_review").reduce((sum,item) => sum + Number(item.approved_minutes || 0),0))} approved Regular / non-PH time` : row.pay ? "Monthly attendance evidence" : null}
+      summary={row.recordedAttendance ? `${row.recordedAttendance} recorded clock entries` : row.pay?.pay_basis === "hourly" ? `${hours(row.approvedMinutes)} approved Regular / non-PH time` : row.pay ? "Monthly attendance evidence" : null}
       onOpen={() => { setEmployeeId(row.id); openTimeReview(); }} /> },
     { key: "adjustments", header: "Adjustments", render: (row) => row.adjustments.length ? `${row.adjustments.length} adjustment${row.adjustments.length === 1 ? "" : "s"} · ${signedAdjustments(row.adjustments)}` : "None" },
     { key: "statutory", header: "Statutory", render: (row) => {
@@ -278,7 +326,14 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
     <Card>{!evidence && !error ? <p className="p-6 text-sm text-text-secondary">Loading monthly employee evidence…</p>
       : visible.length ? <DataTable columns={columns} rows={visible} getRowKey={(row) => row.id} density="compact" columnSpacing={stage === "review" ? "compact" : "normal"} onRowClick={(row) => setEmployeeId(row.id)} />
         : <p className="p-6 text-sm text-text-secondary">{rows.length ? "No employees match these review filters." : evidence?.preparation?.employment_issue ? "Employment evidence is unresolved; no employee list is authoritative yet." : "No employees included in this payroll revision."}</p>}</Card>
-    {selected && !reviewHours && !pcbDraft && !adjustment && !paySetup && <Modal title={selected.name} description={`${month} · Monthly Payroll review. Pay changes use effective-dated Payroll compensation history.`}
+    {selected && usesSummary && !detailData && !pcbDraft && !adjustment && !paySetup && <Modal
+      title={reviewHours ? `Time & Attendance · ${selected.name}` : selected.name}
+      onClose={reviewHours ? closeTimeReview : () => setEmployeeId("")}>
+      {employeeDetail?.error ? <div role="alert"><p>{employeeDetail.error.message || 'Unable to load employee evidence.'}</p>
+        <button className="btn-secondary mt-3" type="button" onClick={() => { setDetail(null); setDetailRevision(value => value + 1); }}>Retry</button></div>
+        : <p role="status">{returningFromSave ? 'Updating saved Payroll evidence…' : 'Loading employee evidence…'}</p>}
+    </Modal>}
+    {selected && (!usesSummary || detailData) && !reviewHours && !pcbDraft && !adjustment && !paySetup && <Modal title={selected.name} description={`${month} · Monthly Payroll review. Pay changes use effective-dated Payroll compensation history.`}
       size="xl" onClose={() => setEmployeeId("")} footer={<button className="btn-secondary" type="button" onClick={() => setEmployeeId("")}>Close</button>}>
       <div className="space-y-5 text-sm">
         <div className="flex items-center justify-between border-b border-border pb-3">
@@ -310,7 +365,13 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
         {selected.calculation?.lines?.some(line => line.kind === "reimbursement") && <section><h4 className="font-semibold">Business Reimbursements</h4><p className="text-xs text-text-secondary">Outside Gross Earnings; added to employee payment.</p><div className="divide-y divide-border">{selected.calculation.lines.filter(line => line.kind === "reimbursement").map((line,index) => financialLine(line,index))}</div></section>}
         {selected.adjustments.some(item => !selected.calculation?.lines?.some(line => line.source?.run_adjustment_id === item.id)) && <section><h4 className="font-semibold">Awaiting Calculation</h4>{selected.adjustments.filter(item => !selected.calculation?.lines?.some(line => line.source?.run_adjustment_id === item.id)).map(item => <div key={item.id} className="flex justify-between py-2"><span>{item.component_name}<small className="block text-text-secondary">Saved adjustment · {item.reason}</small></span>{adjustmentActions(item)}</div>)}</section>}
         <section className="border-t border-border pt-4"><div className="flex items-center justify-between"><h4 className="font-bold">Time & Attendance — {selected.timeNeedsReview ? "Review Required" : selected.recordedAttendance ? "Pay Setup Required" : "Ready"}</h4><button type="button" className="font-semibold text-primary" onClick={openTimeReview}>{selected.timeNeedsReview ? "Review Time" : "View Time"}</button></div><p className="mt-1 text-text-secondary">{selected.timeNeedsReview ? `${selected.timeExceptionCount} pay-impacting exception${selected.timeExceptionCount === 1 ? "" : "s"} require review.` : selected.recordedAttendance ? "Recorded attendance is available. Confirm pay for this employer before reviewing payable time." : selected.pay?.pay_basis === "monthly" ? "Normal attendance does not require daily hours approval. Approved leave and period employment use their canonical pay rules." : "Approved payable hours determine Regular Pay."} Public Holiday treatment is reviewed separately.</p></section>
-        <PayrollPhStatutory runId={run.id} employeeId={selected.id} canManage={active && permissions.treat_ph} canReviewTime={active && permissions.review_time} onChanged={refresh} />
+        <details className="border-t border-border pt-4" open={showPh} onToggle={event => setShowPh(event.currentTarget.open)}>
+          <summary className="cursor-pointer font-semibold">Public Holiday treatment</summary>
+          {showPh && <PayrollPhStatutory runId={run.id} employeeId={selected.id} canManage={active && permissions.treat_ph} canReviewTime={active && permissions.review_time} onChanged={async () => {
+            runRead?.invalidateEmployee?.(selected.id);
+            await refresh();
+          }} />}
+        </details>
         <section className="border-t border-border pt-4"><div className="flex justify-between gap-3"><h4 className="text-base font-bold">Employee Deductions</h4>{active && permissions.statutory && selected.pcb?.applicable && <button className="font-semibold text-primary" type="button"
           onClick={() => setPcbDraft({ requestId: crypto.randomUUID(), employeeId: selected.id, correcting: Boolean(selected.pcb?.confirmation), amount: selected.pcb?.confirmation?.amount == null ? "" : String(selected.pcb.confirmation.amount), sourceReference: "", note: "", reason: "" })}>{selected.pcb.confirmation ? "Correct PCB" : "Confirm PCB"}</button>}</div>
           <div className="mt-2 divide-y divide-border">{statutorySchemes.filter(scheme => active || scheme !== "lindung" || selected.statutory?.lines?.some(line => line.scheme === scheme)).map((scheme) => {
@@ -349,7 +410,7 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
         {active && permissions.recalculate && calculationErrors[selected.id] && <div role="alert" className="text-rose-700">{calculationErrors[selected.id]} <button className="btn-secondary" type="button" disabled={busy} onClick={() => retryCalculation(selected.id)}>Retry Calculation</button></div>}
         {error && <p role="alert" className="text-rose-700">{error}</p>}
       </div></Modal>}
-    {selected && reviewHours && <PayrollPayableTimeReview employee={selected} runId={run.id} month={month} canManage={active && permissions.review_time} canViewLeave={canViewLeave} onClose={closeTimeReview} onDecisionSaved={timeDecisionSaved} onOpenSynchronization={active && permissions.syncTime && unsynchronizedDays > 0 ? openEvidenceSync : undefined} />}
+    {selected && reviewHours && (!usesSummary || detailData) && <PayrollPayableTimeReview employee={selected} runId={run.id} month={month} canManage={active && permissions.review_time} canViewLeave={canViewLeave} onClose={closeTimeReview} onDecisionSaved={timeDecisionSaved} onOpenSynchronization={active && permissions.syncTime && unsynchronizedDays > 0 ? openEvidenceSync : undefined} />}
     {pcbDraft && <Modal title={pcbDraft.correcting ? "Correct PCB / MTD" : "Confirm PCB / MTD"} description="The confirmed amount is statutory evidence for this employee and period." onClose={() => !busy && setPcbDraft(null)}
       footer={<><button className="btn-secondary" type="button" onClick={() => setPcbDraft(null)}>Cancel</button><button className="btn-primary" type="button" disabled={busy || pcbDraft.amount === "" || Number(pcbDraft.amount) < 0 || !pcbDraft.reason.trim()} onClick={savePcb}>{pcbDraft.correcting ? "Save correction" : "Confirm PCB"}</button></>}>
       <div className="space-y-3"><AdminFormField label="Confirmed PCB (RM)" required><input className="control" type="number" min="0" step="0.01" value={pcbDraft.amount} onChange={(event) => setPcbDraft((old) => ({ ...old, amount: event.target.value }))} /></AdminFormField>
@@ -363,6 +424,15 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
         <AdminFormField label="Amount (RM)" required><input className="control" type="number" min="0.01" step="0.01" value={adjustment.amount} onChange={(event) => setAdjustment((old) => ({ ...old, amount: event.target.value }))} /></AdminFormField></>}
         {adjustment.action === "remove" && <p>Remove this adjustment from the current Draft? Its history will be retained.</p>}
         <AdminFormField label="Remark (Optional)"><input className="control" value={adjustment.reason} onChange={(event) => setAdjustment((old) => ({ ...old, reason: event.target.value }))} /></AdminFormField>{error && <p role="alert" className="text-rose-700">{error}</p>}</div></Modal>}
-    {paySetup && <FoundationForm mode={paySetup.profile ? "compensation" : "pay"} profile={paySetup.profile} initialEmployeeId={paySetup.employeeId} initialEffectiveFrom={paySetup.effectiveFrom} confirmationEmployerId={paySetup.confirmationEmployerId} payrollMonth={month} data={data} onClose={()=>setPaySetup(null)} onSaved={async ()=>{ if (runRead) await runRead.refresh({retryEmployeeId: paySetup.employeeId}); else { await updateCalculation(paySetup.employeeId); await load(); } await onChanged?.(); }} />}
+    {paySetup && <FoundationForm mode={paySetup.profile ? "compensation" : "pay"} profile={paySetup.profile} initialEmployeeId={paySetup.employeeId} initialEffectiveFrom={paySetup.effectiveFrom} confirmationEmployerId={paySetup.confirmationEmployerId} payrollMonth={month} data={data} onClose={()=>setPaySetup(null)} onSaved={async ()=>{
+      if (usesSummary && onChanged) {
+        runRead.invalidateEmployee(paySetup.employeeId);
+        await onChanged();
+      } else {
+        if (runRead) await runRead.refresh({retryEmployeeId: paySetup.employeeId});
+        else { await updateCalculation(paySetup.employeeId); await load(); }
+        await onChanged?.();
+      }
+    }} />}
   </div>;
 }

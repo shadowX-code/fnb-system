@@ -20,7 +20,7 @@ export function finalizationGates(readiness, foundationOnly = false, calculating
 export default function PayrollFinalizationReadiness({ run, read, readiness, allReady, canFinalize, busy, onResolve, onFinalize, bankRead, employees, canEditEmployee }) {
   const gates = finalizationGates(readiness, run.foundation_only, read.calculating);
   const remaining = gates.filter(gate => !gate.ready).length;
-  const totals = payrollReviewSummary(payrollReviewRows(read.data));
+  const totals = payrollReviewSummary(payrollReviewRows(read.data),read.data?.totals);
   const money = value => value == null || read.calculating || readiness?.calculation?.employment_issue ? "Pending" : new Intl.NumberFormat("en-MY", {style:"currency",currency:"MYR"}).format(value);
   const blockedReason = read.error ? "Readiness unavailable. Reload Payroll before finalizing." : !canFinalize ? "Finalize permission required." : busy ? "Payroll action in progress…" : !read.data ? "Checking readiness…" : !allReady ? `${remaining || 1} required item${remaining === 1 ? "" : "s"} remaining` : "All required items ready";
   return <section aria-label="Finalize Payroll"><Card className="space-y-4 p-4">

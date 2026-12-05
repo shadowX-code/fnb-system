@@ -61,8 +61,8 @@ export function payrollReviewRows(evidence, finalized = false) {
   });
 }
 
-export function payrollReviewSummary(rows = []) {
-  return { ...payrollRunSummary(rows), employeeCount: rows.length,
+export function payrollReviewSummary(rows = [], totals) {
+  return { ...(totals || payrollRunSummary(rows)), employeeCount: rows.length,
     readyCount: rows.filter(row => !row.needsReview).length,
     needCount: rows.filter(row => row.needsReview).length,
     timeCount: rows.filter(row => row.timeNeedsReview).length,

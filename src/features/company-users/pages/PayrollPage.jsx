@@ -267,7 +267,7 @@ export function RunsTab({ data, permissions = {}, canViewLeave, canEditEmployee,
   const commandRows = useMemo(() => payrollReviewRows(runRead?.data, ["finalized", "paid"].includes(run?.status)), [runRead?.data, run?.status]);
   const bankRead = useEmployeeBankRead(run?.id, commandRows.map(row => row.employee_id), Boolean(run?.id));
   const remainingGates = finalizationGates(state, run?.foundation_only, runRead?.calculating).filter(gate => !gate.ready).length;
-  const commandTotals = payrollReviewSummary(commandRows);
+  const commandTotals = payrollReviewSummary(commandRows,runRead?.data?.totals);
   const readyCount = commandTotals.readyCount;
   const preparationReady = commandRows.length > 0 && readyCount === commandRows.length && !runRead?.calculating;
   const displayMoney = value => value == null ? "Pending" : money(value);
@@ -375,7 +375,7 @@ export function Overview({ data, permissions = {}, canEditEmployee, entityId, mo
   const finalized = ["finalized", "paid"].includes(run?.status);
   const periodTitle = new Intl.DateTimeFormat("en-MY", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00Z`));
   const rows = details ? payrollReviewRows(details, finalized) : null;
-  const summary = rows ? payrollReviewSummary(rows) : null;
+  const summary = rows ? payrollReviewSummary(rows,details.totals) : null;
   const employmentIssue = !finalized && readiness?.calculation?.employment_issue;
   const employees = (data.employees || []).filter((item) => item.legal_entity_id === entityId);
   const withoutProfile = employees.filter((item) => !(data.profiles || []).some((profile) => profile.employee_id === item.id));

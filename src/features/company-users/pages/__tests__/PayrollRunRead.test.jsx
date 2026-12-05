@@ -2,8 +2,13 @@ import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { payrollReviewRows, payrollReviewSummary } from "../payrollRunPresentation.js";
 const mocks = vi.hoisted(() => ({ readTime: vi.fn(), prepareRunTime: vi.fn(), readPreparation: vi.fn(), readCalculation: vi.fn(), readStatutory: vi.fn(), recalculateEmployee: vi.fn(), readFinalizedRecord:vi.fn() }));
-vi.mock("../../../../services/payrollService.js", () => ({ payrollService: {...mocks, readRunEvidence: async id => { const [preparation,calculation,statutory]=await Promise.all([mocks.readPreparation(id),mocks.readCalculation(id),mocks.readStatutory(id)]); return {preparation,calculation,statutory,time:await mocks.readTime(id)}; }} }));
-import { usePayrollRunRead } from "../usePayrollRunRead.js";
+vi.mock("../../../../services/payrollService.js", () => ({ payrollService: {...mocks, readRunSummary: async id => {
+ const [preparation,calculation,statutory,time]=await Promise.all([mocks.readPreparation(id),mocks.readCalculation(id),mocks.readStatutory(id),mocks.readTime(id)]);
+ const changed_rows=(preparation?.results || []).map(row=>({employee_id:row.employee_id,preparation:row,adjustments:[],
+   calculation:calculation?.results?.find(v=>v.employee_id===row.employee_id), statutory:statutory?.results?.find(v=>v.employee_id===row.employee_id)}));
+ return {run_id:id,changed_rows,employee_ids:changed_rows.map(row=>row.employee_id),has_elapsed_time_to_sync:time?.some(row=>row.review_state?.state==='unreconciled') || false};
+}} }));
+import { mergePayrollRunSummary, usePayrollRunRead } from "../usePayrollRunRead.js";
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 it('settles a blocked Monthly recalculation to current review evidence without repeat retries or stale totals', async () => {
  let blocked=false;
@@ -167,11 +172,35 @@ it("synchronizes elapsed evidence in Prepare before calculating, then leaves jud
   mocks.recalculateEmployee.mockImplementation(async () => {expect(synced).toBe(true); calculated = true;});
   const {result} = renderHook(() => usePayrollRunRead({id:"run",status:"draft"},null,true,true,true));
   await waitFor(() => expect(result.current.calculating).toBe(false));
-  await waitFor(() => expect(result.current.data?.time[0].review_state.state).toBe("review_required"));
+  await waitFor(() => expect(result.current.data?.hasElapsedTimeToSync).toBe(false));
   expect(result.current.timeSyncSummary).toEqual(summary);
   await act(() => result.current.refresh());
   expect(mocks.prepareRunTime).toHaveBeenCalledExactlyOnceWith("run");
   expect(mocks.recalculateEmployee).toHaveBeenCalledTimes(1);
+});
+
+it('merges only changed rows, removes departed members and accepts server totals', () => {
+  const row = id => ({employee_id:id,preparation:{employee_id:id},adjustments:[],fingerprint:`digest-${id}`});
+  const unchanged = row('unchanged');
+  const changed = row('changed');
+  const response = {employee_ids:['unchanged','changed'],changed_rows:[changed],totals:{net:120}};
+  const previous = new Map([['unchanged',unchanged],['changed',row('previous')],['departed',row('departed')]]);
+  const next = mergePayrollRunSummary(response,previous);
+  expect(next.rows.get('unchanged')).toBe(unchanged);
+  expect(next.rows.get('changed')).toBe(changed);
+  expect(next.rows.has('departed')).toBe(false);
+  expect(next.data.totals).toEqual({net:120});
+  expect(() => mergePayrollRunSummary(response)).toThrow(/could not be reconciled/);
+});
+
+it('reuses the same Summary while navigating between stages with no pending synchronization', async () => {
+  mocks.readPreparation.mockResolvedValue({results:[]});
+  const {result,rerender}=renderHook(({prepare})=>usePayrollRunRead({id:'run',status:'draft'},null,true,false,prepare),
+    {initialProps:{prepare:false}});
+  await waitFor(()=>expect(result.current.data?.summary).toBe(true));
+  rerender({prepare:true});
+  rerender({prepare:false});
+  expect(mocks.readPreparation).toHaveBeenCalledTimes(1);
 });
 
 it("keeps a failed automatic sync visible and retries only on explicit recovery", async () => {

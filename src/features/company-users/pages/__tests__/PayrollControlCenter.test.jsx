@@ -11,7 +11,18 @@ const mocks = vi.hoisted(() => ({
   readHolidayHistory: vi.fn(), readRunHistory: vi.fn(),
 }));
 vi.mock("../../../../services/payrollService.js", () => ({ payrollService: {
-  readRunEvidence: async id => { const [preparation,calculation,statutory,time] = await Promise.all([mocks.readPreparation(id),mocks.readCalculation(id),mocks.readStatutory(id),mocks.readTime()]); return {preparation,calculation,statutory,time,pcb:await mocks.readPcb(id),readiness:{time:await mocks.time(id),calculation:await mocks.calculation(id),statutory:await mocks.statutory(id)}}; },
+  readRunSummary: async id => {
+    const [preparation,calculation,statutory,pcb] = await Promise.all([mocks.readPreparation(id),mocks.readCalculation(id),mocks.readStatutory(id),mocks.readPcb(id)]);
+    const changed_rows=(preparation?.results || []).map(row=>({employee_id:row.employee_id,preparation:row,
+      calculation:calculation?.results?.find(item=>item.employee_id===row.employee_id),statutory:statutory?.results?.find(item=>item.employee_id===row.employee_id),
+      pcb:pcb?.results?.find(item=>item.employee_id===row.employee_id),adjustments:[]}));
+    return {run_id:id,changed_rows,employee_ids:changed_rows.map(row=>row.employee_id),preparation,readiness:{time:await mocks.time(id),calculation:await mocks.calculation(id),statutory:await mocks.statutory(id)}};
+  },
+  readRunEmployeeEvidence: async (id,employeeId) => {
+    const scoped = projection => ({...projection,results:projection?.results?.filter(row=>row.employee_id===employeeId) || []});
+    return {preparation:scoped(await mocks.readPreparation(id)),calculation:scoped(await mocks.readCalculation(id)),
+      statutory:scoped(await mocks.readStatutory(id)),pcb:scoped(await mocks.readPcb(id)),time:await mocks.readTime()};
+  },
   read: mocks.read, runTimeReadiness: mocks.time, calculationReadiness: mocks.calculation,
   statutoryReadiness: mocks.statutory, readTime: mocks.readTime,
   readCalculation: mocks.readCalculation, readStatutory: mocks.readStatutory,
