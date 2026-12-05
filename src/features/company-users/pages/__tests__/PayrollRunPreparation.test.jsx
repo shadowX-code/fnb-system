@@ -262,6 +262,21 @@ it('Ready → View Time → Draft correction invalidates the employee and resume
  expect(screen.queryByText('Unable to refresh Payroll evidence.')).toBeNull();
 });
 
+it('shows unpriced clocks without offering a payable-time decision', async () => {
+ const issue = 'legal_employer_change_requires_review';
+ const source={id:'recorded-attendance:qa',employee_id:'employee',work_date:'2026-11-02',status:'attendance_only',actual_minutes:1470,
+  evidence:{clock_in_at:'2026-11-02T18:00:00+08:00',clock_out_at:'2026-11-03T18:30:00+08:00',outlet_name:'QA Transfer Outlet'},
+  review_state:{state:'pay_setup_required',required:false}};
+ const data={time:[source],preparation:{results:[{employee_id:'employee',time_exception_count:0,projection:{status:'review_required',issues:[issue]}}]},
+  calculation:{results:[],adjustments:[]},statutory:{results:[]},pcb:{results:[]}};
+ render(<PayrollRunEmployeesPanel {...props} runRead={{data,setTimeReviewActive:vi.fn(),refresh:vi.fn()}} />);
+ fireEvent.click(await screen.findByRole('button',{name:'View time evidence for QA Employee'}));
+ expect(screen.getByText('QA Transfer Outlet')).toBeTruthy();
+ expect(screen.getByText('Pending pay setup')).toBeTruthy();
+ expect(screen.getByText('24.50 h · 24h+ span')).toBeTruthy();
+ expect(screen.queryByRole('button',{name:/Correct Decision|Continue Review|Review exception|Evidence Sync/})).toBeNull();
+});
+
 it("keeps confirmed absence separate from pending pricing and links only authorized Draft reviewers to People employment jurisdiction",async()=>{
  const issue="monthly_proration_jurisdiction_requires_review";
  const earning_groups=[{kind:"earning",code:"monthly_basic",label:"Basic Salary",amount:1800,presentation_model:"monthly_salary_partial_evidence_v1"},{kind:"earning",code:"unpaid_absence",label:"Unpaid Absence",amount:null,presentation_model:"monthly_salary_partial_evidence_v1"}];

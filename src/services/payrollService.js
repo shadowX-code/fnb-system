@@ -109,6 +109,15 @@ export const payrollService = {
     p_source_document_id: input.sourceDocumentId || null,
     p_default_cost_outlet_id: input.defaultCostOutletId || null,
   }),
+  confirmEmployerCompensation: (input, employerId) => command("payroll_compensation_confirm_employer", {
+    p_profile_id: input.profileId,
+    p_legal_entity_id: employerId,
+    p_effective_from: input.effectiveFrom,
+    p_pay_basis: input.payBasis,
+    p_rate: input.rate,
+    p_currency: input.currency || "MYR",
+    p_reason: input.reason,
+  }),
   readLindungSetup: (profileId, month) => command("payroll_lindung_setup_read", { p_profile_id: profileId, p_month: month }),
   previewLindungSetup: (profileId, month, intent, act4Covered) => command("payroll_lindung_setup_preview", { p_profile_id: profileId, p_month: month, p_intent: intent, p_act4_covered: act4Covered }),
   readStatutorySetup: (profileId, date = null, applicability = null) => command("payroll_statutory_setup_read", {

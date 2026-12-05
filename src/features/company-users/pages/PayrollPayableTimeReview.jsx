@@ -13,6 +13,10 @@ const money = value => new Intl.NumberFormat('en-MY', { style: 'currency', curre
 const human = value => String(value || '').replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase());
 const time = value => value ? new Intl.DateTimeFormat('en-MY', { timeZone: 'Asia/Kuala_Lumpur', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value)) : '—';
 const interval = (start, end) => `${time(start)} – ${time(end)}`;
+const dateTime = value => value ? new Intl.DateTimeFormat('en-MY', {
+  timeZone: 'Asia/Kuala_Lumpur', dateStyle: 'medium', timeStyle: 'short',
+}).format(new Date(value)) : '—';
+const attendanceOnly = row => row.status === 'attendance_only';
 const differences = {
   late_arrival: 'Late arrival', early_departure: 'Early departure',
   missing_clock_in: 'Missing clock in', missing_clock_out: 'Missing clock out',
@@ -36,6 +40,7 @@ export default function PayrollPayableTimeReview({ employee, month, canManage, c
   const syncRows = exceptions.filter(isUnsynchronized);
   const actionable = exceptions.filter(row => !isUnsynchronized(row)).sort((a, b) => a.work_date.localeCompare(b.work_date));
   const workflowStatus = row => isUnsynchronized(row) ? 'Needs Sync'
+    : attendanceOnly(row) ? 'Pay Setup Required'
     : payrollTimeNeedsReview(row) ? 'Needs Review'
     : ['approved_auto', 'approved_manual'].includes(row.status) ? 'Approved'
     : row.review_state?.automatic ? 'Resolved automatically' : human(row.status);
@@ -93,20 +98,22 @@ export default function PayrollPayableTimeReview({ employee, month, canManage, c
         {changed && <small className="block text-text-secondary">Roster changed</small>}
       </div>;
     } },
-    { key: 'clock', header: 'Clock / Actual', render: row => <div className="whitespace-nowrap tabular-nums">{interval(row.evidence?.clock_in_at, row.evidence?.clock_out_at)}
+    { key: 'clock', header: 'Clock / Actual', render: row => <div className="tabular-nums">{attendanceOnly(row) ? `${dateTime(row.evidence?.clock_in_at)} – ${dateTime(row.evidence?.clock_out_at)}` : interval(row.evidence?.clock_in_at, row.evidence?.clock_out_at)}
+      {row.evidence?.outlet_name && <small className="block text-text-secondary">{row.evidence.outlet_name}</small>}
       {row.actual_minutes != null && <small className="block text-text-secondary">{hours(row.actual_minutes)}{row.actual_minutes >= 1440 ? ' · 24h+ span' : ''}</small>}</div> },
     { key: 'leave', header: 'Leave', render: row => row.evidence?.leave_id ? `Approved ${human(row.evidence.leave_type)} Leave` : '—' },
     { key: 'payable', header: 'Payable', render: row => <strong className="whitespace-nowrap tabular-nums">{row.approved_minutes != null
       ? hours(Number(row.approved_minutes) + Number(row.approved_extra_minutes || 0))
-      : isUnsynchronized(row) ? 'Pending sync' : row.review_state?.automatic ? 'Monthly / Leave rules' : 'Pending review'}</strong> },
+      : attendanceOnly(row) ? 'Pending pay setup' : isUnsynchronized(row) ? 'Pending sync' : row.review_state?.automatic ? 'Monthly / Leave rules' : 'Pending review'}</strong> },
     { key: 'issue', header: 'Issue', render: row => {
       const [first, second, ...more] = reasons(row);
       return first ? <div>{first}{second && <small className="block text-text-secondary">{second}{more.length > 0 && ` +${more.length}`}</small>}</div> : '—';
     } },
-    { key: 'status', header: 'Status', render: row => <Badge tone={payrollTimeNeedsReview(row) || isUnsynchronized(row) ? 'warning' : 'success'}>
+    { key: 'status', header: 'Status', render: row => <Badge tone={attendanceOnly(row) || payrollTimeNeedsReview(row) || isUnsynchronized(row) ? 'warning' : 'success'}>
       {workflowStatus(row)}
     </Badge> },
     { key: 'action', header: 'Action', render: row => {
+      if (attendanceOnly(row)) return '—';
       if (row.review_state?.state === 'ph_review') return <span className="text-text-secondary">PH review separate</span>;
       if (isUnsynchronized(row)) return onOpenSynchronization && !frozen
         ? <button type="button" className="btn-secondary btn-sm min-h-11 whitespace-nowrap md:min-h-0" onClick={onOpenSynchronization}>Evidence Sync</button> : '—';
@@ -119,7 +126,9 @@ export default function PayrollPayableTimeReview({ employee, month, canManage, c
       }}>{row.status === 'review_required' ? 'Adjust Payable Time' : 'Correct Decision'}</button>;
     } },
   ];
-  const renderExpandedRow = row => expandedId === row.id && <div className="grid gap-4 py-2 text-sm md:grid-cols-3">
+  const renderExpandedRow = row => expandedId === row.id && (attendanceOnly(row)
+    ? <p className="py-2 text-sm text-text-secondary">Confirm pay for this Legal Employer in Employee Review to prepare payable time. Clock spans are recorded attendance.</p>
+    : <div className="grid gap-4 py-2 text-sm md:grid-cols-3">
     <section>
       <h3 className="font-semibold">Roster comparison</h3>
       {!frozen && <LatestPublishedRoster roster={row.latest_published_roster} />}
@@ -148,8 +157,8 @@ export default function PayrollPayableTimeReview({ employee, month, canManage, c
         {human(version.status)} · {hours(version.approved_minutes)}{version.reason ? ` · ${version.reason}` : ''}{version.at ? ` · ${new Date(version.at).toLocaleString()}` : ''}
       </li>)}</ul> : <p className="mt-1 text-text-secondary">No decision history recorded.</p>}
     </section>
-  </div>;
-  const decision = rows.find(row => row.work_date === decisionDate);
+  </div>);
+  const decision = rows.find(row => row.work_date === decisionDate && !attendanceOnly(row));
   const index = queue.indexOf(decisionDate);
   const advance = (updated, savedDate) => {
     const unresolved = updated.filter(row => payrollTimeNeedsReview(row) && !isUnsynchronized(row)).sort((a, b) => a.work_date.localeCompare(b.work_date));
@@ -216,6 +225,7 @@ export default function PayrollPayableTimeReview({ employee, month, canManage, c
       <p className="text-xs text-text-secondary">{frozen ? 'Pinned evidence for this Payroll revision.' : evidenceIncomplete
         ? 'Evidence incomplete. Return to Payroll to reload the affected dates.'
         : `${actionable.length} need review · ${syncRows.length} need sync.`} {hourly && 'Hours exclude dates in separate PH review. Saved approvals may still need reconciliation. Regular earnings use eligible Regular time and date-effective rates.'}</p>
+      {rows.some(attendanceOnly) && <p className="text-xs text-text-secondary">Recorded attendance awaiting pay setup is available under All.</p>}
       {rows.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2">
         <div role="group" aria-label="Time status filter" className="flex flex-wrap gap-1.5">
           {Object.entries(groups).map(([label, items]) => <button type="button" key={label} aria-pressed={filter === label}

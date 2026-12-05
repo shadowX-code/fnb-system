@@ -270,7 +270,7 @@
     "docs/domains/guest-ai.md": "d436aafcf4b6be0da888e3652ef548e6cd871e02108997b2515c8bc0ba48b717",
     "docs/domains/inventory-and-assets.md": "42c9f1c0944ff484c14eef0055a0376618ba0aa565e23688a7c4e89e53335185",
     "docs/domains/marketing.md": "c1e2efef13e498115931fa2b36bc5851adcdeeb88f2d9d9267a790f0ff09dc15",
-    "docs/domains/payroll.md": "4dadc7e313e430d38c8261897156dd41044671122b7f19b536a6ad0549b497af",
+    "docs/domains/payroll.md": "77ff57e0fe8b24b03d7c1e6ddd211728737d78fa237a1d0ab63cb97e037f65fa",
     "docs/domains/people-identity-rbac.md": "0ec0f37682402ad915bb84c94fa2892fa3001527018375d5fbf79ed15d1015de",
     "docs/domains/recruitment.md": "4cd5d733a36f7987967bb7f35354c2de9151bd38ae8b3c4f62d0770a2a15f440",
     "docs/domains/restaurant-finance-and-purchasing.md": "7954ea36db16ef0d88c7a7fbf4a5ad3f828c88433be6240c0111ce9cdcd9a71c",
@@ -468,7 +468,7 @@
     "src/services/outletServiceProfileService.js": "c0bec5f144ab748dcfa26cc3331d5bc636bd8abf8b93623e54f579b9f740e23c",
     "src/services/outletTaxConfigService.js": "ebb17e51bbf0e35e8f1cc3c5d4d8c791ec8e29c4b4da40f912a176c8026da890",
     "src/services/paymentIntegrationService.js": "8d93c788a514dd98a6221aeff2bf1dcce767c6e5ab67963324e9c44c3a6679ed",
-    "src/services/payrollService.js": "6f4ed92f3bf53e074301618e3acc66e44abb31273e0757a17198e468042d43ae",
+    "src/services/payrollService.js": "00fa9d184296533b2a398a849c459af02cb7aad82fe4f32c88fc8cf3404fa4ce",
     "src/services/productAnalyticsService.js": "dc82c3ca4387a606bc3b663395066faddae9633bcd4ca6bef3e8138bbcad4c51",
     "src/services/purchaseCategoryService.js": "048bac73af214e9a4c8bd933aa2485d90e9486b699af2442b8d4777188ae34c6",
     "src/services/purchaseRecordService.js": "e10f786837a8e30185b1adb2374618f6a7d17d0daf7e8b5abe8253605feb6128",
@@ -1163,6 +1163,7 @@
     "supabase/migrations/20261203144850_agentship_account_simplification.sql": "776639e5175e21dfd47aa63ff7ef45fcfbd87050567c030f4d5d5f99aa3894e4",
     "supabase/migrations/20261203161035_agentship_shipping_profiles.sql": "2d7f0b285ca29c211a028baefe2ceadd726b89877c1409f9ecc34de2ae520a4b",
     "supabase/migrations/20261203230118_agentship_admin_rbac.sql": "bbc8b9b1d1f798ddfb0c899ce2cad24af89e73407f1662c15765570da92483ec",
-    "supabase/migrations/20261204121813_finished_goods_product_images.sql": "5b49968a29971e84d964cbc61e99d0ebf1dfa41f71d6a26fd46c761b5d7a010c"
+    "supabase/migrations/20261204121813_finished_goods_product_images.sql": "5b49968a29971e84d964cbc61e99d0ebf1dfa41f71d6a26fd46c761b5d7a010c",
+    "supabase/migrations/20261205113141_payroll_unpriced_attendance_read.sql": "ac2d4b1e63536292f8165f47dc6da372a27cbf11c1d4730a0ee841addfb995e3"
   }
 }

@@ -27,7 +27,7 @@ function StatutoryChecks({ value, onChange, review, loading }) {
   </div>;
 }
 
-export default function FoundationForm({ mode, profile, initialEmployeeId = "", initialEffectiveFrom = "", payrollMonth = "", data, onClose, onSaved }) {
+export default function FoundationForm({ mode, profile, initialEmployeeId = "", initialEffectiveFrom = "", confirmationEmployerId, payrollMonth = "", data, onClose, onSaved }) {
   const current = effective(profile?.compensation, initialEffectiveFrom || today());
   const currentStatutory = effective(profile?.statutory);
   const [draft, setDraft] = useState(() => ({
@@ -68,7 +68,7 @@ export default function FoundationForm({ mode, profile, initialEmployeeId = "", 
   const isProfile = ["create", "compensation", "pay"].includes(mode);
   const title = {
     create: "Set Up Employee",
-    compensation: "Edit Pay",
+    compensation: confirmationEmployerId ? "Confirm Employer Pay" : "Edit Pay",
     pay: "Set Up Pay",
   }[mode];
 
@@ -76,12 +76,15 @@ export default function FoundationForm({ mode, profile, initialEmployeeId = "", 
     setBusy(true);
     setError("");
     try {
-      const input = mode === "compensation" ? compensationCorrectionInput(draft, profile?.compensation)
+      const input = mode === "compensation" && !confirmationEmployerId ? compensationCorrectionInput(draft, profile?.compensation)
         : { ...draft, rate: Number(draft.rate) };
       if (mode === "create") await payrollService.confirmInitialSetup({
         ...input, statutoryMonth: `${statutoryMonth}-01`, applicability: { epf, socso, eis, pcb }, fingerprint: setup.fingerprint,
       });
-      if (mode === "compensation") await payrollService.adjustCompensation(input);
+      if (mode === "compensation") {
+        if (confirmationEmployerId) await payrollService.confirmEmployerCompensation(input, confirmationEmployerId);
+        else await payrollService.adjustCompensation(input);
+      }
       if (mode === "pay") await payrollService.createProfile({ ...input, epf: null, socso: null, eis: null, pcb: null });
       await onSaved(mode === "create" ? draft.employeeId : undefined);
       onClose();
@@ -101,8 +104,9 @@ export default function FoundationForm({ mode, profile, initialEmployeeId = "", 
 
   return <Modal title={title} description={mode === "create" ? "Set pay from a specific date and statutory setup from a payroll month." : "Changes apply from the selected date. Previous pay records remain available in history."}
     onClose={onClose} size="lg"
-    footer={<><button className="btn-secondary" type="button" onClick={onClose}>Cancel</button><button className="btn-primary" type="button" disabled={!allowed || busy} onClick={save}>{busy ? "Saving..." : mode === "create" ? "Confirm Employee Setup" : "Save"}</button></>}>
+    footer={<><button className="btn-secondary" type="button" onClick={onClose}>Cancel</button><button className="btn-primary" type="button" disabled={!allowed || busy} onClick={save}>{busy ? "Saving..." : mode === "create" ? "Confirm Employee Setup" : confirmationEmployerId ? "Confirm Pay" : "Save"}</button></>}>
     <div className="space-y-4">
+      {confirmationEmployerId && <p className="text-sm text-text-secondary">Review these pay terms for {entityName(data.legal_entities || [], confirmationEmployerId)}. Confirm the date the terms took effect under this employer.</p>}
       {payrollMonth && <p className="text-sm text-text-secondary">Pay setup for {payrollMonth}. Confirm the actual pay effective date; later pay and employment records remain unchanged.</p>}
       <fieldset className="min-w-0 space-y-4">
       {mode === "create" && <legend className="mb-3 text-sm font-bold text-text-primary">Pay Setup</legend>}

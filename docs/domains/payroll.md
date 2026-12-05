@@ -1124,6 +1124,10 @@ Manage Statutory Setup presents one shared Effective Payroll Month above five St
 
 ### Former employees and historical compensation
 
+A cross-employer transfer requires effective-dated pay under the new Legal Employer. Payroll Profiles checks the latest effective pay revision against the current employer and keeps the earlier employer and terms in History. Confirm Employer Pay allows an authorized operator to review and reuse the terms through the append-only compensation command. It checks the employer against People on the confirmed date and does not carry the former employer’s contract reference or cost outlet.
+
+An open Human Payroll Run can show recorded clocks for verified member dates awaiting employer-scoped pay. These rows are read-only attendance evidence with the actual outlet and recorded timestamps. They do not enter Time Review decisions, Evidence Sync counts or earnings until the normal preparation authority resolves the pay setup.
+
 Payroll Profiles includes scoped employees with a current Legal Employer, a
 Payroll Profile or historical employment employer evidence. Employment status
 and the known effective end date are displayed separately from pay/statutory

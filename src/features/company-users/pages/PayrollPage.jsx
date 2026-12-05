@@ -96,8 +96,12 @@ export function ProfilesTab({ data, permissions = {}, reload, entityId, onEntity
   const entities = data.legal_entities || [];
   const rows = (data.employees || []).map((employee) => ({ ...employee,
     profile: (data.profiles || []).find((profile) => profile.employee_id === employee.id) || null }));
+  const currentPay = (row) => {
+    const pay = effective(row.profile?.compensation);
+    return row.legal_entity_id && pay?.legal_entity_id === row.legal_entity_id ? pay : null;
+  };
   const setupState = (row) => {
-    if (!row.profile || !effective(row.profile.compensation)) return "Setup Required";
+    if (!currentPay(row)) return "Setup Required";
     return row.profile.statutory_setup?.status === "Complete" ? "Ready" : row.profile.statutory_setup?.status || "Setup Required";
   };
   const visibleRows = rows.filter((row) => (row.legal_entity_id === entityFilter || row.legal_entity_ids?.includes(entityFilter))
@@ -108,8 +112,8 @@ export function ProfilesTab({ data, permissions = {}, reload, entityId, onEntity
     { key: "employee", header: "Employee", render: (row) => <div className="min-w-28 max-w-48"><strong>{row.name}</strong><div className="text-xs text-text-secondary">{[row.employee_code, row.workplace].filter(Boolean).join(" · ") || "—"}</div></div> },
     { key: "employment", header: "Employment Status", render: row => <div><Badge tone="neutral">{label(row.employment_status || "active")}</Badge>{["resigned", "terminated"].includes(row.employment_status) && <small className="block text-text-secondary">{row.employment_end_date ? `Ended ${registryDate(row.employment_end_date)}` : "End date unverified"}</small>}</div> },
     { key: "joined", header: "Joined", className: "hidden 2xl:table-cell whitespace-nowrap", headerClassName: "hidden 2xl:table-cell", render: row => registryDate(row.joined_date) },
-    { key: "basis", header: "Pay Basis", className: "hidden lg:table-cell", headerClassName: "hidden lg:table-cell", render: (row) => effective(row.profile?.compensation) ? label(effective(row.profile.compensation).pay_basis) : "Not set" },
-    { key: "rate", header: "Current Pay", align: "right", render: (row) => { const c = effective(row.profile?.compensation); return c ? <strong className="tabular-nums">{money(c.basic_salary || c.hourly_rate, c.currency)}{c.pay_basis === "hourly" ? " / hour" : ""}</strong> : "—"; } },
+    { key: "basis", header: "Pay Basis", className: "hidden lg:table-cell", headerClassName: "hidden lg:table-cell", render: (row) => label(currentPay(row)?.pay_basis || "Not set") },
+    { key: "rate", header: "Current Pay", align: "right", render: (row) => { const c = currentPay(row); return c ? <strong className="tabular-nums">{money(c.basic_salary || c.hourly_rate, c.currency)}{c.pay_basis === "hourly" ? " / hour" : ""}</strong> : "—"; } },
     ...["epf", "socso", "lindung", "eis", "pcb"].map(scheme => ({ key: scheme, header: statutoryName(scheme), className: "hidden xl:table-cell text-center", headerClassName: "hidden xl:table-cell text-center",
       render: row => <RegistryScheme scheme={scheme} state={row.profile?.statutory_setup?.display_schemes?.[scheme]} /> })),
     { key: "components", header: "Components", className: "hidden xl:table-cell", headerClassName: "hidden xl:table-cell", render: row => {
@@ -128,8 +132,11 @@ export function ProfilesTab({ data, permissions = {}, reload, entityId, onEntity
     { key: "open", header: "Action", align: "right", render: (row) => <RecordViewAction label={`View ${row.name} payroll setup`} onClick={() => setSelectedId(row.id)} /> },
   ];
   const versions = selected?.compensation || [];
-  const current = effective(versions);
-  const upcoming = versions.filter((item) => item.effective_from > today()).sort((a, b) => a.effective_from.localeCompare(b.effective_from));
+  const selectedRow = { ...selectedEmployee, profile: selected };
+  const current = currentPay(selectedRow);
+  const employerPayRequired = Boolean(selectedEmployee?.legal_entity_id && effective(versions) && !current);
+  const upcoming = versions.filter((item) => item.legal_entity_id === selectedEmployee?.legal_entity_id
+    && item.effective_from > today()).sort((a, b) => a.effective_from.localeCompare(b.effective_from));
   const statutory = selected?.statutory_setup;
 
   return <div className="space-y-4">
@@ -142,18 +149,19 @@ export function ProfilesTab({ data, permissions = {}, reload, entityId, onEntity
       density="compact" tableClassName="!min-w-0" onRowClick={(row) => setSelectedId(row.id)} /> : <div className="p-8 text-center text-sm text-text-secondary">No employees match these filters.</div>}</Card>
     <Drawer open={Boolean(selectedEmployee) && !form} title={selectedEmployee?.name} eyebrow="Payroll employee" description={`${entityName(entities, selectedEmployee?.legal_entity_id)} · ${selectedEmployee?.workplace || "Workplace not set"}`} onClose={() => setSelectedId("")}
       footer={selectedEmployee ? <div className="flex flex-wrap justify-end gap-2">{selected ? <>
-        {permissions.setup && <button className="btn-secondary" type="button" onClick={() => setForm("compensation")}>Edit Pay</button>}
+        {permissions.setup && <button className="btn-secondary" type="button" onClick={() => setForm("compensation")}>{employerPayRequired ? "Confirm Employer Pay" : "Edit Pay"}</button>}
         {permissions.statutory && <button className="btn-secondary" type="button" onClick={() => setForm("statutory")}>Manage Statutory Setup</button>}
         {permissions.statutory && <details className="text-sm"><summary>Advanced compliance</summary><button className="btn-secondary" type="button" onClick={() => setForm("ph_profile")}>PH Pay Profile</button></details>}
         {permissions.setup && <button className="btn-primary" type="button" onClick={() => setForm("recurring")}>Manage Components</button>}
       </> : permissions.setup && permissions.statutory && <button className="btn-primary" type="button" onClick={() => { setSetupEmployeeId(selectedEmployee.id); setForm("create"); }}>Set Up Employee</button>}</div> : null}>
       {selectedEmployee && <div className="space-y-5">
-      <Badge tone={selected ? setupState({ profile: selected }) === "Ready" ? "success" : "warning" : "warning"}>{setupState({ profile: selected })}</Badge>
+      <Badge tone={setupState(selectedRow) === "Ready" ? "success" : "warning"}>{setupState(selectedRow)}</Badge>
+      {employerPayRequired && <p className="text-sm text-text-secondary">Confirm pay for {entityName(entities, selectedEmployee.legal_entity_id)} from the verified effective date. Previous employer pay is available in History.</p>}
       {!selected && <p className="text-sm text-text-secondary">Pay has not been set up for this employee. Open Set Up Employee to create the first effective-dated profile.</p>}
       {selected && <>
       <div className="grid gap-5 border-y border-border py-4 lg:grid-cols-2">
         <section><h4 className="font-bold">Employment & Pay</h4>
-          <p className="mt-2 text-xl font-bold tabular-nums">{current ? money(current.basic_salary || current.hourly_rate, current.currency) : "Not effective yet"}</p>
+          <p className="mt-2 text-xl font-bold tabular-nums">{current ? money(current.basic_salary || current.hourly_rate, current.currency) : "Setup required"}</p>
           <p className="text-sm text-text-secondary">{current ? `${label(current.pay_basis)}${current.pay_basis === "hourly" ? " / hour" : ""} · from ${current.effective_from}` : "—"}</p>
           <p className="mt-2 text-xs text-text-secondary">Joined {registryDate(selectedEmployee.joined_date)} · Last Pay Change {registryDate(lastPayChange(versions, today()))}</p>
           {upcoming[0] && <p className="mt-2 text-sm text-text-secondary">Next change: {money(upcoming[0].basic_salary || upcoming[0].hourly_rate)} from {upcoming[0].effective_from}</p>}</section>
@@ -173,7 +181,7 @@ export function ProfilesTab({ data, permissions = {}, reload, entityId, onEntity
       <div className="grid gap-5 lg:grid-cols-2">
         <section><h4 className="mb-2 font-bold">History</h4>
           <div className="divide-y divide-border rounded-xl border border-border">{versions.map((item) =>
-            <div key={item.id} className="flex justify-between gap-3 px-3 py-2 text-sm"><span>{item.effective_from} · {label(item.pay_basis)}<small className="block text-text-muted">{item.reason}</small></span>
+            <div key={item.id} className="flex justify-between gap-3 px-3 py-2 text-sm"><span>{item.effective_from} · {label(item.pay_basis)}<small className="block text-text-muted">{entityName(entities, item.legal_entity_id)} · {item.reason}</small></span>
               <strong>{money(item.basic_salary || item.hourly_rate, item.currency)}{item.pay_basis === "hourly" ? " / hour" : ""}</strong></div>)}</div></section>
         <section><h4 className="mb-2 font-bold">Recurring allowances & deductions</h4>
           <ComponentSummary profile={selected} components={data.components || []} date={today()} /></section>
@@ -184,7 +192,7 @@ export function ProfilesTab({ data, permissions = {}, reload, entityId, onEntity
     {form === "ph_profile" ? <PayrollPhProfile employeeId={selectedEmployee.id} date={today()} onSaved={reload} onClose={() => setForm("")} />
       : form === "statutory" ? <PayrollStatutorySetup profile={selected} onSaved={reload} onClose={() => setForm("")} />
       : form === "recurring" ? <PayrollEmployeeComponents profile={selected} components={data.components || []} date={today()} onSaved={reload} onClose={() => setForm("")} />
-      : form && <FoundationForm mode={form} profile={selected} initialEmployeeId={setupEmployeeId} data={data} onClose={() => setForm("")} onSaved={async employeeId=>{await reload();if(employeeId)setSelectedId(employeeId);}} />}
+      : form && <FoundationForm mode={form} profile={selected} initialEmployeeId={setupEmployeeId} confirmationEmployerId={employerPayRequired ? selectedEmployee.legal_entity_id : undefined} data={data} onClose={() => setForm("")} onSaved={async employeeId=>{await reload();if(employeeId)setSelectedId(employeeId);}} />}
   </div>;
 }
 
