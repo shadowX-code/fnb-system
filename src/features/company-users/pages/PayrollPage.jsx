@@ -595,6 +595,8 @@ function SettingsTab({ data, permissions = {}, reload, entityId, onEntityChanged
 export default function PayrollPage({ auth }) {
   const target = useAdminLocation()?.query || {};
   const appliedTarget = useRef(null);
+  const initialRunId = useRef(target.run);
+  const initialRunEntry = useRef(null);
   const [tab, setTab] = useState(target.run ? "runs" : "overview");
   const [entityId, setEntityId] = useState(target.company || "");
   const [month, setMonth] = useState(/^\d{4}-(0[1-9]|1[0-2])$/.test(target.period || "") ? target.period : currentMonth());
@@ -613,7 +615,15 @@ export default function PayrollPage({ auth }) {
     catch (cause) { setError(cause.message || "Unable to load Payroll."); }
     finally { setLoading(false); }
   }, []);
-  useEffect(() => { if (canView) reload(); else setLoading(false); }, [canView, reload]);
+  useEffect(() => {
+    if (!canView) { setLoading(false); return; }
+    const runId = initialRunId.current;
+    if (!initialRunEntry.current && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(runId || "")) {
+      initialRunEntry.current = { runId, response: payrollService.readRunEntry(runId).catch(() => null) };
+      initialRunId.current = null;
+    }
+    reload();
+  }, [canView, reload]);
   useEffect(() => {
     if (!target.company) { appliedTarget.current = null; return; }
     if (!data) return;
@@ -631,7 +641,7 @@ export default function PayrollPage({ auth }) {
     || (period?.runs || []).find((item) => ["draft", "review_required", "ready"].includes(item.status))
     || [...(period?.runs || [])].sort((a, b) => Number(b.revision) - Number(a.revision))[0], [period, openRunId]);
   const runRead = usePayrollRunRead(activeRun, data, tab === "overview" || (tab === "runs" && Boolean(openRunId)), permissions.recalculate,
-    tab === "runs" && Boolean(openRunId) && runStep === 0 && permissions.prepare);
+    tab === "runs" && Boolean(openRunId) && runStep === 0 && permissions.prepare, initialRunEntry);
   const readiness = activeRun?.id && runRead.data?.readiness
     ? {...runRead.data.readiness, runId:activeRun.id} : runRead.error ? {runId:activeRun?.id,error:true} : null;
   const changeEntity = value => {

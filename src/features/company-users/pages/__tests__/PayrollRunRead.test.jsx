@@ -33,6 +33,34 @@ it('settles a blocked Monthly recalculation to current review evidence without r
 });
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a; reject=b; }); return {promise,resolve,reject}; };
 
+it("uses the matching initial deep-link result only once and revalidates later reads", async () => {
+  const initialEntry = { current: { runId: "run", response: Promise.resolve({
+    run_id: "run", status: "draft", data: {
+      run_id: "run", employee_ids: ["one"],
+      changed_rows: [{ employee_id: "one", preparation: { employee_id: "one" }, adjustments: [] }],
+    },
+  }) } };
+  mocks.readPreparation.mockResolvedValue({ results: [{ employee_id: "two" }] });
+  const { result } = renderHook(() => usePayrollRunRead({ id: "run", status: "draft" }, null, true, false, false, initialEntry));
+  await waitFor(() => expect(result.current.data?.preparation.results[0].employee_id).toBe("one"));
+  expect(mocks.readPreparation).not.toHaveBeenCalled();
+  await act(() => result.current.refresh());
+  expect(mocks.readPreparation).toHaveBeenCalledOnce();
+  expect(result.current.data.preparation.results[0].employee_id).toBe("two");
+});
+
+it("uses the current frozen authority if a Run finalizes during the initial read", async () => {
+  const initialEntry = { current: { runId: "run", response: Promise.resolve({
+    run_id: "run", status: "draft", data: { run_id: "run" },
+  }) } };
+  mocks.readFinalizedRecord.mockResolvedValue({ results: [{ employee_id: "frozen" }] });
+  const { result } = renderHook(() => usePayrollRunRead({ id: "run", status: "finalized" }, null, true, true, true, initialEntry));
+  await waitFor(() => expect(result.current.data?.results[0].employee_id).toBe("frozen"));
+  expect(mocks.readFinalizedRecord).toHaveBeenCalledOnce();
+  expect(mocks.recalculateEmployee).not.toHaveBeenCalled();
+  expect(mocks.prepareRunTime).not.toHaveBeenCalled();
+});
+
 it("ignores old Run success and failure after scope changes", async () => {
   const old = deferred();
   mocks.readPreparation.mockImplementation(id => id === "old" ? old.promise : Promise.resolve({results: [{employee_id:id}]}));

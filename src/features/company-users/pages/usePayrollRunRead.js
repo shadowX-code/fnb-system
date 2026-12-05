@@ -26,7 +26,7 @@ function staleAmounts(data, employeeId) {
 
 // Fingerprints/readiness and every amount remain server-owned. Only open-run
 // orchestration belongs here; failed commands wait for an explicit retry.
-export function usePayrollRunRead(run, revision, enabled = true, canManage = false, canPrepareTime = false) {
+export function usePayrollRunRead(run, revision, enabled = true, canManage = false, canPrepareTime = false, initialEntry) {
   const [state, setState] = useState(null);
   const generation = useRef(0);
   const activeRefresh = useRef(null);
@@ -65,10 +65,19 @@ export function usePayrollRunRead(run, revision, enabled = true, canManage = fal
     activeRefresh.current = refreshToken;
     setState(previous => previous?.key === key ? {...previous,calculating:true} : previous);
     const read = async () => {
-      if (["finalized", "paid"].includes(run.status)) return payrollService.readFinalizedRecord(run.id);
+      const pendingEntry = initialEntry?.current;
+      let firstData;
+      if (pendingEntry && pendingEntry.runId !== run.id) initialEntry.current = null;
+      if (pendingEntry?.runId === run.id) {
+        const entry = await pendingEntry.response;
+        if (generation.current !== request) return null;
+        initialEntry.current = null;
+        if (entry?.run_id === run.id && entry.status === run.status) firstData = entry.data;
+      }
+      if (["finalized", "paid"].includes(run.status)) return firstData ?? payrollService.readFinalizedRecord(run.id);
       const previous = summaryCache.current?.key === key ? summaryCache.current.rows : new Map();
       const known = Object.fromEntries([...previous].map(([id,row])=>[id,row.fingerprint]));
-      const summary = await payrollService.readRunSummary(run.id,known);
+      const summary = firstData ?? await payrollService.readRunSummary(run.id,known);
       if (generation.current !== request) return null;
       if (summary.run_id !== run.id) throw new Error('Unexpected Payroll Run. Retry to reload the Summary.');
       const next = mergePayrollRunSummary(summary,previous);
@@ -151,7 +160,7 @@ export function usePayrollRunRead(run, revision, enabled = true, canManage = fal
     } finally {
       if (activeRefresh.current === refreshToken) activeRefresh.current = null;
     }
-  }, [enabled, key, canManage, run?.foundation_only, recalculateEmployee]);
+  }, [enabled, key, canManage, run?.foundation_only, recalculateEmployee, initialEntry]);
   const setTimeReviewActive = useCallback(active => {
     timeReviewActive.current = active;
     if (active) {

@@ -1,6 +1,8 @@
 -- Run in a rollback-only Staging transaction. Set feedx.qa_payroll_sizes to a
 -- comma-separated set of sizes. Run pg_temp.measure_payroll before and after applying
 -- the migration in that same transaction so the inputs are identical.
+-- Opt in to profiled employees at all sizes with feedx.qa_payroll_inputs=all.
+-- Use pg_temp.measure_payroll_summary for matching Phase 3 Summary samples.
 create temp table payroll_perf_runs(size int, run_id uuid, period_id uuid, member uuid);
 create temp table payroll_perf_results(phase text, size int, operation text, elapsed_ms numeric, payload_bytes int, fingerprint text);
 
@@ -34,7 +36,8 @@ begin
     for seq in 1..members loop
       insert into public.employees(full_name,position,workplace,employment_type,employment_status,legal_entity_id,joined_date,initial_employment_effective_from)
       values('QA Payroll Performance '||members||'-'||seq,title,'Management','part_time','active',company,'2026-05-01','2026-05-01') returning id into employee;
-      if cardinality(samples)=1 and members<=100 then
+      if current_setting('feedx.qa_payroll_inputs',true)='all'
+        or (cardinality(samples)=1 and members<=100) then
         perform public.payroll_profile_create(employee,'2026-05-01','hourly',8,'MYR','Rollback-only performance fixture');
         insert into public.crew_attendance_records(employee_id,outlet_id,clock_in_at,clock_out_at,status)
         values(employee,outlet,'2026-11-02 18:00+08','2026-11-02 22:00+08','completed'),
@@ -44,6 +47,24 @@ begin
     insert into payroll_perf_runs values(members,run,period,employee);
   end loop;
 end $fixture$;
+
+create function pg_temp.measure_payroll_summary(phase text, sample_count integer)
+returns void language plpgsql as $bench$
+declare
+  fixture record;
+  observed jsonb;
+  started timestamptz;
+begin
+  for fixture in select * from payroll_perf_runs order by size loop
+    for sample in 1..sample_count loop
+      started:=clock_timestamp();
+      observed:=public.payroll_run_summary_read(fixture.run_id);
+      assert jsonb_array_length(observed->'employee_ids')=fixture.size;
+      insert into payroll_perf_results values(phase,fixture.size,'Summary',
+        extract(epoch from clock_timestamp()-started)*1000,octet_length(observed::text),md5(observed::text));
+    end loop;
+  end loop;
+end $bench$;
 
 create function pg_temp.measure_payroll(phase text, sample_count integer, full_read boolean)
 returns void language plpgsql as $bench$

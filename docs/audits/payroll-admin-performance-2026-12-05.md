@@ -112,3 +112,34 @@ The initial open-run request returns compact employee projections and server tot
 Each pair used the same inputs in a rollback-only transaction. The 500-person row is one sample, so it does not support a percentile estimate. Time Review scoped to one employee took 45–50 ms median and returned about 15 KB on the 11–100 employee fixtures. The initial Payroll data exchange remains one Run RPC, plus the existing separate foundation and bank reads. The browser makes zero full-evidence RPCs on Summary navigation or dialog closure. For an employee edit the refreshed Summary carries Run readiness, totals, row order and changed compact rows. It still evaluates live Run-wide freshness, which is the dominant server cost for 50 or more employees. No 50-, 100- or 500-employee end-to-end browser timings are claimed from the rollback-only database fixtures.
 
 The Full read was compared before and after the migration for a blocked draft, a public holiday draft and a frozen run. Scoped Time Review matched the complete evidence for the selected worker. Additional rollback checks covered employer transfer and unpriced clocks, PCB retry and confirmed amounts, corrections and adjustments, authoritative totals, and rejection of unauthorized and cross-Run requests. Frozen results use the existing snapshot endpoint.
+
+## Phase 3: Summary execution and initial navigation
+
+The compact response still ran the full canonical calculation and input fingerprint before projecting the fields needed in Summary. At 50 employees, transaction-local profiling counted 4,500 calls to the daily evidence base for 1,500 employee-dates. Pricing, PH and Run time readiness each read the same inputs. Confirmed statutory projections could independently project current earnings again to check the saved calculation fingerprint. Run membership and authorization also repeated the same effective assignment resolution.
+
+Within a single read snapshot, the Summary now batches latest payable-time versions per employee and shares each day's live source and review classification. Membership, calculation and workplace checks reuse the same dated employment resolution. Statutory freshness compares to the earnings projection already calculated for that employee, and confirmed PCB uses membership already verified by the Run read. The assigned calendar dates bound the existing PH fallback on missing-source days. Finalization still validates current inputs through the canonical authorities. The release adds no persisted projection and no index. The measured fixture had no shared-block reads from disk and performance was dominated by repeated function calls and cache hits.
+
+| 50-employee instrumented Summary | Before | After |
+| --- | ---: | ---: |
+| EXPLAIN ANALYZE execution | 2,479.7 ms | 806.9 ms |
+| Shared buffer hits | 188,068 | 59,127 |
+| Shared disk reads / WAL bytes | 0 / 0 | 0 / 0 |
+| Nested statement calls | 79,520 | 22,823 |
+| Daily source evidence base calls | 4,500 | 1,500 |
+| Effective assignment-at-date calls | 12,150 | 3,150 |
+| Period employment resolution calls | 300 | 50 |
+
+Function counts use transaction-local PostgreSQL statistics. Nested statement counts use same-role/database `pg_stat_statements` deltas and can include concurrent activity. PostgreSQL reports the outer function as a Result node. The statement and function counters identify where execution time goes inside it.
+
+| Matched rollback-only fixture | Samples per phase | Before p50 / p95 | After p50 / p95 | Summary bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 11 employees | 7 | 517 / 558 ms | 181 / 193 ms | 18,900 |
+| 50 employees | 4 | 2,293 / 2,369 ms | 751 / 758 ms | 82,980 |
+| 100 employees | 3 | 4,506 / 4,509 ms | 1,509 / 1,512 ms | 165,134 |
+| 500 employees | 1 | 33,767 ms | 12,693 ms | 822,337 |
+
+All four sizes used Hourly employees with effective compensation and two attendance records per person. Summary JSON fingerprints and response sizes matched exactly on the same fixture rows. The 500-employee observation is one matched pair. Full validation remains expensive for that size, and these fixtures do not reproduce the complete mix of shifts, contributions and calculation states in a large live Run.
+
+In a matched 22-decision rollback-only Time Review replay, the save RPC took 6.94 / 8.56 ms p50 / p95 before and 6.85 / 7.52 ms after, excluding browser/network. The Summary immediately following each save took 294 / 308 ms before and 107 / 114 ms after. The replay preserved the original decisions, audit receipts, version history and existing finalized snapshots. It verified lost-response recovery, idempotent retry, canonical post-recalculation earnings and matching Summary/full readiness after the decisions. Separate checks found equal full and compact projections for a blocked draft and a PH draft, equal frozen results, and correct transferred attendance, adjustments, PCB, statutory totals and Finalize validation.
+
+Initially, direct Run links waited for the foundation response before issuing the Run read. The existing authenticated shell starts before either RPC. Deep links now load each independently and match the Run status and ID before displaying the returned Summary or frozen record. Request count stays at two for these reads; the one-time entry request replaces the serialized Run read. Overview still uses the foundation response to identify the applicable Run.
