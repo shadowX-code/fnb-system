@@ -34,7 +34,7 @@ begin
     for seq in 1..members loop
       insert into public.employees(full_name,position,workplace,employment_type,employment_status,legal_entity_id,joined_date,initial_employment_effective_from)
       values('QA Payroll Performance '||members||'-'||seq,title,'Management','part_time','active',company,'2026-05-01','2026-05-01') returning id into employee;
-      if cardinality(samples)=1 and members<=50 then
+      if cardinality(samples)=1 and members<=100 then
         perform public.payroll_profile_create(employee,'2026-05-01','hourly',8,'MYR','Rollback-only performance fixture');
         insert into public.crew_attendance_records(employee_id,outlet_id,clock_in_at,clock_out_at,status)
         values(employee,outlet,'2026-11-02 18:00+08','2026-11-02 22:00+08','completed'),

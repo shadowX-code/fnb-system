@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
-const mocks = vi.hoisted(() => ({ readFinalizedRecord: vi.fn() }));
+const mocks = vi.hoisted(() => ({ readFinalizedRecord: vi.fn(), readBankInfo: vi.fn().mockResolvedValue([]) }));
 vi.mock("../../../../services/payrollService.js", () => ({ payrollService: mocks }));
 import { ResultDetail } from "../PayrollRunCalculationPanel.jsx";
-vi.mock("../../../../services/employeeService.js",()=>({employeeService:{readBankInfo:vi.fn().mockResolvedValue([])}}));
+vi.mock("../../../../services/employeeService.js",()=>({employeeService:{readBankInfo:mocks.readBankInfo}}));
 import PayrollFinalizedRecord from "../PayrollFinalizedRecord.jsx";
 afterEach(cleanup);
 it("shows frozen employee identity, earnings and contributions without editable actions", async () => {
@@ -30,6 +30,23 @@ it("shows frozen employee identity, earnings and contributions without editable 
   expect(screen.getByText(/Finalized evidence/)).toBeTruthy();
   expect(screen.queryByRole('button',{name:'Correct Decision'})).toBeNull();
   expect(screen.queryByRole('link',{name:'View in Leave'})).toBeNull();
+});
+it("uses the shared Run record and bank results without separate requests", () => {
+  mocks.readFinalizedRecord.mockClear();
+  mocks.readBankInfo.mockClear();
+  const refresh = vi.fn();
+  const run = {id:"final",status:"finalized"};
+  const bankRead = {forEmployee:vi.fn().mockReturnValue(null),refresh:vi.fn()};
+  const view = render(<PayrollFinalizedRecord run={run} commandHeader bankRead={bankRead}
+    runRead={{error:new Error("Snapshot unavailable"),refresh}} />);
+  fireEvent.click(screen.getByRole("button",{name:"Retry"}));
+  expect(refresh).toHaveBeenCalledOnce();
+  view.rerender(<PayrollFinalizedRecord run={run} commandHeader bankRead={bankRead}
+    runRead={{data:{results:[{employee_id:"employee",employee_name:"Frozen Employee"}]},refresh}} />);
+  expect(screen.getByText("Frozen Employee")).toBeTruthy();
+  expect(bankRead.forEmployee).toHaveBeenCalledWith("employee");
+  expect(mocks.readFinalizedRecord).not.toHaveBeenCalled();
+  expect(mocks.readBankInfo).not.toHaveBeenCalled();
 });
 it("keeps the canonical append-only cores and snapshot-only financial reads", () => {
   const sql=readFileSync("supabase/migrations/20260926123834_payroll_operational_record.sql","utf8");

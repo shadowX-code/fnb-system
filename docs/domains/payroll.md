@@ -206,7 +206,7 @@ Payroll review. The decision dialog also shows both versions. The comparison
 is read-only and stays outside payable-time evidence, fingerprints and decisions.
 Finalized View Time reads only pinned `payroll_run_time_snapshots` and immutable
 versions/history up to the pinned revision through the existing finalized record
-read. Missing legacy snapshots are explicitly unavailable; later source changes
+read shared by the Run header and record. Missing legacy snapshots are explicitly unavailable; later source changes
 do not enter the frozen view. PH treatment stays separate. Monthly Basic does not depend on daily hours approval: complete normal
 attendance resolves directly, and approved paid/unpaid Leave is consumed by the
 existing Monthly entitlement authority. Full-day unpaid Leave reduces Basic once;

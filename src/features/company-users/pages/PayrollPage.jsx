@@ -204,7 +204,6 @@ export function RunsTab({ data, permissions = {}, canViewLeave, canEditEmployee,
   const [error, setError] = useState("");
   const [pendingTransition, setPendingTransition] = useState(null);
   const [transitionReason, setTransitionReason] = useState("");
-  const [employeeSnapshot, setEmployeeSnapshot] = useState(null);
   const [focusEmployeeId, setFocusEmployeeId] = useState("");
   const [history, setHistory] = useState(null);
   const [historyError, setHistoryError] = useState("");
@@ -230,7 +229,7 @@ export function RunsTab({ data, permissions = {}, canViewLeave, canEditEmployee,
     setOpenRunId(nextRun?.id || "new");
     setStep(["finalized", "paid"].includes(nextRun?.status) ? 2 : 0);
     setReason(""); setError(""); setPendingTransition(null); setTransitionReason("");
-    setFocusEmployeeId(""); setEmployeeSnapshot(null);
+    setFocusEmployeeId("");
   };
   const create = async (supersedesRunId = null) => {
     setBusy(true); setError("");
@@ -272,7 +271,7 @@ export function RunsTab({ data, permissions = {}, canViewLeave, canEditEmployee,
   const readyCount = commandTotals.readyCount;
   const preparationReady = commandRows.length > 0 && readyCount === commandRows.length && !runRead?.calculating;
   const displayMoney = value => value == null ? "Pending" : money(value);
-  const approverName = run?.finalized_by_name || (employeeSnapshot?.runId === run?.id && employeeSnapshot?.approverName) || (data.employees || []).find((item) => item.id === run?.finalized_by_employee_id)?.name || "Authorized approver";
+  const approverName = run?.finalized_by_name || runRead?.data?.finalized_by_name || (data.employees || []).find((item) => item.id === run?.finalized_by_employee_id)?.name || "Authorized approver";
   const yearOptions = [...new Set([String(new Date().getFullYear()), ...(history || []).map((item) => item.period_start?.slice(0, 4)).filter(Boolean)])]
     .sort((a, b) => Number(b) - Number(a)).map((value) => ({ value, label: value }));
   const historyRows = (history || []).filter((item) => item.period_start?.startsWith(year)
@@ -336,7 +335,7 @@ export function RunsTab({ data, permissions = {}, canViewLeave, canEditEmployee,
       <button className="btn-secondary" type="button" disabled={busy || !reason.trim()} onClick={() => create(period.current_finalized_run_id || run.id)}>Create Correction Draft</button></Card>}
     {error && <p role="alert" className="text-sm font-semibold text-rose-700">{error}</p>}
     {state?.error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">Readiness could not be checked. Reload before changing Run status.</p>}
-    {run && ["finalized", "paid"].includes(run.status) && <PayrollFinalizedRecord run={run} commandHeader onSnapshot={setEmployeeSnapshot} />}
+    {run && ["finalized", "paid"].includes(run.status) && <PayrollFinalizedRecord run={run} runRead={runRead} bankRead={runRead ? bankRead : undefined} commandHeader />}
     {run && !["finalized", "paid"].includes(run.status) && <>
       {step !== 2 && <>
         <PayrollRunEmployeesPanel run={run} data={data} entityId={entityId} month={month} permissions={permissions} canViewLeave={canViewLeave} canEditEmployee={canEditEmployee} bankRead={bankRead} onChanged={reload} runRead={runRead} focusEmployeeId={focusEmployeeId} stage={step === 1 ? "review" : "prepare"} />
