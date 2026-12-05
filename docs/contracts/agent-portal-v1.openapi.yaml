@@ -1390,6 +1390,9 @@ components:
       type: object
       required: [identity, bank, banks, history]
       properties:
+        email_change_available:
+          type: boolean
+          description: Whether the Agent can request the two-address sign-in email change in the current environment.
         identity:
           oneOf: [{ $ref: '#/components/schemas/MembershipIdentity' }, { type: 'null' }]
         bank:

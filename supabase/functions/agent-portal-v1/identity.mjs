@@ -64,7 +64,7 @@ export function createPortalIdentity({
     const { payload, user } = await verifiedAccount(token, programme);
     if (user.app_metadata.feedx_agent_password_registration === true && user.app_metadata[passwordMarker] !== true) throw Error();
     if (user.app_metadata[passwordMarker] === true &&
-      (!passwordMethod(payload) || !uuid.test(payload.session_id ?? "") ||
+      ((!legacyOtp && payload.email?.toLowerCase() !== user.email.toLowerCase()) || !passwordMethod(payload) || !uuid.test(payload.session_id ?? "") ||
         !await passwordAuth.activeSession(programme, user.email, user.id, payload.session_id))) throw Error();
     return { issuer, subject: user.id, email: user.email };
   }

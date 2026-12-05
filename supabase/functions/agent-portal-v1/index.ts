@@ -1,7 +1,7 @@
 import { catalogueWithProductPresentation } from "./cataloguePresentation.mjs";
 import { paymentService } from "../_shared/paymentService.mjs";
 import { idamansDeployment } from "../_shared/idamansDeployment.mjs";
-import { liveAgentPasswordDelivery } from "./liveAgentMail.mjs";
+import { liveAgentEmailChangeDelivery, liveAgentPasswordDelivery } from "./liveAgentMail.mjs";
 import { idamansPaymentReturnUrl } from "../_shared/paymentEnvironment.mjs";
 import { createClient, type AdminUserAttributes, type GenerateLinkParams } from "https://esm.sh/@supabase/supabase-js@2.105.4";
 import { verifyVercelOidcToken } from "npm:@vercel/oidc@4.0.7";
@@ -17,26 +17,36 @@ const live = deployment?.live === true;
 const testEmailAccess = stagingAgentEmailAccess(Deno.env.get("AGENT_PORTAL_STAGING_TEST_EMAIL_SHA256"));
 const liveAgentAllowed = live && Deno.env.get("AGENT_PORTAL_LIVE_ENABLED") === "true" &&
   Deno.env.get("MAIL_IDAMANS_AGENT_AUTH_ENABLED") === "true" && Boolean(Deno.env.get("MAIL_RESEND_IDAMANS_KEY"));
+const liveEmailChangeEnabled = liveAgentAllowed && Deno.env.get("AGENT_PORTAL_LIVE_EMAIL_CHANGE_ENABLED") === "true";
+const liveEmailChangeTest = stagingAgentEmailAccess(Deno.env.get("AGENT_PORTAL_LIVE_EMAIL_CHANGE_TEST_EMAIL_SHA256"));
 const liveShopAllowed = live && Deno.env.get("IDAMANS_LIVE_SHOP_ENABLED") === "true";
 const liveMeasurementAllowed = liveShopAllowed && Deno.env.get("IDAMANS_LIVE_MEASUREMENT_ENABLED") === "true";
 const allowed = Boolean(key && publicKey) && ((staging && testEmailAccess.enabled) || liveAgentAllowed || liveShopAllowed);
 const opts = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, flowType: "implicit" as const } };
 const service = allowed ? createClient(url, key, opts) : null;
 const programmes = new Set(allowed ? (Deno.env.get("AGENT_PORTAL_ENABLED_PROGRAMMES") || "").split(",").map((value) => value.trim()).filter(Boolean) : []);
+const agentMail = {
+  getUser: (subject: string) => service!.auth.admin.getUserById(subject),
+  generateLink: (params: GenerateLinkParams) => service!.auth.admin.generateLink(params),
+  record: async (params: Record<string, string>) => {
+    const { error } = await service!.rpc("transactional_auth_receipt", params);
+    if (error) throw Error("Agent email receipt unavailable");
+  },
+  supabaseUrl: url,
+  senderKey: liveAgentAllowed ? Deno.env.get("MAIL_RESEND_IDAMANS_KEY") : "",
+};
+const deliverEmailChange = liveAgentEmailChangeDelivery(agentMail);
+async function emailChangeAvailable(email: string) {
+  return staging || (liveAgentAllowed && (liveEmailChangeEnabled || await liveEmailChangeTest.allows(email)));
+}
+async function emailChangeDestinationAllowed(email: string) {
+  return staging ? testEmailAccess.allows(email) : liveEmailChangeEnabled || liveEmailChangeTest.allows(email);
+}
 const identity = createPortalIdentity({
   issuer: url ? new URL("/auth/v1", url).href : "",
   allowsEmail: staging ? testEmailAccess.allows : undefined,
   legacyOtp: !live,
-  deliverPasswordCode: live ? liveAgentPasswordDelivery({
-    getUser: (subject: string) => service!.auth.admin.getUserById(subject),
-    generateLink: (params: GenerateLinkParams) => service!.auth.admin.generateLink(params),
-    record: async (params: Record<string, string>) => {
-      const { error } = await service!.rpc("transactional_auth_receipt", params);
-      if (error) throw Error("Agent email receipt unavailable");
-    },
-    supabaseUrl: url,
-    senderKey: Deno.env.get("MAIL_IDAMANS_AGENT_AUTH_ENABLED") === "true" ? Deno.env.get("MAIL_RESEND_IDAMANS_KEY") : "",
-  }) : undefined,
+  deliverPasswordCode: live ? liveAgentPasswordDelivery(agentMail) : undefined,
   reportOtpFailure: (details: { programme: string; purpose: string; code: string; status: number | null }) => {
     console.warn("Agent OTP request failed at Supabase Auth", details);
   },
@@ -89,7 +99,7 @@ async function verifyWorkload(token: string, surface: "agent" | "shop") {
 
 Deno.serve(createPortalHandler({
   programmes,
-  emailChangesAvailable: staging,
+  emailChangesAvailable: emailChangeAvailable,
   authorizeWorkload: live ? async (token: string, surface: "shop" | "agent") => {
     if (!(surface === "shop" ? liveShopAllowed : liveAgentAllowed)) return false;
     await verifyWorkload(token, surface);
@@ -102,7 +112,18 @@ Deno.serve(createPortalHandler({
     });
     if (attempt.error) throw Error("Agent email rate check unavailable");
     if (attempt.data !== true) return "limited";
-    if (!staging || !await testEmailAccess.allows(email) || email === actor.email.toLowerCase()) return;
+    if (!await emailChangeDestinationAllowed(email) || email === actor.email.toLowerCase()) return;
+    if (live) {
+      const reservation = await service!.rpc("factory_agent_reserve_live_email_change", {
+        p_slug: programme, p_issuer: actor.issuer, p_subject: actor.subject,
+        p_current_email: actor.email.toLowerCase(), p_new_email: email,
+      });
+      if (reservation.error) throw Error("Agent email change reservation unavailable");
+      if (reservation.data) {
+        await deliverEmailChange({ actor: { ...actor, email: actor.email.toLowerCase() }, email, reservation: reservation.data });
+      }
+      return;
+    }
     const access = await service!.rpc("factory_agent_email_change_allowed", {
       p_slug: programme, p_issuer: actor.issuer, p_subject: actor.subject, p_email: email,
     });
@@ -121,7 +142,7 @@ Deno.serve(createPortalHandler({
     // A generic acknowledgment does not disclose whether the destination already exists.
   },
   async verifyEmailChange(programme: string, actor: { subject: string; email: string }, email: string, address: string, code: string) {
-    if (!staging || !await testEmailAccess.allows(email)) return;
+    if ((live && address !== "current") || !await emailChangeDestinationAllowed(email)) return;
     const attempt = await service!.rpc("factory_agent_portal_password_attempt", {
       p_slug: programme, p_email: actor.email, p_operation: "complete",
     });
@@ -143,8 +164,7 @@ Deno.serve(createPortalHandler({
     if (!response.ok) return;
     const result = await response.json();
     if (result.user?.id === actor.subject && result.user.email?.toLowerCase() === email) {
-      // Native OTP verification can create a session. The Agent continues to
-      // use its existing password session. Revoke this unused OTP session.
+      // Confirmation can issue an OTP-only session. It is never a Portal password session.
       if (typeof result.access_token === "string") {
         await fetch(new URL("/auth/v1/logout?scope=local", url), {
           method: "POST", headers: { apikey: publicKey, Authorization: "Bearer " + result.access_token },

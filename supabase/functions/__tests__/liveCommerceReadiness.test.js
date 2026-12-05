@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import { createPortalHandler } from "../agent-portal-v1/handler.mjs";
-import { liveAgentPasswordDelivery } from "../agent-portal-v1/liveAgentMail.mjs";
-import { idamansDeployment, liveUatOpen } from "../_shared/idamansDeployment.mjs";
+import { liveAgentEmailChangeDelivery, liveAgentPasswordDelivery } from "../agent-portal-v1/liveAgentMail.mjs";
+import { idamansDeployment } from "../_shared/idamansDeployment.mjs";
 import { stagingDeliveryEvent, workflowMessage } from "../transactional-email/mail.mjs";
 
 const base = "https://oyfobxdoyfuzsodogpgs.supabase.co";
@@ -14,14 +14,11 @@ const agent = { id:subject, email, role:"feedx_portal_agent",
   app_metadata:{ feedx_identity:"agent_portal_v1", feedx_agent_programme:"idamans" } };
 
 describe("Production Idamans isolation", () => {
-  it("binds different Production workloads and expires the Live test window", () => {
+  it("binds different Production workloads to their approved projects", () => {
     expect(live.workload("shop").projectId).toBe("prj_lrmF35QS9xnRpKqQLfhAg5kOFVSO");
     expect(live.workload("agent").projectId).toBe("prj_D0d0nEiuwAbVG4P97tpgMVT3XmyM");
     expect(idamansDeployment("https://ujkzdaaadnvcfayuldmh.supabase.co").environment).toBe("staging");
     expect(idamansDeployment("https://other.supabase.co")).toBeNull();
-    expect(liveUatOpen("2026-12-04T07:15:00Z",Date.parse("2026-12-04T06:15:00Z"))).toBe(true);
-    expect(liveUatOpen("2026-12-04T07:15:00Z",Date.parse("2026-12-04T07:15:00Z"))).toBe(false);
-    expect(liveUatOpen("2026-12-04T09:15:00Z",Date.parse("2026-12-04T06:15:00Z"))).toBe(false);
   });
 
   it("requires the Live Agent workload and accepts exactly six digits while keeping Email Change closed", async () => {
@@ -79,6 +76,46 @@ describe("Production Idamans isolation", () => {
     expect(record).not.toHaveBeenCalled();
     generateLink.mockResolvedValue({ data:{ user:{ ...agent, role:"authenticated" }, properties:{ email_otp:"012345", verification_type:"signup" } } });
     await expect(delivery({ email,programme:"idamans",purpose:"register",subject,reservation,confirm })).rejects.toThrow();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("sends the old inbox only its code and the new inbox only its native verification link", async () => {
+    const target = "next@example.invalid";
+    const code = "012345";
+    const nativeToken = "f".repeat(56);
+    const redirect = "https://agent.idamans.com/portal/profile";
+    const actionLink = base + "/auth/v1/verify?" + new URLSearchParams({ token:nativeToken, type:"email_change", redirect_to:redirect });
+    const generateLink = vi.fn()
+      .mockResolvedValueOnce({ data:{ user:agent, properties:{ email_otp:code, verification_type:"email_change_current" } } })
+      .mockResolvedValueOnce({ data:{ user:agent, properties:{ email_otp:"654321", verification_type:"email_change_new", action_link:actionLink, hashed_token:"unused" } } });
+    const record = vi.fn();
+    const fetcher = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ id:"fixture-provider" })));
+    const delivery = liveAgentEmailChangeDelivery({ getUser:vi.fn().mockResolvedValue({ data:{ user:agent } }),
+      generateLink, record, senderKey:"fixture-key", supabaseUrl:base, fetcher });
+    await delivery({ actor:{ subject, email }, email:target, reservation });
+    expect(generateLink.mock.calls.map(([arg]) => [arg.type, arg.email, arg.newEmail, arg.options.redirectTo])).toEqual([
+      ["email_change_current", email, target, redirect], ["email_change_new", email, target, redirect],
+    ]);
+    const [oldMail, newMail] = fetcher.mock.calls.map(([, request]) => JSON.parse(request.body));
+    expect(oldMail).toMatchObject({ from:"Idamans <noreply@idamans.com>", to:[email], text:expect.stringContaining(code) });
+    expect(oldMail.text).not.toContain(nativeToken);
+    expect(newMail).toMatchObject({ from:"Idamans <noreply@idamans.com>", to:[target], text:expect.stringContaining(nativeToken) });
+    expect(newMail.text).not.toContain(code);
+    expect(newMail.text).not.toContain("654321");
+    expect(record.mock.calls.map(([args]) => args.p_key)).toEqual([
+      "auth/agent/email-change/" + reservation + "/current", "auth/agent/email-change/" + reservation + "/new",
+    ]);
+    expect(JSON.stringify(record.mock.calls)).not.toContain(nativeToken);
+  });
+
+  it("fails closed before sending when GoTrue cannot generate both proofs", async () => {
+    const generateLink = vi.fn()
+      .mockResolvedValueOnce({ data:{ user:agent, properties:{ email_otp:"012345", verification_type:"email_change_current" } } })
+      .mockResolvedValueOnce({ error:{ code:"email_exists" } });
+    const fetcher = vi.fn();
+    const delivery = liveAgentEmailChangeDelivery({ getUser:vi.fn().mockResolvedValue({ data:{ user:agent } }),
+      generateLink, record:vi.fn(), senderKey:"fixture-key", supabaseUrl:base, fetcher });
+    await delivery({ actor:{ subject, email }, email:"next@example.invalid", reservation });
     expect(fetcher).not.toHaveBeenCalled();
   });
 

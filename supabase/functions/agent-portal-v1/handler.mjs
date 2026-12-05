@@ -112,7 +112,8 @@ async function readJson(request, payload = "") {
 
 export function createPortalHandler({
   programmes, authenticate, startAuth, verifyAuth, signInPassword, startPassword, completePassword,
-  emailChangesAvailable = true, authorizeWorkload, storefrontMeasurement, measuredStorefrontSubmit,
+  emailChangesAvailable = /** @type {boolean | ((email: string) => Promise<boolean>)} */ (true),
+  authorizeWorkload, storefrontMeasurement, measuredStorefrontSubmit,
   command, commerce, changeEmail, verifyEmailChange, verifyStorefront, storefront, startStorefrontPayment, startDropshippingPayment, verifyRecipientDelivery, recipientDelivery,
 }) {
   return async (request) => {
@@ -322,7 +323,7 @@ export function createPortalHandler({
       return reply(() => storefront({ p_slug: programme, p_code: intent.code, p_action: intent.action, p_data: action === "public_shop" && ["catalogue", "quote", "submit"].includes(intent.action) ? { ...intent.data, online_only: true } : intent.data }), "storefront_" + intent.action);
     }
 
-    if (!emailChangesAvailable && (action === "account_email" || action === "account_email_verify")) return unavailable();
+    if (emailChangesAvailable === false && (action === "account_email" || action === "account_email_verify")) return unavailable();
 
     const authorization = request.headers.get("authorization") || "";
     if (authorization.length > 8192 || !/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(authorization)) {
@@ -361,6 +362,7 @@ export function createPortalHandler({
     }
 
     if (action === "account_email" || action === "account_email_verify") {
+      if (typeof emailChangesAvailable === "function" && !await emailChangesAvailable(identity.email)) return unavailable();
       const verifying = action === "account_email_verify";
       if (verifying ? !verifyEmailChange : !changeEmail) return unavailable();
       let email, address, code;
@@ -434,6 +436,10 @@ export function createPortalHandler({
       return error(400, "invalid_request", "Check the request fields.");
     }
 
-    return reply(() => command({ ...actor, p_action: action, p_data: data }));
+    return reply(async () => {
+      const result = await command({ ...actor, p_action: action, p_data: data });
+      if (action !== "account" || result.error || !result.data || typeof emailChangesAvailable !== "function") return result;
+      return { ...result, data: { ...result.data, email_change_available: await emailChangesAvailable(identity.email) } };
+    });
   };
 }

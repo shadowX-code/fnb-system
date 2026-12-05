@@ -32,3 +32,46 @@ export function liveAgentPasswordDelivery({ getUser, generateLink, record, sende
     await record({ p_key: idempotencyKey, p_brand: "idamans", p_provider: provider, p_notification: action.notification });
   };
 }
+
+
+export function liveAgentEmailChangeDelivery({ getUser, generateLink, record, senderKey, supabaseUrl, fetcher = fetch }) {
+  const send = resendProvider(() => senderKey, fetcher, "production");
+  return async ({ actor, email, reservation }) => {
+    if (!senderKey || !reservation) return;
+    const validUser = user => user?.id === actor.subject && user.email?.toLowerCase() === actor.email &&
+      authBrand(user) === "idamans";
+    const existing = await getUser(actor.subject);
+    if (existing.error || !validUser(existing.data?.user)) return;
+
+    const options = { redirectTo: liveAgentRedirect };
+    const currentType = "email_change_current";
+    const newType = "email_change_new";
+    const current = await generateLink({ type: currentType, email: actor.email, newEmail: email, options });
+    const code = current.data?.properties?.email_otp;
+    if (current.error || !validUser(current.data?.user) ||
+      current.data.properties.verification_type !== currentType || !isAgentEmailOtp(code)) return;
+
+    const next = await generateLink({ type: newType, email: actor.email, newEmail: email, options });
+    if (next.error || !validUser(next.data?.user) || next.data.properties?.verification_type !== newType ||
+      !isAgentEmailOtp(next.data.properties.email_otp)) return;
+    // GoTrue's action link uses the new email's hash. The generic hashed_token
+    // response field is not the token authority for an email_change_new link.
+    const link = new URL(next.data.properties.action_link);
+    const linkToken = link.searchParams.get("token");
+    if (link.origin !== new URL(supabaseUrl).origin || link.pathname !== "/auth/v1/verify" ||
+      link.searchParams.get("type") !== "email_change" ||
+      link.searchParams.get("redirect_to") !== liveAgentRedirect || !linkToken) return;
+
+    const messages = authMessages({
+      user: { ...current.data.user, new_email: email },
+      email_data: { email_action_type: "email_change", token: code, token_new: next.data.properties.email_otp, token_hash: linkToken },
+    }, { supabaseUrl, origins: { idamans: [liveAgentOrigin] } });
+
+    const outcomes = await Promise.allSettled(messages.map(async (message, index) => {
+      const requestKey = "auth/agent/email-change/" + reservation + (index === 0 ? "/current" : "/new");
+      const provider = await send(message, requestKey);
+      await record({ p_key: requestKey, p_brand: "idamans", p_provider: provider, p_notification: "email_change" });
+    }));
+    if (outcomes.some(outcome => outcome.status === "rejected")) throw Error("Agent email change mail unavailable");
+  };
+}

@@ -79,7 +79,7 @@ describe("Agent password auth", () => {
   const passwordJwt = jwt({ session_id: sessionId, amr: [{ method: "password", timestamp: 1 }] });
   const session = { access_token: passwordJwt, refresh_token: "fixture", expires_in: 3600, token_type: "bearer" };
 
-  function fixture() {
+  function fixture(options = {}) {
     const lookup = vi.fn().mockResolvedValue("portal");
     const getUser = vi.fn().mockResolvedValue({ data: { user: passwordUser } });
     const signInWithPassword = vi.fn().mockResolvedValue({ data: { session } });
@@ -94,7 +94,7 @@ describe("Agent password auth", () => {
       update: vi.fn().mockResolvedValue({}),
     };
     const authClient = () => ({ getUser, signInWithPassword, signInWithOtp, verifyOtp });
-    const identity = createPortalIdentity({ issuer, authClient, createUser, lookup, allowsEmail, passwordAuth });
+    const identity = createPortalIdentity({ issuer, authClient, createUser, lookup, allowsEmail, passwordAuth, ...options });
     return { identity, lookup, getUser, signInWithPassword, signInWithOtp, verifyOtp, createUser, allowsEmail, passwordAuth };
   }
 
@@ -122,6 +122,17 @@ describe("Agent password auth", () => {
     passwordAuth.challenge.mockResolvedValueOnce(null);
     expect(await identity.verifyAuth(programme, email, "123456")).toBeNull();
     expect(verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it("rejects a Live access token issued for the previous email even if its session still exists", async () => {
+    const next = "new-inbox@example.test";
+    const { identity, getUser, passwordAuth } = fixture({ legacyOtp:false });
+    getUser.mockResolvedValue({ data:{ user:{ ...passwordUser, email:next } } });
+    const amr = [{ method:"password",timestamp:1 }];
+    await expect(identity.authenticate(jwt({ session_id:sessionId, amr, email }), programme)).rejects.toThrow();
+    expect(passwordAuth.activeSession).not.toHaveBeenCalled();
+    await expect(identity.authenticate(jwt({ session_id:sessionId, amr, email:next }), programme))
+      .resolves.toEqual({ issuer, subject:sub, email:next });
   });
 
   it("provisions and confirms registration challenge before accepting its code, then opens a password session", async () => {
