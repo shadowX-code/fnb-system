@@ -59,3 +59,41 @@ Authenticated Staging checks covered Overview, Profiles, Runs, Prepare, Time Rev
 - The 11-person server read is below the 1–2 s initial-load goal. The 50- and 100-person server reads still exceed it. Browser network and render costs remain separate. The 300 ms warm Summary and 200 ms return-to-Summary targets need browser measurements. The observed save and employee recalculation RPCs meet their respective p95 targets at the server boundary only.
 - Independent projections still repeat some per-date time, statutory and holiday evidence resolution. Payloads grow with retained evidence. Measure those nested operations and browser network costs on larger ready-to-calculate fixtures before changing API composition or data loading.
 - Exact nested query counts, p95 browser rendering and lock contention under load are unmeasured. Retained telemetry did not establish PCB, adjustment, finalization or PDF-preview p95 values. A large Admin bundle was observed during the build. Its contribution to the reported warm-flow lag was not established.
+
+## Follow-up: single-employee recalculation and daily evidence
+
+Read-only Production telemetry from the refreshed 24-hour window continued to identify the evidence read as the dominant request. The Run evidence RPC was 4,256 / 5,365 ms p50 / p95 over 109 calls. The save was 139 / 190 ms over 55 calls, employee recalculation 721 / 1,988 ms over 31 calls, Runs history 1,862 / 3,486 ms over 20 calls, foundation 187 / 660 ms over 39 calls, PH evidence 343 / 1,716 ms over 35 calls and Evidence Sync 586 / 1,397 ms over five calls. No representative PCB, adjustment or finalization POST appeared in the window. The prior payslip observation remains a single request, separate from PDF rendering.
+
+Staging transaction-level function statistics showed 156 daily evidence resolutions in one read of the one-employee QA draft. Single-worker recalculation resolved full Run membership inside both the wage and statutory engines, even though each engine projected only the one worker. That also prolonged the interval for which the existing Run serialization lock was held. The command now resolves only the requested employee in both engines. Bulk and employer-wide validation retain their full scope.
+
+Preparation reuses the dated employment evidence already resolved for membership. The time detail read uses one live source for both the workflow state and the source-change comparison. A day with no roster, clock or leave evidence returns its existing null result before calling holiday policy. The independent holiday-entitlement resolver and approval comparison semantics remain authoritative.
+
+| Staging operation | Employees | Samples per phase | Before p50 / p95 | After p50 / p95 | Decoded response |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full evidence | 11 | 15 | 652 / 667 ms | 565 / 572 ms | 161,687 B |
+| Full evidence | 50 | 3 | 2,918 / 2,987 ms | 2,471 / 2,523 ms | 731,509 B |
+| Full evidence | 100 | 3 | 5,963 / 6,625 ms | 5,140 / 5,232 ms | 1,462,170 B |
+| Recalculate one employee | 11 | 3 | 121 / 122 ms | 75 / 82 ms | 120 B |
+| Recalculate one employee | 50 | 3 | 213 / 216 ms | 75 / 77 ms | 120 B |
+| Recalculate one employee | 100 | 3 | 332 / 334 ms | 75 / 75 ms | 120 B |
+| Recalculate one employee | 500 | 3 | 1,296 / 1,296 ms | 74 / 75 ms | 120 B |
+
+Each row compares the same isolated fixtures against the previous Staging build and the follow-up SQL. Full-read projection hashes and payload size matched. The sparse evidence fixtures do not represent every roster pattern. In the timed 100-employee workload plus the one-employee historical QA control, paid-holiday resolver calls fell from 28,230 to 2,616 and dated employment resolver calls fell from 2,737 to 2,433. These are function call counts. The first 11-person sample had a slower tail. The 15-sample repeat improved at the median and p95. Larger full reads continue to exceed the target.
+
+Recalculation samples used idempotent passes against an already calculated employee. All eight wage/statutory version IDs and fingerprints were unchanged, non-members were denied, and no peer acquired a version. The same product-level command still validates wage and statutory freshness and writes a new version only when needed. No new index, cache or RPC contract is part of the follow-up.
+
+| Additional Staging workflow | Samples per phase | Before p50 / p95 | After p50 / p95 |
+| --- | ---: | ---: | ---: |
+| Time Review decision save, SQL | 22 | 6.70 / 9.11 ms | 6.98 / 8.47 ms |
+| PCB confirmation, SQL | 6 | 8.23 / 10.57 ms | 7.91 / 10.33 ms |
+| Adjustment save, SQL | 3 | 7.22 / 9.31 ms | 7.07 / 8.70 ms |
+| Compensation change, SQL | 3 | 3.75 / 5.08 ms | 3.36 / 4.67 ms |
+| Ready transition, SQL | 6 | 137 / 146 ms | 115 / 120 ms |
+| Finalized transition, SQL | 6 | 151 / 157 ms | 128 / 133 ms |
+| Warm navigation to Overview controls, browser automation wall time | 5 | 293 / 328 ms | 282 / 465 ms |
+| Close Time Review to Employee Review visible, browser automation wall time | 5 | 286 / 455 ms | 286 / 384 ms |
+| Issued payslip preview link available, browser automation wall time | 5 | — | 381 / 1,475 ms |
+
+The SQL workflow checks used rollback-only QA records, including a before-scheme statutory period for PCB, adjustments and Finalize. The 22-decision replay verified append-only decisions, lost-response recovery, no duplicate audit entries, no calculation during save, and unchanged frozen history. The PCB and correction fixture verified exact totals, independently confirmed PCB per revision, preserved original snapshots and no payment. Existing Staging draft approval history and frozen calculation/statutory snapshot fingerprints matched before and after deployment. The new comparison helper is private. Fifty-nine focused tests passed with the two pre-existing copy assertions excluded.
+
+Browser timings include automation and locator overhead on a one-employee draft or a two-employee frozen run. They measure when controls become available. They do not measure paint, completed evidence refresh or completed PDF rendering. The single initial-run open was 2.30 s before and 2.54 s after including navigation overhead. These samples establish neither the 300 ms warm nor the 200 ms return target. The next measured constraint is the full-run projection and its unchanged response size at 50 and 100 employees. A 500-person full projection was intentionally omitted from the shared Staging run. Single-employee calculation on a 500-person Run was exercised.
