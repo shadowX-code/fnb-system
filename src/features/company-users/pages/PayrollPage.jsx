@@ -204,7 +204,6 @@ export function RunsTab({ data, permissions = {}, canViewLeave, canEditEmployee,
   const [error, setError] = useState("");
   const [pendingTransition, setPendingTransition] = useState(null);
   const [transitionReason, setTransitionReason] = useState("");
-  const [employeeSnapshot, setEmployeeSnapshot] = useState(null);
   const [focusEmployeeId, setFocusEmployeeId] = useState("");
   const [history, setHistory] = useState(null);
   const [historyError, setHistoryError] = useState("");
@@ -230,7 +229,7 @@ export function RunsTab({ data, permissions = {}, canViewLeave, canEditEmployee,
     setOpenRunId(nextRun?.id || "new");
     setStep(["finalized", "paid"].includes(nextRun?.status) ? 2 : 0);
     setReason(""); setError(""); setPendingTransition(null); setTransitionReason("");
-    setFocusEmployeeId(""); setEmployeeSnapshot(null);
+    setFocusEmployeeId("");
   };
   const create = async (supersedesRunId = null) => {
     setBusy(true); setError("");
@@ -268,11 +267,11 @@ export function RunsTab({ data, permissions = {}, canViewLeave, canEditEmployee,
   const commandRows = useMemo(() => payrollReviewRows(runRead?.data, ["finalized", "paid"].includes(run?.status)), [runRead?.data, run?.status]);
   const bankRead = useEmployeeBankRead(run?.id, commandRows.map(row => row.employee_id), Boolean(run?.id));
   const remainingGates = finalizationGates(state, run?.foundation_only, runRead?.calculating).filter(gate => !gate.ready).length;
-  const commandTotals = payrollReviewSummary(commandRows);
+  const commandTotals = payrollReviewSummary(commandRows,runRead?.data?.totals);
   const readyCount = commandTotals.readyCount;
   const preparationReady = commandRows.length > 0 && readyCount === commandRows.length && !runRead?.calculating;
   const displayMoney = value => value == null ? "Pending" : money(value);
-  const approverName = run?.finalized_by_name || (employeeSnapshot?.runId === run?.id && employeeSnapshot?.approverName) || (data.employees || []).find((item) => item.id === run?.finalized_by_employee_id)?.name || "Authorized approver";
+  const approverName = run?.finalized_by_name || runRead?.data?.finalized_by_name || (data.employees || []).find((item) => item.id === run?.finalized_by_employee_id)?.name || "Authorized approver";
   const yearOptions = [...new Set([String(new Date().getFullYear()), ...(history || []).map((item) => item.period_start?.slice(0, 4)).filter(Boolean)])]
     .sort((a, b) => Number(b) - Number(a)).map((value) => ({ value, label: value }));
   const historyRows = (history || []).filter((item) => item.period_start?.startsWith(year)
@@ -336,7 +335,7 @@ export function RunsTab({ data, permissions = {}, canViewLeave, canEditEmployee,
       <button className="btn-secondary" type="button" disabled={busy || !reason.trim()} onClick={() => create(period.current_finalized_run_id || run.id)}>Create Correction Draft</button></Card>}
     {error && <p role="alert" className="text-sm font-semibold text-rose-700">{error}</p>}
     {state?.error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">Readiness could not be checked. Reload before changing Run status.</p>}
-    {run && ["finalized", "paid"].includes(run.status) && <PayrollFinalizedRecord run={run} commandHeader onSnapshot={setEmployeeSnapshot} />}
+    {run && ["finalized", "paid"].includes(run.status) && <PayrollFinalizedRecord run={run} runRead={runRead} bankRead={runRead ? bankRead : undefined} commandHeader />}
     {run && !["finalized", "paid"].includes(run.status) && <>
       {step !== 2 && <>
         <PayrollRunEmployeesPanel run={run} data={data} entityId={entityId} month={month} permissions={permissions} canViewLeave={canViewLeave} canEditEmployee={canEditEmployee} bankRead={bankRead} onChanged={reload} runRead={runRead} focusEmployeeId={focusEmployeeId} stage={step === 1 ? "review" : "prepare"} />
@@ -376,7 +375,7 @@ export function Overview({ data, permissions = {}, canEditEmployee, entityId, mo
   const finalized = ["finalized", "paid"].includes(run?.status);
   const periodTitle = new Intl.DateTimeFormat("en-MY", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00Z`));
   const rows = details ? payrollReviewRows(details, finalized) : null;
-  const summary = rows ? payrollReviewSummary(rows) : null;
+  const summary = rows ? payrollReviewSummary(rows,details.totals) : null;
   const employmentIssue = !finalized && readiness?.calculation?.employment_issue;
   const employees = (data.employees || []).filter((item) => item.legal_entity_id === entityId);
   const withoutProfile = employees.filter((item) => !(data.profiles || []).some((profile) => profile.employee_id === item.id));
@@ -596,6 +595,8 @@ function SettingsTab({ data, permissions = {}, reload, entityId, onEntityChanged
 export default function PayrollPage({ auth }) {
   const target = useAdminLocation()?.query || {};
   const appliedTarget = useRef(null);
+  const initialRunId = useRef(target.run);
+  const initialRunEntry = useRef(null);
   const [tab, setTab] = useState(target.run ? "runs" : "overview");
   const [entityId, setEntityId] = useState(target.company || "");
   const [month, setMonth] = useState(/^\d{4}-(0[1-9]|1[0-2])$/.test(target.period || "") ? target.period : currentMonth());
@@ -614,7 +615,15 @@ export default function PayrollPage({ auth }) {
     catch (cause) { setError(cause.message || "Unable to load Payroll."); }
     finally { setLoading(false); }
   }, []);
-  useEffect(() => { if (canView) reload(); else setLoading(false); }, [canView, reload]);
+  useEffect(() => {
+    if (!canView) { setLoading(false); return; }
+    const runId = initialRunId.current;
+    if (!initialRunEntry.current && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(runId || "")) {
+      initialRunEntry.current = { runId, response: payrollService.readRunEntry(runId).catch(() => null) };
+      initialRunId.current = null;
+    }
+    reload();
+  }, [canView, reload]);
   useEffect(() => {
     if (!target.company) { appliedTarget.current = null; return; }
     if (!data) return;
@@ -632,7 +641,7 @@ export default function PayrollPage({ auth }) {
     || (period?.runs || []).find((item) => ["draft", "review_required", "ready"].includes(item.status))
     || [...(period?.runs || [])].sort((a, b) => Number(b.revision) - Number(a.revision))[0], [period, openRunId]);
   const runRead = usePayrollRunRead(activeRun, data, tab === "overview" || (tab === "runs" && Boolean(openRunId)), permissions.recalculate,
-    tab === "runs" && Boolean(openRunId) && runStep === 0 && permissions.prepare);
+    tab === "runs" && Boolean(openRunId) && runStep === 0 && permissions.prepare, initialRunEntry);
   const readiness = activeRun?.id && runRead.data?.readiness
     ? {...runRead.data.readiness, runId:activeRun.id} : runRead.error ? {runId:activeRun?.id,error:true} : null;
   const changeEntity = value => {

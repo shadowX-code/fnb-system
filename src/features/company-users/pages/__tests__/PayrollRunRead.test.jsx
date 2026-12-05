@@ -2,8 +2,13 @@ import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { payrollReviewRows, payrollReviewSummary } from "../payrollRunPresentation.js";
 const mocks = vi.hoisted(() => ({ readTime: vi.fn(), prepareRunTime: vi.fn(), readPreparation: vi.fn(), readCalculation: vi.fn(), readStatutory: vi.fn(), recalculateEmployee: vi.fn(), readFinalizedRecord:vi.fn() }));
-vi.mock("../../../../services/payrollService.js", () => ({ payrollService: {...mocks, readRunEvidence: async id => { const [preparation,calculation,statutory]=await Promise.all([mocks.readPreparation(id),mocks.readCalculation(id),mocks.readStatutory(id)]); return {preparation,calculation,statutory,time:await mocks.readTime(id)}; }} }));
-import { usePayrollRunRead } from "../usePayrollRunRead.js";
+vi.mock("../../../../services/payrollService.js", () => ({ payrollService: {...mocks, readRunSummary: async id => {
+ const [preparation,calculation,statutory,time]=await Promise.all([mocks.readPreparation(id),mocks.readCalculation(id),mocks.readStatutory(id),mocks.readTime(id)]);
+ const changed_rows=(preparation?.results || []).map(row=>({employee_id:row.employee_id,preparation:row,adjustments:[],
+   calculation:calculation?.results?.find(v=>v.employee_id===row.employee_id), statutory:statutory?.results?.find(v=>v.employee_id===row.employee_id)}));
+ return {run_id:id,changed_rows,employee_ids:changed_rows.map(row=>row.employee_id),has_elapsed_time_to_sync:time?.some(row=>row.review_state?.state==='unreconciled') || false};
+}} }));
+import { mergePayrollRunSummary, usePayrollRunRead } from "../usePayrollRunRead.js";
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 it('settles a blocked Monthly recalculation to current review evidence without repeat retries or stale totals', async () => {
  let blocked=false;
@@ -27,6 +32,34 @@ it('settles a blocked Monthly recalculation to current review evidence without r
  expect(result.current.calculationErrors).toEqual({});
 });
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a; reject=b; }); return {promise,resolve,reject}; };
+
+it("uses the matching initial deep-link result only once and revalidates later reads", async () => {
+  const initialEntry = { current: { runId: "run", response: Promise.resolve({
+    run_id: "run", status: "draft", data: {
+      run_id: "run", employee_ids: ["one"],
+      changed_rows: [{ employee_id: "one", preparation: { employee_id: "one" }, adjustments: [] }],
+    },
+  }) } };
+  mocks.readPreparation.mockResolvedValue({ results: [{ employee_id: "two" }] });
+  const { result } = renderHook(() => usePayrollRunRead({ id: "run", status: "draft" }, null, true, false, false, initialEntry));
+  await waitFor(() => expect(result.current.data?.preparation.results[0].employee_id).toBe("one"));
+  expect(mocks.readPreparation).not.toHaveBeenCalled();
+  await act(() => result.current.refresh());
+  expect(mocks.readPreparation).toHaveBeenCalledOnce();
+  expect(result.current.data.preparation.results[0].employee_id).toBe("two");
+});
+
+it("uses the current frozen authority if a Run finalizes during the initial read", async () => {
+  const initialEntry = { current: { runId: "run", response: Promise.resolve({
+    run_id: "run", status: "draft", data: { run_id: "run" },
+  }) } };
+  mocks.readFinalizedRecord.mockResolvedValue({ results: [{ employee_id: "frozen" }] });
+  const { result } = renderHook(() => usePayrollRunRead({ id: "run", status: "finalized" }, null, true, true, true, initialEntry));
+  await waitFor(() => expect(result.current.data?.results[0].employee_id).toBe("frozen"));
+  expect(mocks.readFinalizedRecord).toHaveBeenCalledOnce();
+  expect(mocks.recalculateEmployee).not.toHaveBeenCalled();
+  expect(mocks.prepareRunTime).not.toHaveBeenCalled();
+});
 
 it("ignores old Run success and failure after scope changes", async () => {
   const old = deferred();
@@ -111,6 +144,19 @@ it('deduplicates overlapping refreshes and observes canonical input changes on f
   expect(mocks.recalculateEmployee).toHaveBeenCalledTimes(1);
 });
 
+it('does not start another evidence read on focus during an active refresh', async () => {
+  const pending = deferred();
+  mocks.readPreparation.mockReturnValueOnce(pending.promise).mockResolvedValue({results:[]});
+  const {result} = renderHook(() => usePayrollRunRead({id:"run",status:"draft"},null));
+  await waitFor(() => expect(mocks.readPreparation).toHaveBeenCalledTimes(1));
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(mocks.readPreparation).toHaveBeenCalledTimes(1);
+  await act(async () => pending.resolve({results:[]}));
+  expect(result.current.data).toBeTruthy();
+  act(() => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(mocks.readPreparation).toHaveBeenCalledTimes(2));
+});
+
 it('coalesces review decisions without reads or calculations until the queue closes', async () => {
  const ready={results:[{employee_id:'employee',status:'ready',is_stale:false}]};
  mocks.readPreparation.mockResolvedValue({results:[{employee_id:'employee'}]});
@@ -154,11 +200,35 @@ it("synchronizes elapsed evidence in Prepare before calculating, then leaves jud
   mocks.recalculateEmployee.mockImplementation(async () => {expect(synced).toBe(true); calculated = true;});
   const {result} = renderHook(() => usePayrollRunRead({id:"run",status:"draft"},null,true,true,true));
   await waitFor(() => expect(result.current.calculating).toBe(false));
-  await waitFor(() => expect(result.current.data?.time[0].review_state.state).toBe("review_required"));
+  await waitFor(() => expect(result.current.data?.hasElapsedTimeToSync).toBe(false));
   expect(result.current.timeSyncSummary).toEqual(summary);
   await act(() => result.current.refresh());
   expect(mocks.prepareRunTime).toHaveBeenCalledExactlyOnceWith("run");
   expect(mocks.recalculateEmployee).toHaveBeenCalledTimes(1);
+});
+
+it('merges only changed rows, removes departed members and accepts server totals', () => {
+  const row = id => ({employee_id:id,preparation:{employee_id:id},adjustments:[],fingerprint:`digest-${id}`});
+  const unchanged = row('unchanged');
+  const changed = row('changed');
+  const response = {employee_ids:['unchanged','changed'],changed_rows:[changed],totals:{net:120}};
+  const previous = new Map([['unchanged',unchanged],['changed',row('previous')],['departed',row('departed')]]);
+  const next = mergePayrollRunSummary(response,previous);
+  expect(next.rows.get('unchanged')).toBe(unchanged);
+  expect(next.rows.get('changed')).toBe(changed);
+  expect(next.rows.has('departed')).toBe(false);
+  expect(next.data.totals).toEqual({net:120});
+  expect(() => mergePayrollRunSummary(response)).toThrow(/could not be reconciled/);
+});
+
+it('reuses the same Summary while navigating between stages with no pending synchronization', async () => {
+  mocks.readPreparation.mockResolvedValue({results:[]});
+  const {result,rerender}=renderHook(({prepare})=>usePayrollRunRead({id:'run',status:'draft'},null,true,false,prepare),
+    {initialProps:{prepare:false}});
+  await waitFor(()=>expect(result.current.data?.summary).toBe(true));
+  rerender({prepare:true});
+  rerender({prepare:false});
+  expect(mocks.readPreparation).toHaveBeenCalledTimes(1);
 });
 
 it("keeps a failed automatic sync visible and retries only on explicit recovery", async () => {

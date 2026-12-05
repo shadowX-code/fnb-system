@@ -188,6 +188,7 @@ export const payrollService = {
     p_remark: input.reason || null,
   }),
   readFinalizedRecord: (runId) => command("payroll_finalized_record_read", { p_run_id: runId }),
+  readRunEntry: (runId) => command("payroll_run_entry_read", { p_run_id: runId }),
   readComponentHistory: (id) => command("payroll_component_history_read", { p_component_id: id }),
   createRun: (input) => command("payroll_run_create", {
     p_legal_entity_id: input.legalEntityId,
@@ -230,6 +231,10 @@ export const payrollService = {
   readCalculation: (runId) => command("payroll_run_calculation_read", { p_run_id: runId }),
   prepareRunTime: runId => command("payroll_run_prepare_time", { p_run_id: runId }),
   readRunEvidence: (runId) => command("payroll_run_evidence_read", { p_run_id: runId }),
+  readRunSummary: (runId, knownRows = {}) => command("payroll_run_summary_read", { p_run_id: runId, p_known_rows: knownRows }),
+  readRunEmployeeEvidence: (runId, employeeId, includeTime) => command("payroll_run_employee_evidence_read", {
+    p_run_id: runId, p_employee_id: employeeId, p_include_time: includeTime,
+  }),
   readPreparation: (runId) => command("payroll_run_preparation_read", { p_run_id: runId }),
   readStatutory: (runId) => command("payroll_run_statutory_read", { p_run_id: runId }),
   readPcb: (runId) => command("payroll_run_pcb_read", { p_run_id: runId }),
