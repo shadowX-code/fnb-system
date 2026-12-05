@@ -125,7 +125,10 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
       <PayrollRecurringBreakdown line={line} detailed={detailed} /></div>;
   };
   const refresh = async () => {
-    if (runRead) { if (!await runRead.refresh()) throw new Error('Unable to refresh Payroll evidence.'); }
+    if (runRead) {
+      // A newer refresh or an open Time Review can supersede this request.
+      if (!await runRead.refresh({ throwOnError: true })) return;
+    }
     else await load();
     await onChanged?.();
   };
@@ -149,13 +152,16 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
     finally { setBusy(false); }
   };
   const unsynchronizedDays = runRead?.data?.readiness?.time?.unreconciled || 0;
-  const synchronizationError = runRead?.timeSyncError || runRead?.error || (!runRead && !evidence && error);
+  const synchronizationError = runRead?.timeSyncError;
+  const evidenceReadError = runRead?.error || (!runRead && !evidence && error);
   const retryEvidence = async () => {
     setBusy(true); setError("");
     try {
-      if (unsynchronizedDays > 0) {
+      if (runRead && evidenceReadError) {
+        await runRead.refresh({ skipAutomatic: true, throwOnError: true });
+      } else if (unsynchronizedDays > 0 || synchronizationError) {
         if (runRead?.retryTimeSync) {
-          if (!await runRead.retryTimeSync()) throw new Error("Unable to reload synchronized evidence.");
+          await runRead.retryTimeSync();
         } else { await payrollService.prepareRunTime(run.id); await refresh(); }
       } else await refresh();
     } catch (cause) { setError(cause.message || "Unable to reconcile time evidence."); }
@@ -246,9 +252,9 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
     { key: "action", header: "Action", render: (row) => <button type="button" className="btn-secondary whitespace-nowrap" onClick={() => setEmployeeId(row.id)}>Review</button> },
   ];
   return <div className="space-y-3">
-    {(synchronizationError || unsynchronizedDays > 0) && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
-      <p>{synchronizationError ? "Payroll evidence could not be synchronized." : `${unsynchronizedDays} day${unsynchronizedDays === 1 ? "" : "s"} of time evidence need synchronization.`}</p>
-      {(unsynchronizedDays === 0 || (active && permissions.syncTime)) && <button ref={syncButton} type="button" className="btn-secondary" disabled={busy || runRead?.calculating} onClick={retryEvidence}>{busy || runRead?.calculating ? "Synchronizing…" : synchronizationError ? "Retry Evidence Sync" : "Synchronize Evidence"}</button>}
+    {(evidenceReadError || synchronizationError || unsynchronizedDays > 0) && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
+      <p>{evidenceReadError ? "Payroll evidence could not be loaded." : synchronizationError ? "Payroll evidence could not be synchronized." : `${unsynchronizedDays} day${unsynchronizedDays === 1 ? "" : "s"} of time evidence need synchronization.`}</p>
+      {(evidenceReadError || (active && permissions.syncTime)) && <button ref={syncButton} type="button" className="btn-secondary" disabled={busy || runRead?.calculating} onClick={retryEvidence}>{evidenceReadError ? "Retry Evidence Refresh" : busy || runRead?.calculating ? "Synchronizing…" : synchronizationError ? "Retry Evidence Sync" : "Synchronize Evidence"}</button>}
     </div>}
     {runRead?.timeSyncSummary && !runRead?.calculating && <p role="status" className="text-sm text-text-secondary">
       Evidence Sync · {runRead.timeSyncSummary.synchronized} synchronized · {runRead.timeSyncSummary.skipped} skipped · {runRead.timeSyncSummary.unresolved} still need review
