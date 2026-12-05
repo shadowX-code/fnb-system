@@ -176,3 +176,27 @@ it("keeps a failed automatic sync visible and retries only on explicit recovery"
   expect(mocks.prepareRunTime).toHaveBeenCalledTimes(2);
   expect(result.current.timeSyncError).toBeUndefined();
 });
+
+it("distinguishes a superseded refresh from a failed evidence read", async () => {
+  mocks.readPreparation.mockResolvedValue({results:[]});
+  const {result} = renderHook(() => usePayrollRunRead({id:"run",status:"draft"},null));
+  await waitFor(() => expect(result.current.data).toBeTruthy());
+  const earlier = deferred();
+  mocks.readPreparation.mockReturnValueOnce(earlier.promise);
+  await act(async () => {
+    const requested = result.current.refresh({throwOnError:true});
+    await result.current.refresh();
+    earlier.resolve({results:[]});
+    await expect(requested).resolves.toBeNull();
+  });
+  expect(result.current.error).toBeNull();
+  expect(mocks.prepareRunTime).not.toHaveBeenCalled();
+
+  const failure = new Error("Read unavailable");
+  mocks.readPreparation.mockRejectedValueOnce(failure);
+  await act(async () => {
+    await expect(result.current.refresh({throwOnError:true})).rejects.toBe(failure);
+  });
+  expect(result.current.error).toBe(failure);
+  expect(result.current.data).toBeTruthy();
+});

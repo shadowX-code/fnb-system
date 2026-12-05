@@ -245,7 +245,7 @@ it('Ready → View Time → Draft correction invalidates the employee and resume
  const ready={id:'ready-time',employee_id:'employee',employee_name:'QA Employee',work_date:'2026-09-25',status:'approved_auto',classification:'regular',approved_minutes:480,proposed_minutes:480,evidence:{},review_state:{required:true,state:'ready'}};
  const corrected={...ready,id:'corrected-time',status:'approved_manual',approved_minutes:420};
  mocks.decideTime.mockClear().mockResolvedValue({row:corrected});
- const invalidate=vi.fn(),suspend=vi.fn(),refresh=vi.fn().mockResolvedValue(true);
+ const invalidate=vi.fn(),suspend=vi.fn(),refresh=vi.fn().mockResolvedValue(null);
  const data={time:[ready],preparation:{results:[{employee_id:'employee',time_exception_count:0,projection:{status:'ready',inputs:{compensation_start:{id:'pay',pay_basis:'hourly',hourly_rate:8}}}}]},calculation:{results:[],adjustments:[]},statutory:{results:[]},pcb:{results:[]}};
  render(<PayrollRunEmployeesPanel {...props} runRead={{data,invalidateEmployee:invalidate,setTimeReviewActive:suspend,refresh}} />);
  await screen.findByRole('button',{name:'View time evidence for QA Employee'});
@@ -259,6 +259,22 @@ it('Ready → View Time → Draft correction invalidates the employee and resume
  fireEvent.click(await screen.findByRole('button',{name:'Back to Employee Review'}));
  expect(suspend).toHaveBeenLastCalledWith(false);
  await waitFor(()=>expect(refresh).toHaveBeenCalled());
+ expect(screen.queryByText('Unable to refresh Payroll evidence.')).toBeNull();
+});
+
+it('shows unpriced clocks without offering a payable-time decision', async () => {
+ const issue = 'legal_employer_change_requires_review';
+ const source={id:'recorded-attendance:qa',employee_id:'employee',work_date:'2026-11-02',status:'attendance_only',actual_minutes:1470,
+  evidence:{clock_in_at:'2026-11-02T18:00:00+08:00',clock_out_at:'2026-11-03T18:30:00+08:00',outlet_name:'QA Transfer Outlet'},
+  review_state:{state:'pay_setup_required',required:false}};
+ const data={time:[source],preparation:{results:[{employee_id:'employee',time_exception_count:0,projection:{status:'review_required',issues:[issue]}}]},
+  calculation:{results:[],adjustments:[]},statutory:{results:[]},pcb:{results:[]}};
+ render(<PayrollRunEmployeesPanel {...props} runRead={{data,setTimeReviewActive:vi.fn(),refresh:vi.fn()}} />);
+ fireEvent.click(await screen.findByRole('button',{name:'View time evidence for QA Employee'}));
+ expect(screen.getByText('QA Transfer Outlet')).toBeTruthy();
+ expect(screen.getByText('Pending pay setup')).toBeTruthy();
+ expect(screen.getByText('24.50 h · 24h+ span')).toBeTruthy();
+ expect(screen.queryByRole('button',{name:/Correct Decision|Continue Review|Review exception|Evidence Sync/})).toBeNull();
 });
 
 it("keeps confirmed absence separate from pending pricing and links only authorized Draft reviewers to People employment jurisdiction",async()=>{

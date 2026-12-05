@@ -29,7 +29,7 @@ export function usePayrollRunRead(run, revision, enabled = true, canManage = fal
     }
     finally { if (inFlight.current.get(workKey) === command) inFlight.current.delete(workKey); }
   }, [key]);
-  const refresh = useCallback(async ({ retryEmployeeId, skipAutomatic = false, retryTimeSync = false } = {}) => {
+  const refresh = useCallback(async ({ retryEmployeeId, skipAutomatic = false, retryTimeSync = false, throwOnError = false } = {}) => {
     if (timeReviewActive.current) return null;
     const request = ++generation.current;
     if (!enabled || !key) { setState(null); return null; }
@@ -54,6 +54,7 @@ export function usePayrollRunRead(run, revision, enabled = true, canManage = fal
       const errors = Object.fromEntries([...dirtyEmployees.current].filter(id => failures.current.has(`${key}:${id}`)).map(id => [id,failures.current.get(`${key}:${id}`)]));
       const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur" }).format(new Date());
       const needsSync = data.time?.some(row => row.review_state?.state === 'unreconciled' && row.work_date <= today);
+      if (data.readiness?.time?.unreconciled === 0 && sync.current.get(key)?.error) sync.current.delete(key);
       if (!skipAutomatic && (canPrepareTime || retryTimeSync) && needsSync &&
         ['draft','review_required'].includes(run.status) && !run.foundation_only) {
         let attempt = sync.current.get(key);
@@ -104,8 +105,10 @@ export function usePayrollRunRead(run, revision, enabled = true, canManage = fal
       }
       setState({ key, data, calculationErrors: errors }); return data;
     } catch (error) {
-      if (generation.current === request) setState(previous => ({ ...previous, key, data: previous?.key === key ? previous.data : null, calculating:false, error,
+      if (generation.current !== request) return null;
+      setState(previous => ({ ...previous, key, data: previous?.key === key ? previous.data : null, calculating:false, error,
         calculationErrors:Object.fromEntries([...failures.current].filter(([workKey])=>workKey.startsWith(`${key}:`)).map(([workKey,message])=>[workKey.slice(key.length+1),message])) }));
+      if (throwOnError) throw error;
       return null;
     }
   }, [enabled, key, canManage, canPrepareTime, run?.foundation_only, recalculateEmployee]);
@@ -134,7 +137,7 @@ export function usePayrollRunRead(run, revision, enabled = true, canManage = fal
     calculationErrors: state?.key === key ? state.calculationErrors || {} : {},
     timeSyncError: sync.current.get(key)?.error,
     timeSyncSummary: sync.current.get(key)?.summary,
-    retryTimeSync: () => refresh({ retryTimeSync: true }),
+    retryTimeSync: () => refresh({ retryTimeSync: true, throwOnError: true }),
     retryCalculation: employeeId => refresh({ retryEmployeeId: employeeId }), recalculateEmployee, refresh,
     setTimeReviewActive, invalidateEmployee };
 }

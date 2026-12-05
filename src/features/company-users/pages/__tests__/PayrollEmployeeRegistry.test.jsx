@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ProfilesTab, lastPayChange } from '../PayrollPage.jsx';
 vi.mock('../../../../services/payrollService.js', () => ({ payrollService: {} }));
 afterEach(cleanup);
-const base = { effective_from: '2020-01-01', pay_basis: 'monthly', basic_salary: 2000, currency: 'MYR' };
+const base = { effective_from: '2020-01-01', legal_entity_id: 'le', pay_basis: 'monthly', basic_salary: 2000, currency: 'MYR' };
 const data = {
   legal_entities: [{id:'le',name:'Employer'}],
   employees: [{id:'e',name:'Employee One',employee_code:'E001',workplace:'Management',joined_date:'2020-01-02',legal_entity_id:'le'}],
@@ -18,6 +18,20 @@ const data = {
     {component_id:'d',effective_from:'2020-01-01',is_active:true,amount:50}]}],
 };
 describe('Payroll employee registry',()=>{
+  it('keeps prior employer pay in history and requires confirmation for the current employer', () => {
+    const transferred = {...data, legal_entities: [...data.legal_entities, {id:'old', name:'Previous Employer'}],
+      profiles: [{...data.profiles[0], compensation:[{...base, id:'old-pay', legal_entity_id:'old'}],
+        statutory_setup:{status:'Complete'}}]};
+    render(<ProfilesTab data={transferred} permissions={{setup:true}} reload={vi.fn()} />);
+    expect(screen.getByText('Setup Required')).toBeTruthy();
+    expect(screen.queryByText(/2,000.00/)).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'View Employee One payroll setup'}));
+    expect(screen.getByText(/Previous Employer/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Confirm Employer Pay'}));
+    expect(screen.getByRole('spinbutton').value).toBe('2000');
+    expect(screen.getByRole('button',{name:'Confirm Pay'}).disabled).toBe(true);
+  });
+
   it('uses joined/current effective pay, resolved scheme semantics and recurring assignments',()=>{
     render(<ProfilesTab data={data} reload={vi.fn()} />);
     expect(screen.getByText('2 Jan 2020')).toBeTruthy();
@@ -55,8 +69,8 @@ describe('Payroll employee registry',()=>{
     render(<ProfilesTab data={fixture} reload={vi.fn()} />);
     expect(screen.queryByText('Other Employee')).toBeNull();
     expect(screen.getByText('None')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button',{name:'All',exact:true}));
-    fireEvent.click(screen.getByRole('button',{name:'Ready',exact:true}));
+    fireEvent.click(screen.getByRole('button',{name:'Status',exact:true}));
+    fireEvent.click(screen.getByRole('option',{name:'Ready',exact:true}));
     expect(screen.getByText('No employees match these filters.')).toBeTruthy();
   });
 });

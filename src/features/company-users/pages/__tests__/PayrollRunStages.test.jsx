@@ -92,8 +92,16 @@ it("keeps Prepare exceptions concise, detailed guidance in Review and recovery c
  expect(within(screen.getByRole('dialog')).getByText(/Open Manage Statutory Setup/)).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Close',exact:true}));
  rerender(<RunsTab {...props} runRead={{...props.runRead,error:new Error('read failed')}}/>);
+ expect(screen.getByText('Payroll evidence could not be loaded.')).toBeTruthy();
+ expect(screen.queryByRole('button',{name:'Retry Evidence Sync'})).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Retry Evidence Refresh'}));
+ await waitFor(()=>expect(refresh).toHaveBeenCalledExactlyOnceWith({skipAutomatic:true,throwOnError:true}));
+ const retryTimeSync=vi.fn().mockResolvedValue(null);
+ rerender(<RunsTab {...props} runRead={{...props.runRead,timeSyncError:new Error('sync failed'),retryTimeSync}}/>);
+ expect(screen.getByText('Payroll evidence could not be synchronized.')).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Retry Evidence Sync'}));
- await waitFor(()=>expect(refresh).toHaveBeenCalledTimes(1));
+ await waitFor(()=>expect(retryTimeSync).toHaveBeenCalledTimes(1));
+ expect(screen.queryByText('Unable to reload synchronized evidence.')).toBeNull();
  rerender(<RunsTab {...props}/>);
  expect(screen.queryByRole('button',{name:'Retry Evidence Sync'})).toBeNull();
 });
