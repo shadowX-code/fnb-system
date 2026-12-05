@@ -245,9 +245,10 @@ it('Ready → View Time → Draft correction invalidates the employee and resume
  const ready={id:'ready-time',employee_id:'employee',employee_name:'QA Employee',work_date:'2026-09-25',status:'approved_auto',classification:'regular',approved_minutes:480,proposed_minutes:480,evidence:{},review_state:{required:true,state:'ready'}};
  const corrected={...ready,id:'corrected-time',status:'approved_manual',approved_minutes:420};
  mocks.decideTime.mockClear().mockResolvedValue({row:corrected});
- const invalidate=vi.fn(),suspend=vi.fn(),refresh=vi.fn().mockResolvedValue(null);
+ const invalidate=vi.fn(),suspend=vi.fn(),refresh=vi.fn().mockResolvedValue({});
+ const reloadFoundation=vi.fn();
  const data={time:[ready],preparation:{results:[{employee_id:'employee',time_exception_count:0,projection:{status:'ready',inputs:{compensation_start:{id:'pay',pay_basis:'hourly',hourly_rate:8}}}}]},calculation:{results:[],adjustments:[]},statutory:{results:[]},pcb:{results:[]}};
- render(<PayrollRunEmployeesPanel {...props} runRead={{data,invalidateEmployee:invalidate,setTimeReviewActive:suspend,refresh}} />);
+ render(<PayrollRunEmployeesPanel {...props} onChanged={reloadFoundation} runRead={{data,invalidateEmployee:invalidate,setTimeReviewActive:suspend,refresh}} />);
  await screen.findByRole('button',{name:'View time evidence for QA Employee'});
  fireEvent.click(screen.getByRole('button',{name:'View time evidence for QA Employee'}));
  fireEvent.click(screen.getByRole('button',{name:'Correct Decision'}));
@@ -259,6 +260,7 @@ it('Ready → View Time → Draft correction invalidates the employee and resume
  fireEvent.click(await screen.findByRole('button',{name:'Back to Employee Review'}));
  expect(suspend).toHaveBeenLastCalledWith(false);
  await waitFor(()=>expect(refresh).toHaveBeenCalled());
+ expect(reloadFoundation).not.toHaveBeenCalled();
  expect(screen.queryByText('Unable to refresh Payroll evidence.')).toBeNull();
 });
 

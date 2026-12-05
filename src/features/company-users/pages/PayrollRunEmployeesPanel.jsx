@@ -128,10 +128,10 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
   };
   const refresh = async () => {
     if (runRead) {
-      // A newer refresh or an open Time Review can supersede this request.
-      if (!await runRead.refresh({ throwOnError: true })) return;
+      await runRead.refresh({ throwOnError: true });
+      return;
     }
-    else await load();
+    await load();
     await onChanged?.();
   };
   const updateCalculation = async id => {
@@ -173,7 +173,8 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
     setBusy(true); setError("");
     try { await payrollService.confirmPcb({ ...pcbDraft, runId: run.id, reason: pcbDraft.reason.trim() });
       setPcbDraft(null);
-      await updateCalculation(pcbDraft.employeeId);
+      if (runRead?.invalidateEmployee) runRead.invalidateEmployee(pcbDraft.employeeId);
+      else await updateCalculation(pcbDraft.employeeId);
       await refresh(); }
     catch (cause) { await refresh(); setError(cause.message || "Unable to confirm PCB / MTD."); }
     finally { setBusy(false); }
@@ -182,7 +183,8 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
     setBusy(true); setError("");
     try { await payrollService.saveDraftAdjustment({ ...adjustment, runId: run.id, employeeId: selected.id, reason: adjustment.reason.trim() });
       setAdjustment(null);
-      await updateCalculation(selected.id);
+      if (runRead?.invalidateEmployee) runRead.invalidateEmployee(selected.id);
+      else await updateCalculation(selected.id);
       await refresh(); }
     catch (cause) { await refresh(); setError(cause.message || "Unable to save adjustment or refresh payroll. Review saved evidence and retry the failed calculation."); }
     finally { setBusy(false); }

@@ -6,6 +6,7 @@ import { payrollService } from "../../../services/payrollService.js";
 export function usePayrollRunRead(run, revision, enabled = true, canManage = false, canPrepareTime = false) {
   const [state, setState] = useState(null);
   const generation = useRef(0);
+  const activeRefresh = useRef(null);
   const failures = useRef(new Map());
   const inFlight = useRef(new Map());
   const timeReviewActive = useRef(false);
@@ -33,6 +34,8 @@ export function usePayrollRunRead(run, revision, enabled = true, canManage = fal
     if (timeReviewActive.current) return null;
     const request = ++generation.current;
     if (!enabled || !key) { setState(null); return null; }
+    const refreshToken = { key, request };
+    activeRefresh.current = refreshToken;
     setState(previous => previous?.key === key ? {...previous,calculating:true} : previous);
     const read = async () => ["finalized", "paid"].includes(run.status)
       ? payrollService.readFinalizedRecord(run.id)
@@ -110,6 +113,8 @@ export function usePayrollRunRead(run, revision, enabled = true, canManage = fal
         calculationErrors:Object.fromEntries([...failures.current].filter(([workKey])=>workKey.startsWith(`${key}:`)).map(([workKey,message])=>[workKey.slice(key.length+1),message])) }));
       if (throwOnError) throw error;
       return null;
+    } finally {
+      if (activeRefresh.current === refreshToken) activeRefresh.current = null;
     }
   }, [enabled, key, canManage, canPrepareTime, run?.foundation_only, recalculateEmployee]);
   const setTimeReviewActive = useCallback(active => {
@@ -128,10 +133,12 @@ export function usePayrollRunRead(run, revision, enabled = true, canManage = fal
   useEffect(() => { timeReviewActive.current = false; dirtyEmployees.current.clear(); }, [key]);
   useEffect(() => { refresh(); return () => { ++generation.current; }; }, [refresh, revision]);
   useEffect(() => {
-    const onFocus = () => refresh();
+    const onFocus = () => {
+      if (activeRefresh.current?.key !== key || activeRefresh.current.request !== generation.current) refresh();
+    };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [refresh]);
+  }, [key, refresh]);
   return { data: state?.key === key ? state.data : null, error: state?.key === key ? state.error ?? null : null,
     calculating: state?.key === key && state.calculating === true,
     calculationErrors: state?.key === key ? state.calculationErrors || {} : {},

@@ -111,6 +111,19 @@ it('deduplicates overlapping refreshes and observes canonical input changes on f
   expect(mocks.recalculateEmployee).toHaveBeenCalledTimes(1);
 });
 
+it('does not start another evidence read on focus during an active refresh', async () => {
+  const pending = deferred();
+  mocks.readPreparation.mockReturnValueOnce(pending.promise).mockResolvedValue({results:[]});
+  const {result} = renderHook(() => usePayrollRunRead({id:"run",status:"draft"},null));
+  await waitFor(() => expect(mocks.readPreparation).toHaveBeenCalledTimes(1));
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(mocks.readPreparation).toHaveBeenCalledTimes(1);
+  await act(async () => pending.resolve({results:[]}));
+  expect(result.current.data).toBeTruthy();
+  act(() => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(mocks.readPreparation).toHaveBeenCalledTimes(2));
+});
+
 it('coalesces review decisions without reads or calculations until the queue closes', async () => {
  const ready={results:[{employee_id:'employee',status:'ready',is_stale:false}]};
  mocks.readPreparation.mockResolvedValue({results:[{employee_id:'employee'}]});

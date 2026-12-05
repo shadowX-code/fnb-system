@@ -47,9 +47,11 @@ export function payrollTimeNeedsReview(row) {
 // One display projection from server results. Never prices wages or grants Finalize.
 export function payrollReviewRows(evidence, finalized = false) {
   const members = finalized ? evidence?.results : evidence?.preparation?.results;
+  const calculations = new Map(evidence?.calculation?.results?.map(row => [row.employee_id, row]));
+  const statutoryResults = new Map(evidence?.statutory?.results?.map(row => [row.employee_id, row]));
   return (members || []).map(member => {
-    const calculation = finalized ? member.calculation : evidence.calculation?.results?.find(row => row.employee_id === member.employee_id);
-    const statutory = finalized ? member.statutory : evidence.statutory?.results?.find(row => row.employee_id === member.employee_id);
+    const calculation = finalized ? member.calculation : calculations.get(member.employee_id);
+    const statutory = finalized ? member.statutory : statutoryResults.get(member.employee_id);
     const result = payrollEmployeeResult(calculation, statutory);
     const timeNeedsReview = !finalized && (member.time_exception_count != null ? member.time_exception_count > 0 : member.time_relevant && (member.projection?.issues || []).some(issue => /time|attendance|clock|roster/.test(issue)));
     const payNeedsReview = !result.earningsCurrent || (!finalized && member.projection?.status !== "ready");
