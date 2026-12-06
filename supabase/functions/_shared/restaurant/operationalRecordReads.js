@@ -10,6 +10,17 @@ export const salesInputRead=recordPageRead({outletScope:true,scope:'One authoriz
   dependencies:[{role:'Net operational Revenue',operation:'read_operational_financials',mode:'financials',join:'Match outlet, calendar month, currency and channel coverage.'}],
   limitations:'A bounded list of sales values or empty page cannot establish net monthly Revenue.',
  }},
+ boundArguments(a,prompt){
+  return a.mode==='summary'&&/supporting|driv(?:er|ing)|breakdown|channel|来源|明细/iu.test(prompt)?{mode:'list'}:{};
+ },
+ formatEvidence(e){
+  if(!e.rows?.length)return null;
+  const fmt=new Intl.NumberFormat('en-MY',{style:'currency',currency:'MYR'});
+  const entries=e.rows.slice(0,4).filter(r=>r.amount!=null&&Number.isFinite(Number(r.amount)));
+  return entries.length?[e.resolved_scope?.outlet?.name,e.requested_scope.month,
+   ...entries.map(r=>(r.channel_name||'Unlabelled channel')+' '+fmt.format(Number(r.amount))),
+   entries.length+'/'+e.total_matching+' signed entries. Reporting owns adjusted net revenue.'].filter(Boolean).join(' · '):null;
+ },
  table:'sales_records',source:'/restaurant/sales/input',calendarMonth:true,filters:{channel:'channel_name'},
  fields:['id','outlet_id','year','month','channel_id','channel_name','amount','updated_at'],
  description:'Use list to inspect signed channel amounts. Summary reports the number of entries only. An optional channel selects the exact recorded channel label. Amount is the recorded signed MYR entry, not monthly revenue. Reporting owns revenue and Sales Comparison owns gross/net channel breakdowns.'});

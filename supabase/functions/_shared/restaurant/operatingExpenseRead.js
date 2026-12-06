@@ -28,6 +28,7 @@ export const operatingExpenseRead=readContract({
    grain:month?'month':'year',period:month?month.slice(0,7):String(e.year),value:e.total_amount}];
  },
  scope:'Recorded monthly Restaurant Operating Expenses amounts for one authorized outlet and one calendar year or month.',
+ discoveryTerms:['expense','expenses','opex','operating expense','expense breakdown','记录费用','perbelanjaan'],
  discoveryPhrases:['restaurant operating expenses','outlet operating expenses','opex','perbelanjaan operasi','运营费用','營運費用'],
  queryIntent(prompt){
   if(subject.test(prompt)&&!accounting.test(prompt))return 'recorded_operating_expenses';

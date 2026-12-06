@@ -49,7 +49,7 @@ const purchaseComparisonRead=readContract({
  scope:'One authorized Restaurant outlet and reporting year, with the original Sales Input, Purchase Input, Sales Channels, Suppliers, Tax Settings and Operating Expenses permission checks.',
  discoveryPhrases:['purchase comparison','monthly supplier purchases','annual supplier purchases','purchases by month','supplier spend','supplier mix','purchase performance','purchasing performance','每月供应商采购','每個月的採購','采购对比','pembelian bulanan','belian mengikut bulan'],
  queryIntent:prompt=>supplierPurchaseIntent(prompt)==='supplier_year'?'recorded_purchases_by_month':null,
- resolveAnalyticalQuery:true,prepareArguments:prepareRecordedPurchases,followUp:followRecordedPurchases,
+ annualMode:'supplier_year',resolveAnalyticalQuery:true,prepareArguments:prepareRecordedPurchases,followUp:followRecordedPurchases,
  resumeYear:(wording,args,year)=>args&&['supplier_year','supplier_month'].includes(args.mode)?{...args,month:year+args.month.slice(4)}:prepareRecordedPurchases(wording+' '+year),
  narrowerReads:{recorded_purchases_by_month:['read_purchase_records']},
  answerAmounts:purchaseAnswerAmounts,format:formatSupplierPurchases,

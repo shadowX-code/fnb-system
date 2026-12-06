@@ -151,6 +151,14 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
  };
  return {
   describe,
+  // Required single-month contracts cannot establish a year. Offer them
+  // again after a result supplies an authorized month for a drill-down.
+  permitsInitialRead(operation){
+   const windows=explicitPeriods(wording,null,now);
+   const fields=operation.tool.parameters.properties;
+   if(windows.length!==1||windows[0].month||!fields.month)return true;
+   return Boolean(operation.annualMode||fields.year&&fields.month.type.includes('null'));
+  },
   async missingOutlets(evidence){
    if(!outlets||!evidence.length)return [];
    const requested=namedOutlets(await outlets,wording);
@@ -298,11 +306,13 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
        if(comparison)resolved.comparison_period=period(comparison.year,comparison.month);
       }
      }else if(properties.month){
-      if(!selected.month&&!String(result.mode||'').endsWith('_year')&&result.mode!=='supplier_totals')
+      if(!selected.month&&operation.annualMode&&adaptive)result.mode=operation.annualMode;
+      const annualField=!selected.month&&properties.year&&properties.month.type.includes('null');
+      if(!selected.month&&!annualField&&(!operation.annualMode||result.mode!==operation.annualMode))
        throw new AssistantError('period_scope_required',409);
       if(selected.month&&!comparison.test(text)&&result.mode?.endsWith('_year')&&properties.mode?.enum?.includes('supplier_month'))
        result.mode='supplier_month';
-      result.month=selected.month?selected.from:dateParts(selected.year,1,1);
+      result.month=annualField?null:selected.month?selected.from:dateParts(selected.year,1,1);
      }
      if(properties.from&&properties.to){result.from=selected.from;result.to=selected.to;}
      resolved.period=selected;

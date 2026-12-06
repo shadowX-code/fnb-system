@@ -152,7 +152,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   const prior=confirmed.slice(0,confirmed.length-(attempts.at(-1)?.evidence_id?1:0));
   const facts=(lean?confirmed:prior).map((item,i)=>observation(item,i,claim.prompt));
   const preferred=lastDiscovery?.operations?.map(op=>op.operation)||[];
-  const offered=[...new Set([...preferred,...catalog.keys()])].map(id=>catalog.get(id)).filter(Boolean).slice(0,5);
+  const eligible=id=>confirmed.length||business.permitsInitialRead?.(id,scopeContext)!==false;
+  const offered=[...new Set([...preferred,...catalog.keys()])].filter(eligible).map(id=>catalog.get(id)).filter(Boolean).slice(0,5);
   const state={...(scopeHint&&followUp?{verified_scope:scopeHint}:{}),...(historical.length?{historical_pointers:historical}:{}),...(facts.length?{observations:facts}:{}),
    ...(attempts.length?{checked:attempts.map(x=>[x.operation,x.status,x.evidence_id])}:{}),
    ...(semantics.length&&(!exchanges.length||!confirmed.length)?{definitions:semantics.slice(0,2).map(topicBrief)}:{}),
@@ -399,7 +400,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     if(stopReason==='investigation_limit'&&assessment.stop==='sufficient'&&assessment.findings?.length&&!assessment.unknowns?.length)stopReason=null;
     if(assessment.stop!=='sufficient'||assessment.unknowns?.length)stopReason??=assessment.stop==='sufficient'?'unresolved_evidence':assessment.stop;
     if(!assessment.findings?.length&&assessment.stop==='sufficient')stopReason??='unresolved_evidence';
-    if(!confirmed.length&&(!assessment.clarification||assessment.stop!=='clarification'))reply=unverifiedReadReply(claim.prompt);
+    if(!confirmed.length&&(!assessment.clarification||assessment.stop!=='clarification'))reply=attempts.some(a=>a.status==='unresolved_scope')?
+     partial('unresolved_scope'):unverifiedReadReply(claim.prompt);
     if(!reply&&confirmed.length)reply=partial(stopReason||'unresolved_evidence');
    }
    const partialGoal=goal?.some(step=>!step.tool||steps.get(step.operation)?.outcome!=='SUCCESS');
@@ -438,7 +440,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     const compared=new Set(amountReview?.coveredEvidence);
     const verified=confirmed.filter(e=>outcomeFor(e)==='SUCCESS'&&!compared.has(e)).map(e=>{
      const wording=goal?.find(step=>step.operation===e.capability)?.wording||claim.prompt;
-     return business.format?.(e.capability,e,wording)||business.format?.(e.capability,e,'')||sourcedResultSummary(e,claim.prompt);
+     return business.formatPartial?.(e.capability,e,wording)||business.format?.(e.capability,e,wording)||business.format?.(e.capability,e,'')||sourcedResultSummary(e,claim.prompt);
     });
     const answer=amountReview?.comparisons?formatMonetaryComparisons(amountReview,claim.prompt,{recommend:analytical}):
      /\p{Script=Han}/u.test(claim.prompt)?'无法核实回复中的金额。':/\b(?:berapa|jumlah|kos)\b/iu.test(claim.prompt)?'Amaun dalam jawapan tidak dapat disahkan.':'The amount in the proposed answer could not be verified.';

@@ -297,3 +297,15 @@ test('a proposed explanation needs an evidence-led alternative check and current
  assert.throws(()=>answer({...claim,findings:[facts('An invented earlier result.',[-1])]},[]),{code:'provider_reply_invalid'});
  assert.equal(answer({...claim,findings:[facts('The loss was caused by a staffing issue.',[1])]},[]),'');
 });
+
+test('a calendar year offers compatible contracts before any single-month drill-down',async()=>{
+ const f=fixture(),prompt='Review purchasing at JYMT Kopitiam across 2026.';
+ const scope=f.business.turnScope(prompt);
+ assert.equal(scope.permitsInitialRead(assistantQuery(purchases)),false);
+ assert.equal(scope.permitsInitialRead(assistantQuery(purchaseYear)),true);
+ assert.equal(scope.permitsInitialRead(assistantQuery(finance)),false);
+ const options={prompt,adaptive:true,scopeContext:scope};
+ const result=await f.business.execute(purchaseYear,{outlet_id:jymt.id,mode:'supplier_month',month:'2026-05-01'},undefined,options);
+ assert.equal(result.requested_scope.mode,'supplier_year');
+ await assert.rejects(f.business.execute(purchases,{outlet_id:jymt.id,mode:'supplier_totals',month:'2026-01-01'},undefined,options),{code:'period_scope_required'});
+});
