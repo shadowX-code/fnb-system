@@ -4,7 +4,7 @@ import {exactName} from './entityResolution.js';
 // A domain supplies the fixed table or table-valued RPC, fields, date and name-column mapping.
 // The count and pages use exactly the same scoped query. No submitted value
 // can choose the source table, requested columns or PostgREST operator.
-export function recordPageRead({id,module_id,label,permission,source,scope,table,rpc,rpcArguments,fields,filters={},dateField,dateWindow=false,order=[{key:'id'}],calendarMonth=false,outletScope=false,description}){
+export function recordPageRead({id,module_id,label,permission,source,scope,table,rpc,rpcArguments,fields,filters={},dateField,dateWindow=false,order=[{key:'id'}],calendarMonth=false,outletScope=false,description,analysisRelationships}){
  const optionalName={type:'string',nullable:true,maxLength:120};
  const properties=Object.fromEntries(Object.keys(filters).map(key=>[key,optionalName]));
  if(dateField)Object.assign(properties,{from:{...date,nullable:true},to:{...date,nullable:true}});
@@ -39,6 +39,6 @@ export function recordPageRead({id,module_id,label,permission,source,scope,table
    pagination:'Exact count of matching records; stable pages of 20. Row quantities and amounts are not aggregate totals.',
    semantics:{entities:[label,...(outletScope?['outlet']:[])],time:calendarMonth?'Selected source calendar month.':
     dateWindow?'Requested source period in the canonical local calendar.':dateField?'Optional inclusive date range on the recorded '+dateField.replaceAll('_',' ')+'.':'Current register as recorded.',
-    relationships:[scope],metrics:{entry_count:{field:'total_matching',unit:'records',definition:'All matching '+label+' records before paging.'}}}},
+    relationships:[scope],...(analysisRelationships?{analysis_relationships:analysisRelationships}:{}),metrics:{entry_count:{field:'total_matching',unit:'records',definition:'All matching '+label+' records before paging.'}}}},
  });
 }

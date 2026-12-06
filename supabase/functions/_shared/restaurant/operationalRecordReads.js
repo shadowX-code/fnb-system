@@ -2,6 +2,14 @@ import {recordPageRead} from '../assistant/recordPageRead.js';
 
 export const salesInputRead=recordPageRead({outletScope:true,scope:'One authorized Restaurant outlet under current user permission and RLS.',
  id:'read_sales_records',module_id:'sales-input',permission:'sales_input.view',label:'monthly sales input entries',
+ analysisRelationships:{sales_reporting:{
+  title:'Sales Input to operational Revenue',terms:['sales input','recorded sales','net sales','sales channel adjustments'],
+  definition:'Sales Input records signed channel amounts. Reporting owns net operational Revenue after applicable recorded adjustments.',
+  grain:'One signed sales entry or outlet × reporting month',dimensions:['outlet','calendar_month','sales_channel','currency'],
+  time_basis:'Recorded calendar month',basis:'recorded_sales_inputs',
+  dependencies:[{role:'Net operational Revenue',operation:'read_operational_financials',mode:'financials',join:'Match outlet, calendar month, currency and channel coverage.'}],
+  limitations:'A bounded list of sales values or empty page cannot establish net monthly Revenue.',
+ }},
  table:'sales_records',source:'/restaurant/sales/input',calendarMonth:true,filters:{channel:'channel_name'},
  fields:['id','outlet_id','year','month','channel_id','channel_name','amount','updated_at'],
  description:'An optional channel selects the exact recorded channel label. Amount is the recorded signed MYR entry, not monthly revenue. Reporting owns revenue and Sales Comparison owns gross/net channel breakdowns.'});

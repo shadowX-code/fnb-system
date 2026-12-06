@@ -1,3 +1,4 @@
+import {rawMovementRelationship} from './productionSemantics.js';
 import { countedRows, date, invalidArgument, page, readContract } from '../assistant/readContract.js';
 import { packagingTypeLabel } from './packagingUnit.js';
 import { exactName } from '../assistant/entityResolution.js';
@@ -86,6 +87,7 @@ function movementRead({ raw, id, module_id, label, rpc }) {
       aggregates: 'complete_filtered_scope', pagination: 'Exact filtered movement count; stable pages of 20 by movement date, posted time and identity.',
       semantics: { entities: [label, 'batch', 'business reference'], time: 'Recorded movement date, inclusive; latest movement first.',
         relationships: ['Each movement belongs to one stock item. Reference and batch fields identify the recorded source.'],
+        ...(raw?{analysis_relationships:{raw_movement_and_receiving:rawMovementRelationship}}:{}),
         metrics: {
           movement_count: { field: 'total_matching', unit: 'records', definition: 'Count of posted records matching all selected ledger filters.' },
           posted_quantity: { field: 'rows[].quantity', unit_field: 'rows[].quantity_unit', definition: 'Signed quantity for the event, in packaging units for finished goods and the recorded material unit for raw materials.' },

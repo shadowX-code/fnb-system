@@ -1,3 +1,4 @@
+import {materialBalanceAnalysis} from './productionSemantics.js';
 import {readContract, page} from '../assistant/readContract.js';
 import {AssistantError} from '../assistantError.js';
 import {loadStockCatalogue, rawMaterialStockStatus, stockPage, stockQueryFields, stockSku, stockUnit, validateRecordedStockUnit, validateStockQuery} from './stockCatalogue.js';
@@ -25,7 +26,7 @@ export const rawMaterialRead=readContract({
   relationships:['Each material has a recorded stock unit and its own minimum.'],
   metrics:{
    material_count:{field:'total_matching',unit:'materials',definition:'Material records matching all requested filters.'},
-   recorded_balance:{field:'rows[].current_balance',unit_field:'rows[].uom',definition:'Current master balance of one material. Compare only within the same unit.'},
+   recorded_balance:{field:'rows[].current_balance',unit_field:'rows[].uom',definition:'Current master balance of one material. Compare only within the same unit.',analysis:materialBalanceAnalysis},
    low_stock_count:{field:'low_stock_count',unit:'materials',definition:'Positive balance at or below a positive minimum. Zero or negative is out of stock.'},
   }},queryKinds:['summary','count','list','search','detail','filter','rank'],authority:'factory_get_master_id_snapshot + factory_raw_materials',
   fields:stockFields.split(','),aggregates:'complete_filtered_scope',pagination:'Complete identity-checked catalogue (up to 1000 records), paginated at 20 after filtering and ranking.',

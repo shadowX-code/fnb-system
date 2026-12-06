@@ -13,6 +13,10 @@ export function evidenceStatus(evidence){
  if(outcome==='NO_MATCH')return 'no_match';
  if(outcome==='AMBIGUOUS')return 'unresolved_scope';
  if(outcome!=='SUCCESS')return outcome==='UNAUTHORIZED'?'denied':'unavailable';
+ if(evidence.metric_evidence?.length){
+  if(evidence.metric_comparison_error||evidence.metric_evidence.some(entry=>entry.status!=='available'))return 'partial_coverage';
+  return 'verified';
+ }
  const measures=Object.values(evidence.report?.financials||{});
  if(evidence.closing_stock?.status==='unavailable'||measures.length&&measures.every(value=>value?.presence==='missing'))return 'missing_data';
  if(evidence.closing_stock?.status==='partial'||evidence.period_complete===false||measures.some(value=>value?.presence==='missing'||value?.presence==='partial'))return 'partial_coverage';
@@ -39,7 +43,6 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
  }).filter(Boolean);
  const lastError=[...attempts].reverse().find(a=>a.code&&a.operation!=='find_business_queries');
  const why=lastError&&businessFailureReply(lastError.outcome,prompt,lastError.code);
- const missingMeasure=business.answerLimitation?.(prompt);
  const coverage=confirmed.some(item=>['partial_coverage','missing_data'].includes(evidenceStatus(item)))&&{
   en:'Missing records do not establish zero activity or a cause.',
   zh:'缺少记录不能证明没有发生业务活动，也不能证明原因。',
@@ -51,7 +54,7 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
   ms:'Tiada rekod sepadan hanya terpakai kepada penapis yang disemak. Ini tidak mengesahkan bahawa tiada masalah.',
  }[language];
  const outlets=missingOutlets.length&&{en:'No verified result for: ',zh:'尚未核实的门店：',ms:'Tiada hasil yang disahkan untuk: '}[language]+missingOutlets.join(', ')+'.';
- return [summary.length?claimLabel[language].partial:claimLabel[language].none,...summary,missingMeasure,coverage,note,outlets,why].filter(Boolean).join('\n');
+ return [summary.length?claimLabel[language].partial:claimLabel[language].none,...summary,coverage,note,outlets,why].filter(Boolean).join('\n');
 }
 
 export function investigationRecord(attempts,confirmed,reason){

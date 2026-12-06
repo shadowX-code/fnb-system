@@ -108,13 +108,30 @@ test('audit COGS follow-up binds the verified JYMT month and preserves both stoc
  assert.deepEqual(reads.map(a=>[a.p_outlet_id,a.p_year,a.p_month]),[[jymt.id,2026,1],[jymt.id,2025,12]]);
  assert.equal(result.evidence.resolved_scope.outlet.id,jymt.id);
  assert.equal(result.evidence.investigation.reason,'provider_reply_incomplete');
- assert.deepEqual(result.evidence.investigation.steps.map(step=>step.status),['verified']);
+ assert.deepEqual(result.evidence.investigation.steps.map(step=>step.status),['partial_coverage']);
  assert.match(result.reply,/Partial result/);
- assert.match(result.reply,/2,000\.00/);
- assert.equal((result.reply.match(/Published Closing Stock unavailable/g)||[]).length,2);
- assert.match(result.reply,/Inventory-adjusted COGS and its ratio are unavailable/);
+ assert.match(result.reply,/Purchase Ratio 50%/);
+ assert.match(result.reply,/opening stock 2025-12 unpublished, closing stock 2026-01 unpublished/);
+ assert.match(result.reply,/Inventory-adjusted Actual COGS unavailable/);
+ assert.equal(result.evidence.metric_evidence[0].value,null);
  assert.equal(result.input_tokens,null);
  assert(!JSON.stringify(result.evidence).includes(unknown));
+});
+
+test('paraphrased Purchase Ratio carries a verified outlet and switches only the requested month',async()=>{
+ const january=financeReport({p_outlet_id:jymt.id,p_year:2026,p_month:1});
+ const saved={...annual,capability:finance.id,source:finance.source,version:finance.version,report:january,
+  requested_scope:{outlet_id:jymt.id,year:2026,month:1,measure:'purchase_ratio'}};
+ const prompt='What share of revenue went to purchases at that outlet in June?';
+ const {result,reads,payloads}=await conversation(prompt,[
+  ()=>providerReply(call(finance.id,financeArgs,1)),
+  ()=>providerReply(message('The purchase ratio for JYMT in June was 0%.')),
+ ],{history:prior(saved)});
+ assert.deepEqual(reads.map(a=>[a.p_outlet_id,a.p_year,a.p_month]),[[jymt.id,2026,6]]);
+ assert.deepEqual(payloads[0].metric_evidence.map(item=>[item.metric,item.status,item.value]),[['purchase_ratio','missing',null]]);
+ assert.match(result.reply,/JYMT Kopitiam · 2026-06/);
+ assert.match(result.reply,/Purchase Ratio unavailable/);
+ assert.doesNotMatch(result.reply,/0%/);
 });
 
 test('profitability wording discovers Finance and validates both named scopes and explicit June even when one read fails',async()=>{

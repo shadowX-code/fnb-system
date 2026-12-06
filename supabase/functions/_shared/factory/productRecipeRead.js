@@ -1,3 +1,4 @@
+import {jobRecipeRelationship} from './productionSemantics.js';
 import {AssistantError} from '../assistantError.js';
 import {exactName} from '../assistant/entityResolution.js';
 import {countedRows,invalidArgument,page,pick,readContract} from '../assistant/readContract.js';
@@ -106,6 +107,7 @@ export const recipeVersionRead=readContract({
   pagination:'20 rows per page. Grouped projections require a complete snapshot of at most 1,000 visible version headers. Version register pages and counts can use the full filtered register.',
   semantics:{entities:['Factory product recipe','current product standard','recipe version'],time:'Current register; a version status is distinct from the status of a product’s latest version.',
    relationships:['One product group per family, otherwise per SKU. Unlinked legacy records stay separate. Order versions naturally by version, update time and stable identity before filtering the current status.'],
+   analysis_relationships:{job_and_versioned_bom:jobRecipeRelationship},
    metrics:{entry_count:{field:'total_matching',unit:'selected records',definition:'Matching records in the requested measure and status.'},
     product_count:{field:'current_products.total',unit:'products',definition:'Distinct products with a recipe; active means the latest standard is active.'},
     version_count:{field:'recorded_versions.total',unit:'recipe versions',definition:'All saved recipe versions, including superseded versions and versions with a different status than their current product standard.'}}}},

@@ -2,6 +2,8 @@ import {compareOperationalReports} from './operationalComparison.js';
 import {costTrendIntent,costWindows,formatCostTrend,ownsCostMeasureList,readCostTrend} from './costTrend.js';
 import {AssistantError} from '../assistantError.js';
 import {verifyClosingCoverage} from '../restaurant/closingValuation.js';
+import {matchSemanticTopic} from '../assistant/semanticDiscovery.js';
+import {actualCogsEvidence,financeAnalyses,purchaseRatioEvidence} from './reportSemantics.js';
 import {invalidArgument,readContract,uuid} from '../assistant/readContract.js';
 
 const year={type:'number',minimum:2000,maximum:2100};
@@ -11,13 +13,16 @@ const argsFor=(outlet,year,month)=>({p_outlet_id:outlet,p_year:year,p_month:mont
 const financialMeasures={revenue:'Operational revenue',purchase_based_cogs:'Purchase-based cost of goods',
  opex:'Reported operating expenses',net_profit:'Operational management EBITDA'};
 const reportMonth=report=>report.period.year+'-'+String(report.period.month).padStart(2,'0');
-const unsupportedActualCost=/\b(?:inventory[- ]adjusted|stock[- ]adjusted|actual)\s+(?:cogs|cost of (?:goods sold|sales))\b|实际.{0,6}(?:销货成本|銷貨成本)|库存调整.{0,6}成本|kos jualan sebenar/iu;
-export function operationalCostLimitation(prompt=''){
- if(!unsupportedActualCost.test(prompt))return null;
- if(/\p{Script=Han}/u.test(prompt))return '现有报表提供采购口径成本与已发布的期末库存估值。库存调整后的销货成本和比率尚无可验证的指标来源。';
- if(/\b(?:kos|belian|cawangan)\b/iu.test(prompt))return 'Laporan ini menyediakan kos berasaskan belian dan nilai stok penutup yang diterbitkan. Kos jualan terlaras stok dan rasionya belum mempunyai sumber metrik yang disahkan.';
- return 'Inventory-adjusted COGS and its ratio are unavailable from this reporting measure. The available figures use recorded purchases, and published stock valuations have separate coverage.';
-}
+const metricModes=['purchase_ratio','inventory_adjusted_cogs'];
+const selectedMeasure=prompt=>{
+ const modes=metricModes.map(mode=>[mode,matchSemanticTopic(prompt,financeAnalyses[mode].terms)]).filter(([,score])=>score);
+ // An explicit request for the two measures may use both. A mere mention
+ // of COGS alongside Purchase Ratio does not replace the requested ratio.
+ const actual=modes.find(([mode])=>mode==='inventory_adjusted_cogs');
+ if(actual&&actual[1]>4)return actual[0];
+ const usesPurchaseBasis=/\b(?:purchase[- ]based|purchase[- ]basis|operating)\s+cogs\b/iu.test(prompt);
+ return modes.find(([mode])=>mode==='purchase_ratio')?.[0]||(!usesPurchaseBasis?actual?.[0]:null);
+};
 const closingRequest=prompt=>/\b(?:published closing stock|closing stock valuation|month[- ]end stock valuation)\b|月末库存估值|月末庫存估值|nilai stok penutup/iu.test(prompt)&&
  !/\b(?:sales|purchases?|cogs|revenue|profitability|ebitda|opex)\b|营收|營收|采购|採購/iu.test(prompt);
 
@@ -33,6 +38,50 @@ function publishedClosing(report){
  return {...scope,status,amount:amount??null,valued_items:valued??null,total_items:total??null,actual_count_date:entry.actual_count_date??null};
 }
 
+async function stockInput(period,loadReport){
+ try{
+  const {status,...closing}=publishedClosing(await loadReport());
+  return {...closing,status:{unavailable:'unpublished',partial:'incomplete',complete:'available'}[status]};
+ }catch(error){
+  if(!['business_read_unavailable','business_read_denied'].includes(error.code))throw error;
+  return {period,status:'query_failed',amount:null,error:error.code};
+ }
+}
+
+function formatMetricEvidence(e,prompt=''){
+ if(!e.metric_evidence?.length)return null;
+ const zh=/\p{Script=Han}/u.test(prompt),ms=!zh&&/\b(?:kos|belian|cawangan)\b/iu.test(prompt);
+ const labels=zh?{
+  purchase:'采购比率',actual:'库存调整后的实际销货成本',opening:'期初库存',closing:'期末库存',
+  unavailable:'无法核实',missing:'缺少采购或营收记录',incomplete:'采购或营收覆盖不完整',incompatible:'需要正数营收及兼容数据',
+  stock:{available:'已发布',unpublished:'未发布',incomplete:'估值不完整',query_failed:'未能读取'},
+  authority:'该口径需要核对库存估值、适用采购和成本调整。目前没有经过验证的计算来源。',
+ }:ms?{
+  purchase:'Nisbah Belian',actual:'Kos Jualan Terlaras Stok',opening:'stok pembukaan',closing:'stok penutup',
+  unavailable:'tidak dapat disahkan',missing:'rekod belian atau hasil tiada',incomplete:'liputan belian atau hasil tidak lengkap',incompatible:'memerlukan hasil positif dan asas yang serasi',
+  stock:{available:'diterbitkan',unpublished:'belum diterbitkan',incomplete:'penilaian separa',query_failed:'semakan gagal'},
+  authority:'Metrik ini memerlukan penyelarasan penilaian stok, belian layak dan pelarasan kos. Sumber pengiraan yang disahkan belum tersedia.',
+ }:{
+  purchase:'Purchase Ratio',actual:'Inventory-adjusted Actual COGS',opening:'opening stock',closing:'closing stock',
+  unavailable:'unavailable',missing:'purchase or Revenue records are missing',incomplete:'purchase or Revenue coverage is incomplete',incompatible:'requires positive Revenue and compatible inputs',
+  stock:{available:'published',unpublished:'unpublished',incomplete:'incomplete valuation',query_failed:'could not verify'},
+  authority:'Actual COGS requires reconciled inventory valuation, eligible purchases and cost adjustments. FeedX has no verified calculation for that basis.',
+ };
+ const number=new Intl.NumberFormat('en-MY',{maximumFractionDigits:2});
+ const cash=new Intl.NumberFormat('en-MY',{style:'currency',currency:'MYR'});
+ return e.metric_evidence.map(metric=>{
+  const scope=e.report.outlet.name+' · '+reportMonth(metric);
+  if(metric.metric==='purchase_ratio'){
+   const value=metric.status==='available'?number.format(metric.value)+'% ('+metric.inputs.map(input=>cash.format(input.value)).join(' ÷ ')+')':labels.unavailable+' ('+labels[metric.status]+')';
+   return scope+' · '+labels.purchase+' '+value+'.';
+  }
+  const stock=metric.inputs.slice(0,2).map((input,index)=>
+   labels[index?'closing':'opening']+' '+reportMonth(input)+' '+labels.stock[input.status]+
+   (input.valued_items!=null&&input.total_items!=null?' ('+input.valued_items+'/'+input.total_items+')':''));
+  return scope+' · '+labels.actual+' '+labels.unavailable+'. '+stock.join(', ')+'. '+labels.authority;
+ }).concat(e.metric_comparison_error?[zh?'比较月份未能核实。':ms?'Bulan perbandingan tidak dapat disahkan.':'The comparison month could not be verified.']:[]).join('\n');
+}
+
 export const reportRead=readContract({
  answerAmounts(e){
   if(e.cost_trend)return e.cost_trend.months.flatMap(m=>[m.purchase_based_cogs,m.recorded_opex]).filter(Number.isFinite);
@@ -43,7 +92,7 @@ export const reportRead=readContract({
    if(key==='ebitda_contributions_myr'&&value)amounts.push(...Object.values(value));
    else if(key.endsWith('_change_myr'))amounts.push(value);
   }
-  return amounts;
+  return [...amounts,...(e.metric_evidence||[]).flatMap(metric=>metric.inputs.filter(input=>input.status==='available'&&Number.isFinite(input.value)).map(input=>input.value))];
  },
  analysisObservations(e){
   if(e.cost_trend)return e.cost_trend.months.flatMap(m=>[['purchase_based_cogs',financialMeasures.purchase_based_cogs],['recorded_opex',financialMeasures.opex]]
@@ -85,7 +134,8 @@ export const reportRead=readContract({
  discoveryPhrases:['monthly financials','operational financials','operational revenue','outlet profitability','compare profitability','profitability','outlet operating profit','margin gap','operational EBITDA','management EBITDA','management profit','inventory-adjusted COGS','closing stock','closing stock valuation','published closing stock','monthly revenue','operational cost trend','monthly purchase-based COGS and OPEX','trend kos operasi','运营成本趋势','營運成本趨勢','published closing stock value','month-end stock valuation','nilai stok penutup','月末库存估值','hasil bulanan','laporan kewangan bulanan','月度营收','月度營收','月度财务','月度財務'],
  queryIntent:prompt=>closingRequest(prompt)?'closing_stock':costTrendIntent(prompt),
  ownsMeasureList:ownsCostMeasureList,
- explicitMeasure:prompt=>closingRequest(prompt)||costTrendIntent(prompt)||
+ semanticModeForPrompt:prompt=>closingRequest(prompt)||costTrendIntent(prompt)?null:selectedMeasure(prompt),
+ explicitMeasure:prompt=>selectedMeasure(prompt)||closingRequest(prompt)||costTrendIntent(prompt)||
   /\b(?:cogs|profitability|operational financials|revenue|ebitda|opex|purchase ratio)\b/iu.test(prompt),
  relativeComparison(args,prompt,scope){
   if(!['closing_stock','financials'].includes(args.measure)||!/closing stock|库存|庫存|stok penutup/iu.test(prompt)||
@@ -93,14 +143,19 @@ export const reportRead=readContract({
   const previous=new Date(Date.UTC(scope.year,scope.month-2,1));
   return {year:previous.getUTCFullYear(),month:previous.getUTCMonth()+1};
  },
- scopeTextArguments:(args,prompt,intent)=>(Object.hasOwn(costWindows,intent)||intent==='closing_stock'||closingRequest(prompt))&&
-  args&&typeof args==='object'&&!Array.isArray(args)?{...args,measure:closingRequest(prompt)?'closing_stock':intent}:args,
- description:'Read monthly operational revenue, purchase-based costs, recorded operating expenses and management EBITDA. A current month and an earlier comparison month at one outlet also return its Finance performance zone, cost movements and reconciled EBITDA driver contributions when supported. Driver arithmetic does not establish business causation. Set both compare_year and compare_month for a different period at one named outlet, or set both to null for a single report. Use a null outlet only for a single monthly report over the authorized Reporting scope. Preserve unavailable or incomplete values. This is purchase-based COGS. The published closing stock mode supplies separate inventory evidence; inventory-adjusted COGS is not a reported measure. No statutory or cash metrics.',
+ scopeTextArguments(args,prompt,intent){
+  if(!args||typeof args!=='object'||Array.isArray(args))return args;
+  const measure=closingRequest(prompt)?'closing_stock':Object.hasOwn(costWindows,intent)||intent==='closing_stock'?intent:costTrendIntent(prompt)||selectedMeasure(prompt);
+  return measure?{...args,measure}:args;
+ },
+ description:'Read monthly operational revenue, purchase-based costs, recorded operating expenses and management EBITDA. A current month and an earlier comparison month at one outlet also return its Finance performance zone, cost movements and reconciled EBITDA driver contributions when supported. Driver arithmetic does not establish business causation. Set both compare_year and compare_month for a different period at one named outlet, or set both to null for a single report. Use a null outlet only for a single monthly report over the authorized Reporting scope. Preserve unavailable or incomplete values. This is purchase-based COGS. The published closing stock mode supplies separate inventory evidence; the inventory_adjusted_cogs mode checks prerequisites without manufacturing an unsupported Actual COGS value. No statutory or cash metrics.',
  properties:{outlet_id:{...uuid,nullable:true},year,month,compare_year:{...year,nullable:true},compare_month:{...month,nullable:true},
-  measure:{type:'string',enum:['financials','closing_stock',...Object.keys(costWindows)],description:'Use cost_trend_6m or cost_trend_12m for one named outlet and consecutive calendar months ending at year/month. Returns purchase-based COGS and recorded OPEX in MYR; missing values and unclassified labour stay unavailable. Set both comparisons to null. Use closing_stock for published valuation and item coverage; otherwise financials.'}},
+  measure:{type:'string',enum:['financials','closing_stock',...metricModes,...Object.keys(costWindows)],description:'Use cost_trend_6m or cost_trend_12m for one named outlet and consecutive calendar months ending at year/month. Returns purchase-based COGS and recorded OPEX in MYR; missing values and unclassified labour stay unavailable. Set both comparisons to null. Use closing_stock for published valuation and item coverage, purchase_ratio for recorded purchases divided by net Revenue, inventory_adjusted_cogs to verify same-outlet opening/closing publications and distinct purchase-based evidence, and financials for operational EBITDA.'}},
  normalizeArguments:args=>args&&typeof args==='object'&&!Array.isArray(args)
   ?{measure:'financials',compare_year:null,compare_month:null,...args}:args,
  check(args){
+  if(args.measure==='inventory_adjusted_cogs'&&!args.outlet_id)invalidArgument('metric_requires_outlet','outlet_id');
+  if(args.measure==='inventory_adjusted_cogs'&&args.year===year.minimum&&args.month===1)invalidArgument('unsupported_value','year');
   if(Object.hasOwn(costWindows,args.measure)){
    if(!args.outlet_id)invalidArgument('cost_trend_requires_outlet','outlet_id');
    if(args.compare_year!==null||args.compare_month!==null)invalidArgument('cost_trend_has_own_period','measure');
@@ -115,7 +170,13 @@ export const reportRead=readContract({
  rpc,arguments:a=>argsFor(a.outlet_id,a.year,a.month),
  async load(caller,a,signal){
   async function read(y,m,readSignal=signal){
-   const {data,error}=await caller.rpc(rpc,argsFor(a.outlet_id,y,m)).abortSignal(readSignal);
+   let result;
+   try{result=await caller.rpc(rpc,argsFor(a.outlet_id,y,m)).abortSignal(readSignal);}
+   catch{
+    readSignal?.throwIfAborted();
+    throw new AssistantError('business_read_unavailable',503);
+   }
+   const {data,error}=result;
    readSignal?.throwIfAborted();
    if(error?.code==='42501')throw new AssistantError('business_read_denied',403);
    const outlet=data?.outlet;
@@ -130,6 +191,28 @@ export const reportRead=readContract({
    const closing_stock=publishedClosing(report);
    return {closing_stock,...(a.compare_year?{comparison_closing_stock:publishedClosing(await read(a.compare_year,a.compare_month))}:{})};
   }
+  if(metricModes.includes(a.measure)){
+   const secondary=a.compare_year?await read(a.compare_year,a.compare_month).catch(error=>{
+    if(!['business_read_unavailable','business_read_denied'].includes(error.code))throw error;
+    return {error:error.code};
+   }):null;
+   const metric_evidence=[];
+   const reports=[report,secondary].filter(row=>row?.period);
+   for(const current of reports){
+    if(a.measure==='inventory_adjusted_cogs'){
+     const previous=new Date(Date.UTC(current.period.year,current.period.month-2,1));
+     const openingPeriod={year:previous.getUTCFullYear(),month:previous.getUTCMonth()+1};
+     const [opening,closing]=await Promise.all([
+      stockInput(openingPeriod,()=>reports.find(row=>row.period.year===openingPeriod.year&&row.period.month===openingPeriod.month)||read(openingPeriod.year,openingPeriod.month)),
+      stockInput(current.period,()=>current),
+     ]);
+     metric_evidence.push(actualCogsEvidence(current,opening,closing));
+    }
+    metric_evidence.push(purchaseRatioEvidence(current));
+   }
+   return {report,...(secondary?.period?{comparison_report:secondary}:{}),
+    ...(secondary?.error?{metric_comparison_error:secondary.error}:{}),metric_evidence};
+  }
   if(!a.compare_year)return {report};
   const comparison_report=await read(a.compare_year,a.compare_month);
   const currentFollowsComparison = a.year*12+a.month > a.compare_year*12+a.compare_month;
@@ -139,6 +222,7 @@ export const reportRead=readContract({
  },
  project:data=>({...data,limitations:'Operational reporting only. Preserve missing/partial source indicators. A comparison needs recorded values from both periods; missing data is not zero.'}),
  formatEvidence(e,prompt=''){
+  if(e.metric_evidence)return formatMetricEvidence(e,prompt);
   if(!e.report)return null;
   const zh=/\p{Script=Han}/u.test(prompt),ms=!zh&&/\b(?:kos|bulan|cawangan)\b/iu.test(prompt);
   const labels=zh?['营收','采购口径成本','已记录运营费用','管理口径 EBITDA']:
@@ -162,6 +246,7 @@ export const reportRead=readContract({
   }).join('\n');
  },
  format(e,prompt='',options={}){
+  if(e.metric_evidence)return formatMetricEvidence(e,prompt);
   if(e.cost_trend)return formatCostTrend(e.cost_trend,prompt,options);
   if(!e.closing_stock)return null;
   const zh=/\p{Script=Han}/u.test(prompt),ms=!zh&&/\b(?:stok|nilai|berapa|cawangan)\b/iu.test(prompt);
@@ -179,17 +264,19 @@ export const reportRead=readContract({
   entities:['monthly operational report','outlet'],time:'Selected Reporting calendar month; compare the same outlet across explicit months.',
   relationships:['Reporting aggregates the Restaurant sales, purchase and expense authorities within the reporting scope.'],
   metrics:{
+   purchase_ratio:{field:'metric_evidence[].value',unit:'percent',definition:'Monthly recorded purchases as a share of net operational Revenue.',analysis:financeAnalyses.purchase_ratio},
+   inventory_adjusted_cogs:{field:'metric_evidence[].value',unit:'MYR',definition:'Inventory-adjusted cost of goods sold for the month. The READ verifies inputs and reports availability.',analysis:financeAnalyses.inventory_adjusted_cogs},
    revenue:{field:'report.financials.revenue.amount',unit:'MYR',definition:'Recorded sales amount for the reporting scope and month.'},
    purchase_based_cogs:{field:'report.financials.purchase_based_cogs.amount',unit:'MYR',definition:'Purchase-based operational cost. This basis differs from statutory COGS.'},
    operating_expenses:{field:'report.financials.opex.amount',unit:'MYR',definition:'Reported monthly outlet operating expense when the scope has recorded inputs.'},
-   published_closing_value:{field:'closing_stock.amount',unit:'MYR',definition:'Value of published month-end evidence for this scope. Partial covers only valued items; unavailable or wholly unvalued is never zero.'},
-   net_profit:{field:'report.financials.net_profit.amount',unit:'MYR',definition:'Operational management EBITDA, recorded as net_profit for compatibility: revenue less purchase-based costs and recorded operating expenses. Requires complete inputs.'},
-   revenue_growth:{field:'analysis.revenue_growth_percent',unit:'percent',definition:'Current revenue growth relative to complete positive earlier revenue at the same outlet.'},
-   ebitda_margin:{field:'analysis.ebitda_margin_percent',unit:'percent',definition:'Operational EBITDA as a share of complete positive current revenue.'},
+   published_closing_value:{field:'closing_stock.amount',unit:'MYR',definition:'Value of published month-end evidence for this scope. Partial covers only valued items; unavailable or wholly unvalued is never zero.',analysis:financeAnalyses.closing_stock},
+   net_profit:{field:'report.financials.net_profit.amount',unit:'MYR',definition:'Operational management EBITDA, recorded as net_profit for compatibility: revenue less purchase-based costs and recorded operating expenses. Requires complete inputs.',analysis:financeAnalyses.profitability},
+   revenue_growth:{field:'analysis.revenue_growth_percent',unit:'percent',definition:'Current revenue growth relative to complete positive earlier revenue at the same outlet.',analysis:financeAnalyses.revenue_growth},
+   ebitda_margin:{field:'analysis.ebitda_margin_percent',unit:'percent',definition:'Operational EBITDA as a share of complete positive current revenue.',analysis:financeAnalyses.ebitda_margin},
    opex_change:{field:'analysis.recorded_opex_change_myr',unit:'MYR',definition:'Current minus comparison recorded operating expense when both amounts are complete.'},
    purchase_cost_change:{field:'analysis.purchase_based_cogs_change_myr',unit:'MYR',definition:'Current minus comparison posted purchase-based cost when both amounts are complete.'},
    monthly_cost_history:{field:'cost_trend.months',unit:'MYR',definition:'Six or twelve consecutive months of operational purchase-based COGS and recorded OPEX ending at the selected month for one authorized outlet. Missing source figures remain gaps. Labour is not separately classified.'},
-  }},queryKinds:['summary','period_comparison'],authority:rpc,fields:['report','comparison_report','closing_stock','comparison_closing_stock','analysis','analysis_limitation','cost_trend','limitations'],
+  }},queryKinds:['summary','period_comparison'],authority:rpc,fields:['report','comparison_report','closing_stock','comparison_closing_stock','analysis','analysis_limitation','cost_trend','metric_evidence','metric_comparison_error','limitations'],
   aggregates:'source_reported',pagination:'One or two explicit monthly reports, or a complete 6/12-month operational cost window for one outlet. Each measure keeps its own missing flags.',
   unavailable:'Source incompleteness stays unavailable. No audit, statutory or cash-balance authority.'},
 });

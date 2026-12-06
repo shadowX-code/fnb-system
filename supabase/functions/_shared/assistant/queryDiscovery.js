@@ -1,8 +1,9 @@
 import {AssistantError} from '../assistantError.js';
 import {businessSemanticEntry} from './moduleInterface.js';
+import {discoverSemanticTopics} from './semanticDiscovery.js';
 // Transport envelopes over the existing dispatcher, never a second registry or authority.
 export const queryDiscoveryTools=[
- {type:'function',name:'find_business_queries',description:'Find the authorized operation for a FeedX business question. Search with the current user request or a short business resource. Distinguish Master Inventory item types, asset balances, stock movements, Factory raw materials and finished goods. Starts authorized discovery. A fully scoped Voice request may return verified business evidence directly. When discovery_only is present, the result contains schemas, not records.',strict:true,parameters:{type:'object',properties:{search:{type:'string',maxLength:240},page:{type:'integer',minimum:1,maximum:20}},required:['search','page'],additionalProperties:false}},
+ {type:'function',name:'find_business_queries',description:'Find the authorized operation for a FeedX business question. Search with the current user request or a short business resource. Distinguish Master Inventory item types, asset balances, stock movements, Factory raw materials and finished goods. Finds on-demand metric definitions, source relationships and prerequisites when the search matches. Starts authorized discovery. A fully scoped Voice request may return verified business evidence directly. When discovery_only is present, the result contains schemas, not records.',strict:true,parameters:{type:'object',properties:{search:{type:'string',maxLength:240},page:{type:'integer',minimum:1,maximum:20}},required:['search','page'],additionalProperties:false}},
  {type:'function',name:'run_business_query',description:'Invoke one previously discovered operation through the existing authorized dispatcher. arguments_json must encode the exact discovered schema. ACTION prepares a preview only; confirmation remains separate.',strict:true,parameters:{type:'object',properties:{operation:{type:'string',maxLength:100},arguments_json:{type:'string',maxLength:4000}},required:['operation','arguments_json'],additionalProperties:false}}
 ];
 export function isQueryEnvelope(id){return queryDiscoveryTools.some(t=>t.name===id);}
@@ -61,13 +62,28 @@ export function identifyReadOwner(operations,search){
 export function discoverQueries(operations,capabilities,args){
  const available=new Set(capabilities.filter(c=>c.availability==='connected').map(c=>c.id));
  const search=args.search.trim();
- const {matches,preferred}=rankQueries(operations.filter(op=>available.has(op.id)),search,excludeCompetingQueries(operations,search));
+ const avoiding=excludeCompetingQueries(operations,search);
+ const {matches,preferred}=rankQueries(operations.filter(op=>available.has(op.id)),search,avoiding);
+ const analysis_contracts=args.page===1?discoverSemanticTopics(operations,available,search):[];
+ const order=[...new Set([...analysis_contracts.filter(topic=>topic.requested_read).map(topic=>topic.owner),
+  ...matches.slice(0,2).map(match=>match.operation.id),...analysis_contracts.map(topic=>topic.owner),
+  ...analysis_contracts.flatMap(topic=>topic.dependencies.flatMap(dependency=>dependency.operation?[dependency.operation]:[]))])];
+ for(const id of order){
+  const operation=operations.find(item=>item.id===id);
+  if(!matches.some(match=>match.operation.id===id))matches.push({operation,entry:businessSemanticEntry(operation)});
+ }
+ const rank=id=>order.includes(id)?order.indexOf(id):order.length;
+ if(order.length)matches.sort((a,b)=>rank(a.operation.id)-rank(b.operation.id));
  const start=(args.page-1)*8;
  const entries=matches.slice(start,start+8).map(({operation,entry})=>{
   const result={operation:entry.operation,module:entry.owner,kind:entry.kind,description:entry.description,
    parameters:operation.tool.parameters,queries:entry.query,scope:entry.scope};
   if(operation.knowledge)result.source_type=entry.source_type;
-  if(entry.semantics&&entry.operation===preferred)result.semantics=entry.semantics;
+  if(entry.semantics&&entry.operation===preferred){
+   // The legacy summary must not expose dependency IDs from raw domain metadata.
+   const {analysis_relationships,metrics,...summary}=entry.semantics;
+   result.semantics={...summary,metrics:Object.fromEntries(Object.entries(metrics).map(([name,{analysis,...metric}])=>[name,metric]))};
+  }
   return result;
  });
  const selected=entries.find(entry=>entry.operation===preferred);
@@ -76,6 +92,7 @@ export function discoverQueries(operations,capabilities,args){
   : entries.length?{kind:'select_match'}:{kind:'refine_search'};
  return {discovery_only:true,not_business_evidence:true,total_operations:matches.length,page:args.page,has_more:matches.length>start+8,
   preferred_operation:selected?.operation||null,operations:entries,next_step:handoff,
+  ...(analysis_contracts.length?{analysis_contracts}:{}),
   instruction:handoff.kind==='read'?'Use the returned schema with run_business_query before giving business figures. If required scope is missing, ask for it. This source is available through the runner even when its name is absent from the installed tools.'
    :handoff.kind==='select_match'?'These are available operations, not business results. Use run_business_query with a matching schema. If the requested scope is ambiguous, ask one clarification.'
    :'No operation matched this search or page. Make at most one distinct retry using the resource or module name on its first page. If it still fails, say the source could not be verified. No business source was queried. Do not report missing records, zero or permission denial.'};

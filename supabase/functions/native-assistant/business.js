@@ -1,3 +1,4 @@
+import {discoverSemanticTopics} from '../_shared/assistant/semanticDiscovery.js';
 import {createInvestigationScope} from './investigationScope.js';
 import {resumeScopedTask} from './taskResume.js';
 import {queryDiscoveryTools,isQueryEnvelope,queryEnvelopeArguments,discoverQueries,excludeCompetingQueries,identifyReadOwner} from '../_shared/assistant/queryDiscovery.js';
@@ -19,7 +20,7 @@ import {peoplePlatformReads} from '../_shared/people/platformReads.js';
 import {financePlatformReads} from '../_shared/finance/platformReads.js';
 import {draftAction,captionAction} from '../_shared/marketing/draftAction.js';
 import {plannerRead} from '../_shared/marketing/plannerRead.js';
-import {operationalCostLimitation,reportRead} from '../_shared/finance/reportRead.js';
+import {reportRead} from '../_shared/finance/reportRead.js';
 import {leaveRead} from '../_shared/crew/leaveRead.js';
 import {employmentRead} from '../_shared/people/employmentRead.js';
 import {cleaningRead} from '../_shared/factory/cleaningRead.js';
@@ -257,8 +258,13 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   preferredVoiceTools:operations.filter(operation=>operation.prepareArguments&&planFor(operation)?.tool).map(queryTool),
   analyze:evidences=>operationalAnalysis(evidences,assistantQuery),
   groundedRecommendation,
-  ...(evidenceAccess?{answerLimitation:operationalCostLimitation}:{}),
-  validAnswerAmounts:(reply,evidences)=>verifiedAnswerAmounts(reply,evidences,assistantQuery),
+  async semanticContext(prompt){
+   if(typeof prompt!=='string'||!prompt.trim())return [];
+   const current=loadConfig?await loadConfig():config||{};
+   const connected=new Set(businessCapabilities(current,access||{}).filter(row=>row.availability==='connected').map(row=>row.id));
+   return discoverSemanticTopics(queryOperations,connected,prompt.slice(0,240),{includeSources:false});
+  },
+  validAnswerAmounts:(reply,evidences,options)=>verifiedAnswerAmounts(reply,evidences,assistantQuery,options),
   planGoal,
   planTurn,
   turnScope:evidenceAccess?(prompt,history,signal)=>createInvestigationScope(prompt,{history,caller,signal}):undefined,
@@ -323,7 +329,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
      const knownSearch=typeof prompt==='string'&&prompt.trim()?prompt.trim().slice(0,240):null;
      const transcriptResult=!plan&&knownSearch&&parsed.page===1?discoveryRows(candidates,available,{search:knownSearch,page:1}):null;
      const toolResult=discoveryRows(candidates,available,plan?{search:plan.operation,page:1}:parsed);
-     const useTranscript=transcriptResult&&(transcriptResult.preferred_operation||!toolResult.operations.length&&transcriptResult.operations.length);
+     const useTranscript=transcriptResult&&(transcriptResult.analysis_contracts?.length||transcriptResult.preferred_operation||!toolResult.operations.length&&transcriptResult.operations.length);
      const hint=!requestedUnavailable&&!useTranscript&&!toolResult.operations.length?await scopeContext?.describe():null;
      const previous=hint?.owner&&parsed.page===1?discoveryRows(candidates,available,{search:hint.owner,page:1}):null;
      // A prior owner may help the model search again. It is never a preferred

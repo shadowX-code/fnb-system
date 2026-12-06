@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-12-06 — Native Assistant Business Semantic Layer
+
+Staging Phase 2 adds domain-owned analytical metadata to the existing READ contracts and serves matching definitions and authorized source relationships on demand. Finance distinguishes Purchase Ratio, published stock prerequisites and operational profitability. Factory discovery links the movement ledger, receiving, material balance, jobs and BOM with explicit coverage limits. Testing uses the canonical Staging environment. No temporary environments were created. [Business Semantic Layer](docs/architecture/trusted-authorities.md#business-semantic-layer)
+
 ## 2026-12-06 — Native Assistant context and evidence reliability
 
 Staging Native Assistant binds verified scope across follow-ups, preserves authorized reads after incomplete synthesis, and distinguishes exact empty results from scope, query and coverage failures. Current permission and outlet/Brand visibility govern retained evidence. [Native Assistant authority](docs/architecture/trusted-authorities.md#bound-context-and-retained-evidence)

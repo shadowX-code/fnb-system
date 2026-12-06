@@ -4,9 +4,12 @@ import crypto from 'node:crypto';
 import {operations,queryTool} from '../supabase/functions/native-assistant/business.js';
 import {moduleCoverage} from './assistantBusinessMatrix.mjs';
 import {adminModuleBinding,boundDomainFiles,domainSqlNames,readBindingSignature,referencedPublicFunctions,registeredRouteBindings} from './assistantModuleSources.mjs';
+import {semanticTopics} from '../supabase/functions/_shared/assistant/semanticDiscovery.js';
 import {systemGuidance} from '../supabase/functions/_shared/assistant/systemGuidance.js';
 import {scenarios,assertScenarioContracts} from '../qa/staging/nativeAssistantCertification.mjs';
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
+const hasText=value=>typeof value==='string'&&value.trim().length>0;
+const textList=value=>Array.isArray(value)&&value.length>0&&value.every(hasText);
 const serialize=value=>JSON.stringify(value,(_k,v)=>typeof v==='function'?v.toString():v);
 function walk(dir){return fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(dir,e.name)):[path.join(dir,e.name)]);}
 const domainFiles=walk('supabase/functions/_shared').filter(p=>/\/(people|factory|crew|finance|restaurant|marketing|assistant)\//.test(p)&&p.endsWith('.js'));
@@ -43,6 +46,18 @@ for(const o of operations){
   for(const [name,metric] of Object.entries(semantics.metrics)){
    if(!metric.field||!metric.definition||Boolean(metric.unit)===Boolean(metric.unit_field))
     throw Error(`Missing metric evidence, definition or unit contract: ${o.id} / ${name}`);
+  }
+ }
+ for(const topic of semanticTopics(o)){
+  if(![topic.title,topic.definition,topic.grain,topic.time_basis,topic.basis,topic.limitations].every(hasText)||
+   !textList(topic.terms)||!textList(topic.dimensions)||!Array.isArray(topic.dependencies)||!topic.dependencies.length||
+   topic.kind==='metric'&&!hasText(topic.formula)||topic.mode&&!o.properties.measure?.enum.includes(topic.mode))
+   throw Error(`Incomplete analytical contract: ${o.id} / ${topic.key}`);
+  for(const dependency of topic.dependencies){
+   const target=operations.find(candidate=>candidate.id===dependency.operation);
+   const modes=[...target?.properties?.mode?.enum||[],...target?.properties?.measure?.enum||[]];
+   if(target?.kind!=='READ'||!hasText(dependency.role)||!hasText(dependency.join)||dependency.mode&&!modes.includes(dependency.mode))
+    throw Error(`Invalid analytical READ path: ${o.id} / ${topic.key} → ${dependency.operation}`);
   }
  }
  if(o.knowledge&&(o.kind!=='READ'||o.knowledge.type!=='managed_knowledge'||!o.knowledge.owner||!o.knowledge.authority||
@@ -82,7 +97,7 @@ const current={
   reads:direct.map(op=>op.id),shared:shared.map(op=>op.id),actions:actions.map(op=>op.id),
   scenarios:Object.entries(scenarios).filter(([,scenario])=>scenario.operations.some(id=>[...direct,...shared].some(op=>op.id===id))),
  }))])),
- operations:Object.fromEntries(operations.map(o=>[o.id,hash(serialize({interface:o.moduleInterface,tool:queryTool(o),discovery:o.discoveryPhrases,discoveryTerms:o.discoveryTerms,discoveryFamily:o.discoveryFamily,intent:o.queryIntent,prepare:o.prepareArguments,resumeYear:o.resumeYear,textScope:o.scopeTextArguments,retainedPermissions:o.retainedPermissions,explicitMeasure:o.explicitMeasure,relativeComparison:o.relativeComparison,load:o.load,query:o.query,rpc:o.rpc,arguments:o.arguments,project:o.project,check:o.check,normalize:o.normalizeArguments,policyGroup:o.policyGroup,execute:o.execute,authorize:o.authorized}))])),
+ operations:Object.fromEntries(operations.map(o=>[o.id,hash(serialize({interface:o.moduleInterface,tool:queryTool(o),discovery:o.discoveryPhrases,discoveryTerms:o.discoveryTerms,discoveryFamily:o.discoveryFamily,intent:o.queryIntent,prepare:o.prepareArguments,resumeYear:o.resumeYear,textScope:o.scopeTextArguments,semanticMode:o.semanticModeForPrompt,retainedPermissions:o.retainedPermissions,explicitMeasure:o.explicitMeasure,relativeComparison:o.relativeComparison,load:o.load,query:o.query,rpc:o.rpc,arguments:o.arguments,project:o.project,check:o.check,normalize:o.normalizeArguments,policyGroup:o.policyGroup,execute:o.execute,authorize:o.authorized}))])),
  sources:Object.fromEntries([...new Set([...domainFiles,...consumers,...fixed,...paritySources,...dataOwners,
   'src/app/routeOwnership.js','src/app/routes.jsx','scripts/assistantModuleSources.mjs',
   'supabase/functions/_shared/assistant/operationalGuidance.json',...walk('docs/domains').filter(p=>p.endsWith('.md')),

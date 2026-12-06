@@ -85,8 +85,9 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   ['find_business_queries','run_business_query',measured.operation].includes(tool.name)));
  const usesDiscovery=configuredTools.some(tool=>tool.name==='find_business_queries');
  const analytical=claim.kind==='turn'&&asksForAnalysis(claim.prompt);
- const answerLimitation=business?.answerLimitation?.(claim.prompt);
- const empirical=analytical||asksForMeasure(claim.prompt)||
+ const semantics=claim.kind==='turn'&&!recall?await business?.semanticContext?.(claim.prompt)||[]:[];
+ const requestedMetric=semantics.find(topic=>topic.requested_read);
+ const empirical=analytical||Boolean(requestedMetric)||asksForMeasure(claim.prompt)||
   /\b(?:compare|verify|check|find|report|show)\b|核实|核實|比较|比較|semak|bandingkan/iu.test(claim.prompt);
 
  const promptTools=goal?goal.flatMap(step=>step.tool?[step.tool]:[]):plan?.tool?[plan.tool]:usesDiscovery||analytical||scopeContext&&empirical?business?.toolsForPrompt?.(claim.prompt,excluded)||[]:[];
@@ -126,7 +127,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    (plan?' Use the selected canonical operation. Translate item descriptions for lookup when necessary; use the current utterance and never guess identifiers or infer an alternate outlet.':'')+
    contextInstructions(sourceTurn&&!recall?undefined:claim.assembled)+memoryContext(claim.memory)+
    (scopeHint?' Verified prior scope for a follow-up (fresh evidence still required): '+JSON.stringify(scopeHint)+'. Preserve it unless the current user changed it. Never invent source identifiers or dates.':'')+
-   (answerLimitation?' Unavailable measure: '+answerLimitation:'')+
+   (semantics.length?' Matched domain definitions and source relationships (metadata only): '+JSON.stringify(semantics)+
+    '. For analysis resolve the metric basis, verify its required inputs with their authorized reads, compare only compatible scope and coverage, and distinguish arithmetic from demonstrated causes.':'')+
    ' A zero filtered record count describes only that query. It cannot support absence of stock, receipts, business activity, or a problem outside the verified filters.',
    input:[...previous,current,...exchanges],max_output_tokens:remaining,store:false,...(offered.length?{tools:offered,tool_choice:choice,parallel_tool_calls:false}:{})};
  };
@@ -282,7 +284,10 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    }
    const result=confirmed.find(item=>item.capability===plan?.operation);
    const single=!partialGoal&&confirmed.length===1?confirmed[0]:null;
-   const candidate=result&&planned&&(!scopeContext||!analytical||result.cost_trend)&&business?.format?.(result.capability,result,claim.prompt)||
+   const metricResults=confirmed.filter(item=>item.metric_evidence?.length);
+   const metricAnswer=metricResults.length&&confirmed.map(item=>
+    business?.format?.(item.capability,item,claim.prompt)||sourcedResultSummary(item,claim.prompt)).filter(Boolean).join('\n');
+   const candidate=metricAnswer||result&&planned&&(!scopeContext||!analytical||result.cost_trend)&&business?.format?.(result.capability,result,claim.prompt)||
     single&&business?.formatFollowUpAnswer?.(single.capability,single,claim.prompt);
    const formatted=candidate&&!exposesExecution(candidate,claim.prompt)?candidate:null;
    if(formatted)reply=formatted;
@@ -297,7 +302,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
      reply=[reason,lastOutcome==='UNAUTHORIZED'&&lastDiscovery?.answer_hint].filter(Boolean).join(' ');
     }
    }
-   const amountReview=!partialGoal&&!formatted?business?.validAnswerAmounts?.(reply,confirmed):null;
+   const amountReview=!partialGoal&&!formatted?business?.validAnswerAmounts?.(reply,confirmed,{compare:analytical&&semantics.some(topic=>topic.comparison)}):null;
    if(amountReview===false||amountReview?.comparisons){
     const compared=new Set(amountReview?.coveredEvidence);
     const verified=confirmed.filter(e=>outcomeFor(e)==='SUCCESS'&&!compared.has(e)).map(e=>{
@@ -308,7 +313,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
      /\p{Script=Han}/u.test(claim.prompt)?'无法核实回复中的金额。':/\b(?:berapa|jumlah|kos)\b/iu.test(claim.prompt)?'Amaun dalam jawapan tidak dapat disahkan.':'The amount in the proposed answer could not be verified.';
     reply=[answer,...verified].join('\n');
    }
-   if(analytical&&!partialGoal&&!workflow){
+   if(analytical&&!partialGoal&&!workflow&&!metricAnswer){
     reply=business?.groundedRecommendation?.(confirmed,claim.prompt,goal)||reply;
    }
    if(workflow&&guide&&(workflowFailure||!confirmed.some(e=>e.capability===guide.name&&e.knowledge?.citations?.length))){
@@ -332,11 +337,13 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    const empty=confirmed.some(item=>['verified_zero','no_match','empty_projection'].includes(evidenceStatus(item)));
    const incompleteCoverage=confirmed.some(item=>['partial_coverage','missing_data'].includes(evidenceStatus(item)));
    const missingOutlets=await scopeContext?.missingOutlets(confirmed)||[];
-   const reason=answerLimitation?'unsupported_measure':missingOutlets.length?'incomplete_scope':unrecovered?'source_unavailable':scopeContext&&analytical&&empty?'unverified_empty':
+   const incompleteMetric=confirmed.some(item=>item.metric_comparison_error||item.metric_evidence?.some(entry=>entry.status!=='available'));
+   const missingMetric=requestedMetric&&!metricResults.some(result=>result.metric_evidence.some(entry=>entry.metric===requestedMetric.key));
+   if(missingMetric)reply=confirmed.length?partial('missing_metric'):unverifiedReadReply(claim.prompt);
+   const reason=missingMetric?'missing_metric':incompleteMetric?'incomplete_coverage':missingOutlets.length?'incomplete_scope':unrecovered?'source_unavailable':scopeContext&&analytical&&empty?'unverified_empty':
     scopeContext&&empirical&&incompleteCoverage?'incomplete_coverage':partialGoal?'incomplete_goal':!confirmed.length&&attempts.length?'source_unavailable':null;
-   if(reason&&confirmed.length&&scopeContext&&(answerLimitation||missingOutlets.length||unrecovered||analytical&&empty||empirical&&incompleteCoverage))
+   if(!missingMetric&&reason&&confirmed.length&&scopeContext&&(incompleteMetric||missingOutlets.length||unrecovered||analytical&&empty||empirical&&incompleteCoverage))
     reply=partial(reason,missingOutlets);
-   if(answerLimitation&&!confirmed.length)reply=[reply,answerLimitation].join('\n');
    await metadata(reason);
    return {reply,input_tokens:inputTokens,output_tokens:outputTokens,latency_ms:Date.now()-started};
   }

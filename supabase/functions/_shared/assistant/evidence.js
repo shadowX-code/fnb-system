@@ -106,7 +106,7 @@ export function operationalAnalysis(evidences,lookup) {
 // A backstop for explicit currency figures, not a certification of free-form prose.
 // For comparable amounts return the scoped observations; checking an unordered
 // set of numbers cannot tell which period or outlet a sentence assigned them to.
-export function verifiedAnswerAmounts(reply,evidences,lookup) {
+export function verifiedAnswerAmounts(reply,evidences,lookup,{compare=false}={}) {
  const text=reply.replace(/(?<=\d)[\u00a0\u202f](?=\d{3}(?:\D|$))/gu,'').normalize('NFKC').replaceAll('**','').replaceAll('−','-');
  const amount=/[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/g.source;
  const gap='\\p{Zs}*';
@@ -116,7 +116,7 @@ export function verifiedAnswerAmounts(reply,evidences,lookup) {
  const prefix='(?:\\b(?:MYR|RM)|令吉|马币|馬幣)';
  const suffix='(?:(?:MYR|RM)\\b(?!'+gap+'[+-]?\\d)|ringgit\\b|令吉|马币|馬幣)';
  const claims=[...text.matchAll(new RegExp('(?:'+prefix+gap+digits+'|'+digits+gap+suffix+')','giu'))];
- if(!claims.length||!evidences.length)return null;
+ if((!claims.length&&!compare)||!evidences.length)return null;
  const supported=[];
  let monetary=false;
  for(const e of evidences) {
@@ -126,7 +126,7 @@ export function verifiedAnswerAmounts(reply,evidences,lookup) {
   if(owner.answerAmounts) {
    monetary=true;
    supported.push(...owner.answerAmounts(e).filter(Number.isFinite));
-  } else if(!owner.noMonetaryMeasure)return null;
+  } else if(!owner.noMonetaryMeasure&&!compare)return null;
  }
  if(!monetary)return null;
  const analysis=operationalAnalysis(evidences,lookup);
