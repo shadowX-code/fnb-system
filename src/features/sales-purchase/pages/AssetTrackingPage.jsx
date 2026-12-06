@@ -16,7 +16,7 @@ import Modal from "../../../components/feedback/Modal.jsx";
 import { assetTrackingService } from "../../../services/assetTrackingService.js";
 import { canCreate, canDelete, canEdit, canManage, notifyPermissionDenied } from "../../../utils/accessControl.js";
 import { getEmployeeDisplayName, isUuidLike } from "../../../utils/userDisplay.js";
-import { ASSET_MASTER_PHOTO_ACCEPT, validateAssetMasterPhotoFile, validateImageFile } from "../../../utils/imageUpload.js";
+import { IMAGE_UPLOAD_ACCEPT, ASSET_MASTER_PHOTO_ACCEPT, validateAssetMasterPhotoFile, validateImageFile } from "../../../utils/imageUpload.js";
 import AssetPhotoCropper from "../../../components/media/AssetPhotoCropper.jsx";
 import "../../../components/media/AssetPhotoCropper.css";
 import { assetConditions, assetMatchesOperationalFilter, buildAssetActivityProjection, buildAssetOperationalKpis, getAssetAvailability, inspectionProgress, isAssetMaintenanceEligible, isDraftInspection, isMaintenanceDueWithin, isMaintenanceOverdue, latestMovementSummary, needsAssetAttention as assetNeedsAttention, nextMaintenanceInfo, normalizeAssetCondition, sortInspectionsNewestFirst } from "../utils/assetReadModel.js";

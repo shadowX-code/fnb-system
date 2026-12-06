@@ -80,7 +80,7 @@ describe("Duty Roster trusted week snapshot integration", () => {
     fireEvent.click(bulk);
     fireEvent.pointerDown(screen.getAllByRole("button", { name: /Aina, .*unassigned/ })[0]);
     fireEvent.click(screen.getByRole("button", { name: "Bulk shift template" }));
-    fireEvent.click(screen.getByRole("button", { name: /Morning ·/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Morning ·/ }));
     const submit = screen.getByRole("button", { name: /Apply to 1/ });
     fireEvent.click(submit);
     await waitFor(() => expect(mocks.snapshot).toHaveBeenCalledTimes(1));
@@ -110,7 +110,7 @@ describe("Duty Roster trusted week snapshot integration", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Bulk Assign/ }));
     fireEvent.pointerDown(screen.getAllByRole("button", { name: /Aina, .*unassigned/ })[0]);
     fireEvent.click(screen.getByRole("button", { name: "Bulk shift template" }));
-    fireEvent.click(screen.getByRole("button", { name: /Morning ·/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Morning ·/ }));
     const submit = screen.getByRole("button", { name: /Apply to 1/ });
     fireEvent.click(submit);
     fireEvent.click(submit);
@@ -131,7 +131,7 @@ describe("Duty Roster trusted week snapshot integration", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Bulk Assign/ }));
     fireEvent.pointerDown(screen.getAllByRole("button", { name: /Aina, 2026-10-05, Morning/ })[0]);
     fireEvent.click(screen.getByRole("button", { name: "Bulk shift template" }));
-    fireEvent.click(screen.getByRole("button", { name: /Evening ·/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Evening ·/ }));
     expect(screen.getByText(/1 working/)).toBeTruthy();
     const apply = screen.getByRole("button", { name: /Apply to 1/ });
     expect(apply.disabled).toBe(true);
@@ -162,7 +162,7 @@ describe("Duty Roster trusted week snapshot integration", () => {
     expect(screen.getByText("Employment Status: Active")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Employment Status" }));
-    fireEvent.click(screen.getByRole("button", { name: "Resigned" }));
+    fireEvent.click(screen.getByRole("option", { name: "Resigned" }));
     expect((await screen.findAllByRole("button", { name: /Ben, 2026-10-05/ })).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /Aina, 2026-10-05/ })).toBeNull();
     expect(screen.getByText("Employment Status: Resigned")).toBeTruthy();

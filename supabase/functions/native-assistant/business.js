@@ -1,4 +1,4 @@
-import {discoverSemanticTopics} from '../_shared/assistant/semanticDiscovery.js';
+import {discoverSemanticTopics,semanticTopics} from '../_shared/assistant/semanticDiscovery.js';
 import {createInvestigationScope} from './investigationScope.js';
 import {resumeScopedTask} from './taskResume.js';
 import {queryDiscoveryTools,isQueryEnvelope,queryEnvelopeArguments,discoverQueries,excludeCompetingQueries,identifyReadOwner} from '../_shared/assistant/queryDiscovery.js';
@@ -257,9 +257,19 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   tools:(()=>{const offered=queryOperations.filter(operation=>indexed.find(item=>item.id===operation.id)?.availability==='connected');return offered.length>8?queryDiscoveryTools:offered.map(queryTool);})(),
   preferredVoiceTools:operations.filter(operation=>operation.prepareArguments&&planFor(operation)?.tool).map(queryTool),
   analyze:evidences=>operationalAnalysis(evidences,assistantQuery),
+  supportingChecks(items){
+   if(!operationalAnalysis(items,assistantQuery)?.highlights?.length)return [];
+   const owners=new Set(items.map(e=>assistantQuery(e.capability)).filter(op=>op.supportingChecks));
+   return [...owners].flatMap(op=>op.supportingChecks(items.filter(e=>e.capability===op.id),items));
+  },
   groundedRecommendation,
+  investigationIndex(){
+   // Brief owner vocabulary for broad questions. No hidden paths or schemas.
+   return queryOperations.filter(op=>op.kind==='READ'&&indexed.some(c=>c.id===op.id&&c.availability==='connected'))
+    .flatMap(op=>semanticTopics(op).map(t=>t.terms[0])).filter(Boolean).slice(0,32);
+  },
   investigationSources(prompt){
-   const reads=queryOperations.filter(op=>op.kind==='READ');
+   const reads=queryOperations.filter(op=>op.kind==='READ'||op===systemGuidance);
    return discoveryRows(reads,indexed,{search:prompt.trim().slice(0,240),page:1});
   },
   async semanticContext(prompt){
@@ -329,7 +339,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
      const available=withGuide(businessCapabilities(current,access||{}),current);
      const requestedUnavailable=plan&&!available.some(row=>row.id===plan.operation&&row.availability==='connected');
      const candidates=queryOperations.filter(operation=>!blocked.has(operation.id)&&
-      (!adaptive||operation.kind==='READ')&&(!asksForAnalysis(prompt)||operation.kind!=='ACTION')&&(!goal||goal.some(step=>step.operation===operation.id))&&(!plan||operation.id===plan.operation));
+      (!adaptive||operation.kind==='READ'||operation===systemGuidance)&&(!asksForAnalysis(prompt)||operation.kind!=='ACTION')&&(!goal||goal.some(step=>step.operation===operation.id))&&(!plan||operation.id===plan.operation));
      const knownSearch=typeof prompt==='string'&&prompt.trim()?prompt.trim().slice(0,240):null;
      const transcriptResult=!adaptive&&!plan&&knownSearch&&parsed.page===1?discoveryRows(candidates,available,{search:knownSearch,page:1}):null;
      const toolResult=discoveryRows(candidates,available,plan?{search:plan.operation,page:1}:parsed);
@@ -347,7 +357,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
     id=parsed.operation;args=parsed.args;
    }
    const operation=assistantQuery(id);
-   if(adaptive&&operation.kind!=='READ')throw new AssistantError('tool_not_allowed',403);
+   if(adaptive&&operation.kind!=='READ'&&operation!==systemGuidance)throw new AssistantError('tool_not_allowed',403);
    const step=goal?.find(item=>item.operation===id);
    const plan=adaptive?null:step??turnPlan??(await planTurn(prompt,history,signal));
    const supplementaryGuide=id===systemGuidance.id&&asksWorkflow(prompt);

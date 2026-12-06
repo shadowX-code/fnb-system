@@ -121,7 +121,7 @@ async function clickGroupAction(name, action) {
   fireEvent.click(within(groupRowElement(name)).getByRole("button", { name: "More row actions" }));
   fireEvent.click(await screen.findByRole("button", { name: action, exact: true }));
 }
-async function choose(fieldLabel, option) { const field = screen.getAllByText(fieldLabel, { exact: true }).map((label) => label.parentElement).find((container) => container?.querySelector("button[aria-haspopup='listbox']")); fireEvent.click(within(field).getByRole("button")); fireEvent.click((await screen.findAllByRole("button", { name: option })).find((button) => !button.hasAttribute("aria-haspopup"))); }
+async function choose(fieldLabel, option) { const field = screen.getAllByText(fieldLabel, { exact: true }).map((label) => label.parentElement).find((container) => container?.querySelector("button[aria-haspopup='listbox']")); fireEvent.click(within(field).getByRole("button")); fireEvent.click((await screen.findAllByRole("option", { name: option })).find((button) => !button.hasAttribute("aria-haspopup"))); }
 
 beforeEach(() => { seed(); mocks.readResponses = {}; mocks.operations.length = 0; mocks.notifications.length = 0; mocks.singleResponses = {}; mocks.from.mockClear(); });
 afterEach(() => {

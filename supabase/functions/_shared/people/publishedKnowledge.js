@@ -75,5 +75,16 @@ export const payrollHolidayKnowledge=readContract({
   }
  },
  load:loadHolidays,project:projectHolidays,
- interface:{authority:'payroll_ph_policy_read',queryKinds:['search','list'],unsupported:['Actual payroll calculations, employee terms, statutory interpretations and future policy decisions are excluded.']},
+ interface:{semantics:{entities:['holiday policy'],time:'Selected effective date or current policy.',
+  relationships:['A policy applies within a single legal entity and effective interval.'],
+  metrics:{policy_revision:{field:'knowledge.citations.version',unit:'version identifier',definition:'Published formula or effective date identifier, not an amount or calculation.'}},
+  analysis_relationships:{policy_application:{
+   title:'Holiday policy and application evidence',terms:['holiday treatment','payroll readiness','payroll policy','holiday pay','payroll review','public holiday rules','payroll exceptions'],
+   definition:'An effective policy governs the entity. Application requires period, attendance and a verified run.',
+   grain:'Legal entity × policy effective date',dimensions:['legal_entity','effective_date','pay_period'],time_basis:'Match the effective date within the exact pay period.',basis:'effective_holiday_treatment',
+   dependencies:[{operation:'read_legal_entities',role:'Legal employer identity',join:'Use an exact authorized entity.'},
+    {operation:'read_payroll_run_status',role:'Run and revision state',join:'Same legal entity and matching period. A revision is not proof of payment.'},
+    {operation:'read_crew_attendance',role:'Recorded presence',join:'Verify employer, employee, outlet and holiday date independently.'}],
+   limitations:'No compensation, entitlement, payslip or statutory conclusion follows from policy or attendance alone.'}}},
+  authority:'payroll_ph_policy_read',queryKinds:['search','list'],unsupported:['Actual payroll calculations, employee terms, statutory interpretations and future policy decisions are excluded.']},
 });

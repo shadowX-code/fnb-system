@@ -96,7 +96,44 @@ export async function loadJobMaterialEvidence(caller,page,signal,connectedRead){
  return {job,pinned_bom,production_usage,related_read_operations,limitations:'Material labels, if available, are current names for the saved material IDs. Recipe quantities describe the saved recipe yield in recorded units. They do not establish outstanding demand. Completed production records report saved standard and actual usage separately. Missing or inaccessible evidence does not establish zero use.'};
 }
 
+// Only recorded version links are admissible. Never extrapolate open demand
+// from output targets or from the current recipe for a finished product.
+export async function openJobExposure(caller,args,signal,connectedRead){
+ const states=['released','in_progress','draft'];
+ if(args.status&&!states.includes(args.status))throw new AssistantError('tool_arguments_invalid',400);
+ const size=6,start=(args.page-1)*size;
+ let query=caller.rpc('factory_list_job_order_records',{},{count:'exact'})
+  .select('id,job_order_no,product_code,status,planned_date,production_sop_id,sop_version')
+  .in('status',args.status?[args.status]:states);
+ if(args.from)query=query.gte('planned_date',args.from).lte('planned_date',args.to);
+ const {data,count,error}=await query.order('planned_date',{nullsFirst:false}).order('id')
+  .range(start,start+size-1).abortSignal(signal);
+ if(error||!Number.isSafeInteger(count)||count<0||!Array.isArray(data)||data.length!==Math.min(size,Math.max(0,count-start))||
+  data.some(j=>!states.includes(j.status)||args.status&&args.status!==j.status||args.from&&(!j.planned_date||j.planned_date<args.from||j.planned_date>args.to)))
+  throw new AssistantError(error?.code==='42501'?'business_read_denied':'business_read_unavailable',error?.code==='42501'?403:503);
+ const pins=new Map();
+ const groups=await Promise.all(data.map(job=>{
+  const key=JSON.stringify([job.production_sop_id,job.sop_version]);
+  if(!pins.has(key))pins.set(key,historicalRecipe(caller,job,signal,connectedRead));
+  return pins.get(key);
+ }));
+ const related_read_operations=groups.some(g=>g.recipe)?[sopRead,recipeRead]:[];
+ if(await labelMaterials(caller,groups,signal,connectedRead))related_read_operations.push('read_factory_raw_catalogue');
+ const open_jobs=data.map((j,i)=>{
+  const g=groups[i],lines=g.rows||[];
+  const codes=lines.slice(0,12).map(row=>row.material_code||null);
+  return {job:j.job_order_no,product:j.product_code,status:j.status,planned_date:j.planned_date,
+   pin:g.status,...g.recipe?{sop_id:g.sop_id,sop_version:g.sop_version,recipe:g.recipe.recipe_code,version:g.recipe.version}:{} ,
+   ingredient_codes:codes,complete:g.status==='recorded'&&lines.length<=12&&codes.length>0&&codes.every(Boolean)};
+ });
+ return {open_jobs,related_read_operations,total_matching:count,page_size:size,page:args.page,
+  truncated:start+data.length<count,exposure_complete:count>0&&start===0&&count===data.length&&open_jobs.every(j=>j.complete),
+  limitations:'Open status includes overdue and undated jobs unless planned dates are filtered. Ingredient membership only. Missing pins, hidden codes and unchecked pages are unknown. No reservation, outstanding quantity, delay or future demand is established.'};
+}
+
 export function formatJobMaterialEvidence(evidence,prompt='') {
+ if(evidence.open_jobs)return [evidence.total_matching+' matching open jobs',...evidence.open_jobs.map(j=>
+  [j.job,j.status,j.planned_date||'undated',j.pin,j.ingredient_codes.filter(Boolean).join(', ')].filter(Boolean).join(' · ')),evidence.limitations].join('. ');
  if(!evidence.job)return null;
  const {job,pinned_bom:bom,production_usage:usage}=evidence;
  const states={recorded:'recorded',missing:'missing',incomplete:'incomplete',denied:'unavailable under current access',

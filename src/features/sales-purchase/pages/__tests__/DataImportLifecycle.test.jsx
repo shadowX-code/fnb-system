@@ -56,7 +56,7 @@ async function previewPurchaseImport(container, csv, name = "purchases.csv") {
 async function resolveNewPurchaseMasters() {
   await screen.findByText("Unknown Category Review Required");
   fireEvent.click(screen.getByRole("button", { name: "Map existing" }));
-  fireEvent.click(screen.getByRole("button", { name: "Create category" }));
+  fireEvent.click(screen.getByRole("option", { name: "Create category" }));
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   await screen.findByText("Unknown Supplier Review Required");
   fireEvent.click(screen.getByRole("button", { name: "Continue to Preview" }));

@@ -105,6 +105,15 @@ test('only compatible and complete financial evidence supports the largest arith
  const [fact]=owner.comparisonHighlights([a,b]);
  assert.match(fact.label,/revenue/);
  assert.equal(fact.value,-500);
+ const checks=items=>owner.supportingChecks([a,b],items);
+ assert.deepEqual(checks([]).map(x=>x.operation),['read_sales_records','read_sales_records']);
+ const first={capability:'read_sales_records',requested_scope:{outlet_id:'First',month:'2026-01-01'},rows:[{amount:800}]};
+ assert.deepEqual(checks([first]).map(c=>c.outlet_name),['Second']);
+ assert.equal(checks([{...first,truncated:true}]).length,2);
+ assert.equal(checks([{...first,rows:[]}]).length,2);
+ assert.equal(checks([{...first,requested_scope:{outlet_id:'First',month:'2026-02-01'}}]).length,2);
+ const loss=entry('Second',805,100,980);
+ assert.equal(owner.supportingChecks([a,loss],[])[0].operation,'read_operating_expenses');
  b.report.period.month=2;
  assert.deepEqual(owner.comparisonHighlights([a,b]),[]);
  b.report.period.month=1;b.report.financial_completeness='incomplete';
@@ -162,4 +171,31 @@ test('production vocabulary exposes ingredient evidence and keeps filtered regis
  assert.deepEqual(recipes.boundArguments({status:'draft'}),{});
  const jobs=assistantQuery('read_factory_job_summary');
  assert.deepEqual(jobs.boundArguments({mode:'summary',status:'all',from:'2026-09-01',to:'2026-09-30'}),{status:null,mode:'list'});
+});
+
+test('open exposure retains unpinned jobs and never treats hidden recipes as zero',async()=>{
+ const jobs=assistantQuery('read_factory_job_summary');
+ const page={...response([{job_order_no:'A',status:'draft'},{job_order_no:'B',status:'released',production_sop_id:'p',sop_version:'1'}],2),range(){return this;}};
+ const caller={rpc:name=>name==='current_user_has_permission'?response(true):page};
+ const e=await jobs.execute(caller,{mode:'open_materials' },undefined,undefined,{connectedRead:()=>false});
+ assert.deepEqual(e.open_jobs.map(j=>j.pin),['unpinned','unavailable']);
+ assert.equal(e.exposure_complete,false);
+ assert.throws(()=>jobs.validate({mode:'open_materials',sku:'C1'}),{code:'tool_arguments_invalid'});
+});
+
+test('controlled guest themes omit identities, prose, untrusted labels and excluded entries',()=>{
+ const owner=assistantQuery('read_crew_feedback_summary');
+ const review={scope:'food',comment:'private',employee_name:'private',improvement_tags:['Taste','private','Taste']};
+ const e=owner.project({rows:[review,{...review,scoring_status:'excluded'},{...review,trust_state:'review_required'}],summary:{total_feedback:3,feedback_crew:'private'}});
+ assert.deepEqual(e.observed_tags,{'food / improvement_tags / Taste':1});
+ assert(!JSON.stringify(e).includes('private'));
+});
+
+test('multi-domain semantic discovery prunes disconnected dependencies',()=>{
+ for(const [text,dependency] of [['equipment readiness','read_crew_task_snapshot'],['payroll readiness','read_legal_entities'],
+  ['guest experience','read_crew_published_sop'],['customer response','read_marketing_usable_faq'],
+  ['hiring needs','read_employee_directory'],['employment documents','read_published_contract_templates']]){
+  assert(search(text).analysis_contracts.some(t=>t.dependencies.some(d=>d.operation===dependency)),text);
+  assert(!JSON.stringify(search(text,[dependency])).includes(dependency));
+ }
 });

@@ -25,7 +25,13 @@ export function createEvidenceAccess({caller,access,lookup,loadConfig,signal}){
  async function currentAccess(entry,settings){
   const operation=lookup(entry.capability);
   if(!operation||!settings)return false;
-  if(operation.kind==='GUIDANCE')return settings.enabled===true;
+  if(operation.kind==='GUIDANCE')return settings.enabled===true&&access.admin===true&&
+   (entry.knowledge?.citations||[]).every(c=>{
+    if(!c.read_owner)return entry.knowledge?.scope?.type!=='documented_workflow'&&c.document_id==='native-assistant-user-guide';
+    const owner=lookup(c.read_owner);
+    return owner?.kind==='READ'&&settings.capability_connections?.[owner.id]===true&&owner.authorized(access)&&
+     [...owner.retainedPermissions||[],...owner.knowledge?.additional_permissions||[]].every(p=>access.permissions?.[p]===true);
+   });
   if(settings.capability_connections?.[operation.id]!==true||!operation.authorized(access)||
    [...(operation.retainedPermissions||[]),...(operation.knowledge?.additional_permissions||[])].some(permission=>access.permissions?.[permission]!==true))return false;
   if(entry.related_read_operations?.some(id=>{

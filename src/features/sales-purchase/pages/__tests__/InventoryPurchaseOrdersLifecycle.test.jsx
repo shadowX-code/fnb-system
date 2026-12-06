@@ -38,6 +38,13 @@ vi.mock("../../../../lib/supabase.ts", () => {
     mocks.operations.push({ kind: "rpc", name, payload });
     const queued = mocks.rpcResponses[name]?.shift();
     if (queued) return queued;
+    if (name === "inventory_stock_check_row_summaries") {
+      const summaries = payload.p_check_ids.map(check_id => {
+        const rows = mocks.tables.inventory_stock_check_items.filter(line => line.stock_check_id === check_id);
+        return { check_id, total: rows.length, skipped: 0, shortage: rows.filter(line => line.variance < 0).length, excess: rows.filter(line => line.variance > 0).length };
+      });
+      return { data: { check_count: summaries.length, summaries }, error: null };
+    }
     if (name === "inventory_save_purchase_order") return { data: { order: mocks.tables.inventory_purchase_orders[0], items: mocks.tables.inventory_purchase_order_items.filter((line) => line.purchase_order_id === mocks.tables.inventory_purchase_orders[0].id) }, error: null };
     if (name === "inventory_create_stock_check_purchase_orders") return { data: [{ order: { ...mocks.tables.inventory_purchase_orders[0], id: "created-from-check", status: "draft" }, items: [{ ...mocks.tables.inventory_purchase_order_items[0], purchase_order_id: "created-from-check" }] }], error: null };
     if (name === "inventory_receive_purchase_order") return { data: { receipt_id: ids.receipt, purchase_order_id: payload.p_purchase_order_id, status: "partial_received" }, error: null };
@@ -174,14 +181,14 @@ describe("InventoryControlPage Purchase Orders lifecycle", () => {
     expect(screen.queryByText(/PO-DRAFT/)).toBeNull();
     fireEvent.change(screen.getByPlaceholderText("Search PO no., supplier or item"), { target: { value: "" } });
     fireEvent.click(within(screen.getAllByText("Status", { exact: true }).map((label) => label.parentElement).find((container) => container?.querySelector("button[aria-haspopup='listbox']"))).getByRole("button"));
-    fireEvent.click(await screen.findByRole("button", { name: "Supplier Confirmed" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Supplier Confirmed" }));
     await waitFor(() => expect(screen.getAllByText(/PO-CONFIRMED/).length).toBeGreaterThan(0));
     expect(screen.queryByText(/PO-FULL/)).toBeNull();
   });
 
   it("edits the mounted Draft PO through one trusted save, refresh, notification, and close", async () => {
     mount(); await ready(); const readsBefore = mocks.from.mock.calls.length;
-    fireEvent.click(within(orderCard("PO-DRAFT")).getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(orderCard("PO-DRAFT")).getByRole("button", { name: "Edit draft PO PO-DRAFT" }));
     const dialog = await modal("Edit Draft PO");
     const quantity = within(dialog).getByDisplayValue("10");
     fireEvent.change(quantity, { target: { value: "12" } });
@@ -196,7 +203,7 @@ describe("InventoryControlPage Purchase Orders lifecycle", () => {
   it("keeps Draft save retryable and prevents repeat submission while the trusted request is pending", async () => {
     mount(); await ready(); let resolveSave;
     mocks.rpcResponses.inventory_save_purchase_order = [new Promise((resolve) => { resolveSave = resolve; })];
-    fireEvent.click(within(orderCard("PO-DRAFT")).getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(orderCard("PO-DRAFT")).getByRole("button", { name: "Edit draft PO PO-DRAFT" }));
     const dialog = await modal("Edit Draft PO");
     const save = within(dialog).getByRole("button", { name: "Save Draft PO" });
     fireEvent.click(save); fireEvent.click(save);
@@ -208,7 +215,7 @@ describe("InventoryControlPage Purchase Orders lifecycle", () => {
   it("keeps a rejected Draft save open, then retries through the same trusted RPC without a false success", async () => {
     mount(); await ready();
     mocks.rpcResponses.inventory_save_purchase_order = [{ data: null, error: new Error("draft rejected") }, { data: { order: mocks.tables.inventory_purchase_orders[0], items: [mocks.tables.inventory_purchase_order_items[0]] }, error: null }];
-    fireEvent.click(within(orderCard("PO-DRAFT")).getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(orderCard("PO-DRAFT")).getByRole("button", { name: "Edit draft PO PO-DRAFT" }));
     const dialog = await modal("Edit Draft PO");
     const save = within(dialog).getByRole("button", { name: "Save Draft PO" });
     fireEvent.click(save);
@@ -246,7 +253,7 @@ describe("InventoryControlPage Purchase Orders lifecycle", () => {
     await waitFor(() => expect(rpcCalls("inventory_transition_purchase_order")).toContainEqual(expect.objectContaining({ payload: expect.objectContaining({ p_action: "complete", p_order_id: ids.partial, p_reason: "Supplier cannot fulfill the balance" }) })));
     expect(mocks.notifications).toContainEqual(expect.objectContaining({ title: "PO completed" }));
 
-    fireEvent.click(within(orderCard("PO-DRAFT")).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(orderCard("PO-DRAFT")).getByRole("button", { name: "Cancel PO PO-DRAFT" }));
     const cancel = await modal("Cancel Purchase Order");
     fireEvent.change(within(cancel).getByLabelText("Cancellation Reason"), { target: { value: "Ordering no longer needed" } });
     fireEvent.click(within(cancel).getByRole("button", { name: "Cancel PO" }));
@@ -307,14 +314,14 @@ describe("InventoryControlPage Purchase Orders lifecycle", () => {
 
   it("renders partial/full fulfillment and keeps only eligible receiving actions", async () => {
     mount(); await ready();
-    fireEvent.click(within(orderCard("PO-PARTIAL")).getByRole("button", { name: "View" }));
+    fireEvent.click(within(orderCard("PO-PARTIAL")).getByRole("button", { name: "View PO PO-PARTIAL" }));
     const partial = await modal("Purchase Order Detail");
     await within(partial).findByText("4 / 10 received");
     expect(within(partial).getByText("4 / 10 received")).toBeTruthy();
     expect(within(partial).getAllByText("Balance").length).toBeGreaterThan(0);
     expect(within(partial).getByRole("button", { name: "Receive" })).toBeTruthy();
     fireEvent.click(within(partial).getByRole("button", { name: "Close" }));
-    fireEvent.click(within(orderCard("PO-FULL")).getByRole("button", { name: "View" }));
+    fireEvent.click(within(orderCard("PO-FULL")).getByRole("button", { name: "View PO PO-FULL" }));
     const full = await modal("Purchase Order Detail");
     await within(full).findByText("10 / 10 received");
     expect(within(full).getByText("10 / 10 received")).toBeTruthy();
@@ -323,7 +330,7 @@ describe("InventoryControlPage Purchase Orders lifecycle", () => {
 
   it("guards protected PO mutations for a view-only permission profile", async () => {
     mount({ granted: new Set(["inventory_orders.view"]) }); await ready();
-    fireEvent.click(within(orderCard("PO-DRAFT")).getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(orderCard("PO-DRAFT")).getByRole("button", { name: "Edit draft PO PO-DRAFT" }));
     await waitFor(() => expect(mocks.notifications).toContainEqual(expect.objectContaining({ title: "Permission required", tone: "error" })));
     expect(screen.queryByRole("heading", { name: "Edit Draft PO" })).toBeNull();
     expect(rpcCalls("inventory_save_purchase_order")).toHaveLength(0);

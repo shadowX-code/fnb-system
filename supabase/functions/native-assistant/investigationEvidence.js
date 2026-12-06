@@ -17,6 +17,7 @@ export function evidenceStatus(evidence){
   if(evidence.metric_comparison_error||evidence.metric_evidence.some(entry=>entry.status!=='available'))return 'partial_coverage';
   return 'verified';
  }
+ if(evidence.open_jobs)return evidence.exposure_complete?'verified':'partial_coverage';
  if(evidence.job&&evidence.pinned_bom&&evidence.production_usage){
   return evidence.pinned_bom.status==='recorded'&&evidence.production_usage.status==='recorded'?'verified':'partial_coverage';
  }
@@ -59,6 +60,7 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
   !(a.code==='tool_arguments_invalid'&&attempts.slice(i+1).some(b=>b.operation===a.operation&&b.evidence_id))).at(-1);
  const why=lastError&&businessFailureReply(lastError.outcome,prompt,lastError.code);
  const highlights=business.analyze?.(confirmed)?.highlights?.map(f=>f.scope+' · '+f.label+' '+new Intl.NumberFormat('en-MY',{style:'currency',currency:f.unit}).format(f.value))||[];
+ const support=reason==='missing_support'&&{en:'The arithmetic difference is verified. Supporting records for the main contribution remain incomplete. Its business cause is unconfirmed.',zh:'已核实差额，但主要贡献的支持记录不完整，原因尚未确认。',ms:'Perbezaan disahkan. Rekod sokongan belum lengkap dan puncanya belum disahkan.'}[language];
  const coverage=confirmed.some(item=>['partial_coverage','missing_data'].includes(evidenceStatus(item)))&&{
   en:'Missing records do not establish zero activity or a cause.',
   zh:'缺少记录不能证明没有发生业务活动，也不能证明原因。',
@@ -75,7 +77,7 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
   ms:'Siasatan mencapai had pelaksanaan. Semakan selebihnya belum selesai.',
  }[language];
  const outlets=missingOutlets.length>0&&{en:'No verified result for: ',zh:'尚未核实的门店：',ms:'Tiada hasil yang disahkan untuk: '}[language]+missingOutlets.join(', ')+'.';
- return [summary.length?claimLabel[language].partial:claimLabel[language].none,...highlights,...summary,coverage,note,outlets,limit,why].filter(Boolean).join('\n');
+ return [summary.length?claimLabel[language].partial:claimLabel[language].none,...highlights,...summary,support,coverage,note,outlets,limit,why].filter(Boolean).join('\n');
 }
 
 // Append only current-owner, permission-checked context. A limitation wins

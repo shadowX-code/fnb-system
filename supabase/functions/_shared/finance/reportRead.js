@@ -121,6 +121,24 @@ export const reportRead=readContract({
   return {text:scope+' · Management EBITDA '+money.format(profit)+' on revenue of '+money.format(revenue)+
    ', after '+money.format(cost)+' in purchase-based costs and '+money.format(expenses)+' in recorded operating expenses. '+check};
  },
+ // Require signed records on both sides of a reconciled, distinct driver.
+ // The dispatcher only offers sources the current actor can actually use.
+ supportingChecks(entries,all){
+  const [fact]=this.comparisonHighlights(entries);
+  if(!fact||!fact.value)return [];
+  const operation={revenue:'read_sales_records',purchase_based_cogs:'read_purchase_records',recorded_opex:'read_operating_expenses'}[fact.driver];
+  return entries.filter(e=>e.report?.outlet?.id&&!e.comparison_report&&e.requested_scope?.measure==='financials').flatMap(({report})=>{
+   const month=reportMonth(report)+'-01';
+   const found=all.some(e=>{
+    const args=e.requested_scope||{};
+    return e.capability===operation&&(!e.query_outcome||e.query_outcome==='SUCCESS')&&!e.error&&
+     (e.outlet?.id||e.resolved_scope?.outlet?.id||args.outlet_id)===report.outlet.id&&args.month===month&&
+     !args.channel&&!args.supplier_name&&!e.truncated&&e.rows?.length&&
+     (e.total_matching==null||e.total_matching===e.rows.length)&&e.rows.every(r=>r.amount!=null&&Number.isFinite(Number(r.amount)));
+   });
+   return found?[]:[{operation,outlet_name:report.outlet.name,month,requirement:'Unfiltered signed records for '+fact.driver+' on this side of the comparison'}];
+  });
+ },
  comparisonHighlights(entries){
   const reports=entries.filter(e=>e.report?.outlet?.id&&!e.comparison_report&&e.requested_scope?.measure==='financials').map(e=>e.report);
   if(reports.length!==2||reports[0].outlet.id===reports[1].outlet.id||
@@ -132,7 +150,7 @@ export const reportRead=readContract({
   if(!drivers.every(([,amount])=>Number.isFinite(amount))||Math.abs(drivers[0][1])===Math.abs(drivers[1][1]))return [];
   const [key,value]=drivers[0];
   const label=key==='revenue'?'revenue':key==='recorded_opex'?'recorded operating expenses':'purchase-based costs';
-  return [{label:'Largest absolute contribution to the EBITDA gap · '+label,
+  return [{driver:key,label:'Largest absolute contribution to the EBITDA gap · '+label,
    scope:base.outlet.name+' → '+current.outlet.name+' · '+reportMonth(base),value,unit:'MYR'}];
  },
  comparisonFacts(e){

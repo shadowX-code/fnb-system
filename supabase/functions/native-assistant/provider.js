@@ -68,7 +68,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
  const depth=analysisStrategy(original,followUp);
  const limits=depthLimits[depth];
  const analytical=claim.kind==='turn'&&(asksForAnalysis(claim.prompt)||adaptive&&depth!=='quick');
- const investigation=adaptive&&scopeContext&&!recall&&!workflow&&!pageRequest(claim.prompt)&&
+ const investigation=adaptive&&scopeContext&&!recall&&(!workflow||analytical)&&!pageRequest(claim.prompt)&&
   (analytical||/^Quick\s*·/iu.test(original))?createAdaptiveInvestigation(key,depth):null;
  const historical=investigation&&followUp?await priorInvestigationEvidence(history):[];
  const continuation=investigation&&followUp&&/^(?:continue investigation\s*·|continue\b|resume\b|继续|繼續|teruskan)/iu.test(original);
@@ -111,7 +111,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
  const catalog=new Map();
  const expose=rows=>{
   for(const row of rows||[]){
-   if(row.kind!=='READ')continue;
+   if(row.kind!=='READ'&&row.kind!=='GUIDANCE')continue;
    discovered.add(row.operation);
    if(row.parameters)catalog.set(row.operation,investigationRead(row));
   }
@@ -144,6 +144,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
  };
  const partial=(reason,missingOutlets)=>partialInvestigationReply({confirmed,attempts,prompt:claim.prompt,business,reason,missingOutlets});
  const steps=new Map();
+ const openChecks=()=>investigation&&confirmed.length>1?business.supportingChecks?.(confirmed)||[]:[];
  const pendingSteps=()=>goal?.filter(step=>step.tool&&!steps.get(step.operation)?.settled)||[];
  // Rebuild a small working set on each decision. Historical provider calls,
  // repeated instructions and obsolete schemas do not grow with the transcript.
@@ -151,10 +152,19 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   const latest=exchanges.slice(-2);
   const prior=confirmed.slice(0,confirmed.length-(attempts.at(-1)?.evidence_id?1:0));
   const facts=(lean?confirmed:prior).map((item,i)=>observation(item,i,claim.prompt));
+  const pending=openChecks();
+  const paths=[...new Set(pending.map(check=>check.operation))].filter(id=>
+   !attempts.some(a=>a.operation===id&&['denied','unavailable','query_failed','reused'].includes(a.status)));
+  for(const id of paths)if(!catalog.has(id)){
+   const match=business.investigationSources?.(id)?.operations?.filter(row=>row.operation===id);
+   if(match?.length)expose(match);
+  }
+  const targets=paths.filter(id=>catalog.has(id));
   const preferred=lastDiscovery?.operations?.map(op=>op.operation)||[];
   const eligible=id=>confirmed.length||business.permitsInitialRead?.(id,scopeContext)!==false;
-  const offered=[...new Set([...preferred,...catalog.keys()])].filter(eligible).map(id=>catalog.get(id)).filter(Boolean).slice(0,5);
-  const state={...(scopeHint&&followUp?{verified_scope:scopeHint}:{}),...(historical.length?{historical_pointers:historical}:{}),...(facts.length?{observations:facts}:{}),
+  const offered=(targets.length?targets:[...new Set([...preferred,...catalog.keys()])]).filter(eligible).map(id=>catalog.get(id)).filter(Boolean).slice(0,5);
+  const topics=!exchanges.length&&(depth==='deep'||!offered.length)?business.investigationIndex?.():null;
+  const state={...(topics?.length?{searchable_topics:topics}:{}),...(pending.length?{unresolved_checks:pending.map(({operation,...check})=>targets.includes(operation)?{operation,...check}:{...check,available:false})}:{}),...(scopeHint&&followUp?{verified_scope:scopeHint}:{}),...(historical.length?{historical_pointers:historical}:{}),...(facts.length?{observations:facts}:{}),
    ...(attempts.length?{checked:attempts.map(x=>[x.operation,x.status,x.evidence_id])}:{}),
    ...(semantics.length&&(!exchanges.length||!confirmed.length)?{definitions:semantics.slice(0,2).map(topicBrief)}:{}),
    ...(confirmed.length>1&&(lean||!latest.at(-1)?.output?.includes('verified_comparisons'))?{verified_comparisons:business.analyze?.(confirmed)}:{})};
@@ -166,7 +176,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    (allowTools?' Decisions left: '+(limits.steps-attempts.length)+'.':' Conclude now. Qualify unfinished checks.');
   return {model:claim.model,instructions:guidance,input:[current,{role:'user',content:JSON.stringify(state)},...lean?[]:latest],
    max_output_tokens:remaining,store:false,text:investigationOutput,
-   ...allowTools?{tools:[...offered,investigationTool],tool_choice:exchanges.length?'auto':'required',parallel_tool_calls:false}:{}};
+   ...allowTools?{tools:targets.length?offered:[...offered,investigationTool],tool_choice:targets.length||!exchanges.length?'required':'auto',parallel_tool_calls:false}:{}};
  };
  const payload=(remaining,allowTools)=>{
   const tools=claim.kind==='test'||!allowTools?[]:goal?promptTools:planned?.tool?[planned.tool]:[...matchingTools,...configuredTools.filter(tool=>(tool.name!=='run_business_query'||discovered.size)&&!matchingTools.some(named=>named.name===tool.name))];
@@ -473,10 +483,13 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    const incompleteMetric=confirmed.some(item=>item.metric_comparison_error||item.metric_evidence?.some(entry=>entry.status!=='available'));
    const missingMetric=requestedMetric&&!metricResults.some(result=>result.metric_evidence.some(entry=>entry.metric===requestedMetric.key));
    if(missingMetric)reply=confirmed.length?partial('missing_metric'):unverifiedReadReply(claim.prompt);
-   const reason=missingMetric?'missing_metric':incompleteMetric?'incomplete_coverage':missingOutlets.length?'incomplete_scope':unrecovered?'source_unavailable':scopeContext&&analytical&&empty?'unverified_empty':
+   const outstanding=openChecks();
+   if(outstanding.length)diagnostics.unresolved_checks=outstanding.map(({requirement,outlet_name,month})=>({requirement,outlet_name,month}));
+   const reason=outstanding.length?'missing_support':missingMetric?'missing_metric':incompleteMetric?'incomplete_coverage':missingOutlets.length?'incomplete_scope':unrecovered?'source_unavailable':scopeContext&&analytical&&empty?'unverified_empty':
     scopeContext&&empirical&&incompleteCoverage?'incomplete_coverage':stopReason||(partialGoal?'incomplete_goal':!confirmed.length&&attempts.length?'source_unavailable':null);
    if(!missingMetric&&reason&&confirmed.length&&scopeContext&&(incompleteMetric||missingOutlets.length||unrecovered||analytical&&empty||empirical&&incompleteCoverage||stopReason==='investigation_limit'))
     reply=partial(reason,missingOutlets);
+   if(outstanding.length)reply=partial('missing_support',missingOutlets);
    const unlinked=investigation&&business.requiresQualification?.(confirmed);
    if(unlinked)reply=partial('unlinked_evidence',missingOutlets);
    const review=investigation&&(depth==='report'||continuation)?reportConclusion(reply,confirmed,business,claim.prompt):null;

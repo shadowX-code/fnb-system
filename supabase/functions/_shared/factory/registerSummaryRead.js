@@ -1,6 +1,6 @@
 import {readContract,invalidArgument,pick} from '../assistant/readContract.js';
 import {recordPageRead} from '../assistant/recordPageRead.js';
-import {formatJobMaterialEvidence,loadJobMaterialEvidence} from './jobMaterialEvidence.js';
+import {formatJobMaterialEvidence,loadJobMaterialEvidence,openJobExposure} from './jobMaterialEvidence.js';
 import {AssistantError} from '../assistantError.js';
 
 // Reuse the canonical paged table/RPC reader and preserve each existing summary RPC.
@@ -9,7 +9,7 @@ function registerSummaryRead({summaryRpc='factory_listing_summary',listing,summa
  const base=recordPageRead(owner);
  const summaryArgs=()=>listing?{p_listing:listing,p_filters:{}}:{};
  return readContract({...owner,version:2,rpc:summaryRpc,arguments:summaryArgs,pageableModes:['list'],
-  properties:{...base.properties,mode:{type:'string',enum:['summary','count','list',...(jobDetail?['material_evidence']:[])]}},
+  properties:{...base.properties,mode:{type:'string',enum:['summary','count','list',...(jobDetail?['material_evidence','open_materials']:[])]}},
   normalizeArguments:a=>base.normalizeArguments(a&&typeof a==='object'&&!Array.isArray(a)?{mode:'summary',...a}:a),
   ...(jobDetail?{formatEvidence:formatJobMaterialEvidence,
    boundArguments(a){
@@ -26,6 +26,7 @@ function registerSummaryRead({summaryRpc='factory_listing_summary',listing,summa
    }}:{}),
   description:owner.description+' Use summary for the existing unfiltered dashboard metrics, count for the exact matching header count, or list for stable pages of 20. Filter count/list by exact status, reference or the declared date range.',
   check(a){
+   if(a.mode==='open_materials'&&(a.reference||a.product||a.sku))invalidArgument('unsupported_value','sku');
    if(a.mode==='material_evidence'&&(!a.reference?.trim()||a.page!==1))invalidArgument('exact_job_reference_required','reference');
    if(a.mode==='summary'){
     if(a.page!==1)invalidArgument('unsupported_value','page');
@@ -38,6 +39,7 @@ function registerSummaryRead({summaryRpc='factory_listing_summary',listing,summa
     const guard=await caller.rpc('factory_assert_stock_check_view',{p_stock_type:stockType}).abortSignal(signal);
     if(guard.error||guard.data!==true)throw new AssistantError('business_read_denied',403);
    }
+   if(a.mode==='open_materials')return openJobExposure(caller,a,signal,connectedRead);
    if(a.mode!=='summary'){
     const data=await base.load(caller,{...a,mode:a.mode==='count'?'summary':'list'},signal);
     return a.mode==='material_evidence'?loadJobMaterialEvidence(caller,data,signal,connectedRead):data;
@@ -47,7 +49,7 @@ function registerSummaryRead({summaryRpc='factory_listing_summary',listing,summa
    return data;
   },
   project:(data,a)=>!a||a.mode==='summary'?{summary:pick(data,summaryFields)}:{...data,header_authority:owner.rpc||owner.table,date_basis:owner.dateField},
-  interface:{authority:summaryRpc+' and '+(owner.rpc||owner.table),fields:[...owner.fields,'summary','total_matching',...(jobDetail?['job','pinned_bom','production_usage','related_read_operations']:[])],
+  interface:{authority:summaryRpc+' and '+(owner.rpc||owner.table),fields:[...owner.fields,'summary','total_matching',...(jobDetail?['open_jobs','exposure_complete','job','pinned_bom','production_usage','related_read_operations']:[])],
    queryKinds:['summary','count','list','filter',...(jobDetail?['detail']:[])],aggregates:'source_reported',pagination:'Dashboard metrics are unfiltered. Matching header counts precede 20-row pages; document lines, units and item quantities are not header counts.',
    semantics:{entities:[owner.label],time:'Dashboard metrics keep their existing periods. Header date filtering uses '+owner.dateField+'.',relationships:[owner.scope],
     metrics:{entry_count:{field:'total_matching',unit:'headers',definition:'Number of matched source headers in count/list mode before paging.'}}}},
@@ -76,5 +78,5 @@ export const jobRegisterRead=registerSummaryRead({id:'read_factory_job_summary',
  jobDetail:true,listing:'job-orders',summaryFields:['jobs','draft','released','in_progress','completed','cancelled','completed_today'],rpc:'factory_list_job_order_records',rpcArguments:()=>({}),
  fields:['id','job_order_no','product_name','product_code','status','planned_date','due_date','manufacturing_date','batch_no','priority','finished_good_id','production_sop_id','sop_version','completed_production_id'],dateField:'planned_date',
  filters:{reference:'job_order_no',product:'product_name',sku:'product_code',status:'status'},order:[{key:'planned_date',descending:true,nullsFirst:false},{key:'id',descending:true}],
- discoveryPhrases:['production jobs','job materials','historical recipe','production usage','job BOM','historical job','job reference','material usage'],
- description:'Read the job number, product, planned and manufacturing dates and status. SKU filters the finished product only. Never use a raw ingredient SKU to infer job demand. The date range filters the planned date. Use material_evidence with an exact job reference on page 1 for matching pinned SOP and BOM versions, ingredient quantities and linked completed production usage where each authority is available. No operators, assignments, remarks or release commands.'});
+ discoveryPhrases:['job exposure','upcoming jobs','open jobs','open materials','production jobs','job materials','historical recipe','production usage','job BOM','historical job','job reference','material usage'],
+ description:'Use open_materials for open or upcoming jobs and pinned ingredient codes. Leave sku, product, reference and status null for all open jobs. Only filter planned dates for an explicit window. Read the job number, product, planned and manufacturing dates and status. SKU filters the finished product only. Never use a raw ingredient SKU to infer job demand. The date range filters the planned date. Use material_evidence with an exact job reference on page 1 for matching pinned SOP and BOM versions, ingredient quantities and linked completed production usage where each authority is available. No operators, assignments, remarks or release commands.'});

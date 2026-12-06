@@ -13,7 +13,7 @@ const findingType=choices('confirmed','derived','possible');
 const id={type:'integer'};
 
 export function investigationDiscovery(result,{compact=false}={}){
- const operations=result.operations.filter(op=>op.kind==='READ'&&op.parameters).map(op=>({
+ const operations=result.operations.filter(op=>['READ','GUIDANCE'].includes(op.kind)&&op.parameters).map(op=>({
   ...signature(op,!compact),kind:op.kind,
  }));
  return {discovery_only:true,not_business_evidence:true,operations,total_operations:result.total_operations,
@@ -70,6 +70,7 @@ export const investigationInstructions=
  'Choose checks from results. Verify requested metrics at their owner first. Follow major differences into supporting records and alternatives before explaining. '+
  'Use based_on for earlier evidence IDs. Historical IDs are negative, for selection only. Avoid repeats. '+
  'Cite current positive IDs. Compare compatible coverage only. Use canonical calculations. Counts and samples cannot prove absence, causality or totals outside scope. '+
+ 'Cite document title, version and section. A rule is not proof of execution. For broad reviews seek independent sources and explicitly name unexamined areas. '+
  'Give concise conclusions, missing inputs and one concrete next action. No internal identifiers. Ask for unresolved scope.';
 
 const encoder=new TextEncoder();
@@ -120,7 +121,7 @@ export function createAdaptiveInvestigation(secret,depth='standard'){
    requests.add(request);
    return {tool:'run_business_query',args:params,repeated,decision};
   },
-  offer(rows){for(const row of rows||[])if(row.kind==='READ'&&(row.parameters||row.fields!==undefined))offered.add(row.operation);},
+  offer(rows){for(const row of rows||[])if(['READ','GUIDANCE'].includes(row.kind)&&(row.parameters||row.fields!==undefined))offered.add(row.operation);},
   finish(raw,confirmed,prompt,business,attempts){
    const invalid=()=>{throw new AssistantError('provider_reply_invalid',502);};
    let value;

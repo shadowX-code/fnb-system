@@ -4,6 +4,27 @@ import {readContract,uuid,date,month,page,pick,rowsEvidence,rpcPageEvidence,boun
 import {crewSopKnowledge} from './sopKnowledge.js';
 const outlet={outlet_id:uuid};
 const paged={queryKinds:['list','count','filter'],aggregates:'source_reported',pagination:'Exact count of matching rows before paging, 20 per page. Any separately labeled summary retains the source scope.'};
+// The submission authority admits these labels. Never forward a free-text
+// value, contact, employee identity or moderation history to the provider.
+const labels=new Set(['Friendly','Helpful','Attentive','Fast','Knowledgeable','Greeting','Response Time','Accuracy',
+ 'Cleanliness','Product Knowledge','Taste','Portion','Temperature','Presentation','Value','Freshness','Service Speed',
+ 'Atmosphere','Ordering','Waiting Time','Comfort','Overall Value']);
+function feedbackThemes(data){
+ const rows=Array.isArray(data.rows)?data.rows.slice(0,20):[];
+ const counts=new Map();
+ for(const row of rows){
+  if(!['crew','food','outlet'].includes(row.scope)||row.scoring_status==='excluded'||row.trust_state==='review_required')continue;
+  for(const field of ['positive_tags','improvement_tags']){
+   if(!Array.isArray(row[field]))continue;
+   for(const label of new Set(row[field].filter(t=>labels.has(t)))){
+    const key=[row.scope,field,label].join(' / ');
+    counts.set(key,(counts.get(key)||0)+1);
+   }
+  }
+ }
+ return {observed_tags:Object.fromEntries(counts),checked:rows.length,
+  limitations:'Latest 20 submissions at most. Excluded and review-required entries omitted from tags. Tags can overlap. Missing tags are unknown, never evidence of satisfaction or an individual performance rating.'};
+}
 export const crewPlatformReads=[
  readContract({
   id:'read_crew_access_status',module_id:'crew_employees',version:2,label:'Crew access status',permission:'crew_employees.view',source:'/crew',
@@ -15,7 +36,19 @@ export const crewPlatformReads=[
   project:(d,a)=>({...rpcPageEvidence(d.rows.map(r=>({...r,access_state:r.crew_access?.access_state??'not_enabled'})),d.total_count,a.page,['id','full_name','employee_code','employment_status','is_active','access_state']),
    summary:pick(d.summary,['active','locked','not_enabled']),summary_scope:'All scoped outlet records before the requested filters.'}),
  }),
- readContract({id:'read_crew_feedback_summary',discoveryTerms:['customer feedback','guest feedback','customer complaints','customer satisfaction','顾客反馈'],module_id:'crew_customer_feedback',label:'Customer feedback summary',permission:'crew_feedback.view',source:'/crew',scope:'Authorized outlet and month; aggregate only, no customer contacts or feedback bodies',description:'Read canonical feedback counts and trust/scoring categories. No attribution, moderation or follow-up.',properties:{outlet_id:uuid,period:month},rpc:'crew_feedback_admin_page',arguments:a=>({p_outlet_id:a.outlet_id,p_period:a.period,p_filters:{},p_page:1,p_page_size:20}),project:d=>({summary:pick(d.summary,['total_feedback','crew_feedback','food_feedback','outlet_feedback','included_feedback','review_required_feedback','positive_feedback','needs_improvement_feedback','excluded_feedback'])})}),
+ readContract({id:'read_crew_feedback_summary',version:2,interface:{aggregates:'source_reported',
+  semantics:{entities:['customer feedback','guest experience'],time:'Submission month selected at this outlet.',
+   relationships:['A submission may have several tags. An included score applies only to eligible Crew feedback.'],
+   metrics:{submissions:{field:'summary.total_feedback',unit:'submissions',definition:'Recorded submissions before moderation and scoring exclusions.'}},
+   analysis_relationships:{guest_experience:{
+    title:'Service themes and operational records',terms:['feedback themes','service complaints','customer complaints','customer experience','guest experience','guest feedback','guest concerns','service quality'],
+    definition:'Structured guest-selected labels are observations, separate from scored feedback and operational proof.',grain:'Outlet × submission month and bounded labels',dimensions:['outlet','submission_month','scope','tag'],
+    time_basis:'Submission date may differ from visit and task dates.',basis:'guest_selected_tags',
+    dependencies:[{operation:'read_crew_published_sop',role:'Published service standards',join:'Same authorized outlet and procedure. Check effective version.'},
+     {operation:'read_crew_task_snapshot',role:'Operational follow-through',join:'Check matching business dates and assignment state independently.'},
+     {operation:'read_crew_attendance',role:'Recorded staffing presence',join:'Compare compatible dates only. Never attribute a submission to an employee.'}],
+    limitations:'Latest tags do not establish prevalence or cause. No customer identities, comments or disciplinary conclusions.',
+   }}}},discoveryTerms:['customer feedback','guest feedback','customer complaints','customer satisfaction','顾客反馈'],module_id:'crew_customer_feedback',label:'Customer feedback summary',permission:'crew_feedback.view',source:'/crew',scope:'Authorized outlet and month; aggregate only, no customer contacts or feedback bodies',description:'Read canonical feedback counts, trust categories and sampled guest-selected themes. No attribution, moderation or follow-up.',properties:{outlet_id:uuid,period:month},rpc:'crew_feedback_admin_page',arguments:a=>({p_outlet_id:a.outlet_id,p_period:a.period,p_filters:{},p_page:1,p_page_size:20}),project:d=>({...feedbackThemes(d),summary:pick(d.summary,['total_feedback','crew_feedback','food_feedback','outlet_feedback','included_feedback','review_required_feedback','positive_feedback','needs_improvement_feedback','excluded_feedback'])})}),
  collectionRead({id:'read_crew_roster',module_id:'crew_roster',label:'Duty roster assignments',permission:'crew_roster.view',source:'/crew',scope:'Authorized outlet; requested dates',description:'Read saved roster assignments from canonical roster read model. No publication or schedule mutation.',properties:{outlet_id:uuid,from:date,to:date},check:boundedPeriod,rpc:'list_duty_roster_read_model',arguments:a=>({p_outlet_id:a.outlet_id,p_start_date:a.from,p_end_date:a.to}),
   records:d=>d.map(row=>({...row,shift_name:row.shift_template?.name,entry_type:row.entry_type})),
   fields:['id','outlet_id','employee_id','roster_date','shift_template','status','start_time','end_time','entry_type','shift_name'],

@@ -86,3 +86,7 @@ Submitted Cash Checkouts await a Manager decision even when legacy variance exce
 ### Recorded task read
 
 `crew_tasks_admin_page_snapshot` shares `crew_tasks_admin_page_read_core` with the existing interactive page. The interactive wrapper retains lifecycle refresh/instance materialization; the snapshot disables both. Both retain the same human permission, outlet and period validation. Snapshot evidence represents already recorded tasks and cannot certify that missing instances mean no work is due.
+
+### Feedback evidence for the Assistant
+
+Customer Feedback retains the outlet and submission-month summary. The Assistant additionally counts only allowlisted positive and improvement labels by feedback scope from up to 20 recent submissions. Excluded and review-required entries do not contribute labels. Multiple labels can accompany a submission. These observations cannot establish prevalence or individual responsibility. Free text, contacts, employee details and moderation histories stay outside this projection.

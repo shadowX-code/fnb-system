@@ -156,6 +156,14 @@ export const assetCatalogueRead=readContract({
  interface:{authority:'Asset Tracking service · outlet-scoped asset_items and asset_movement_logs',
   queryKinds:['count','summary','list','search','detail','filter','movement_history'],
   semantics:{entities:['outlet asset','equipment','asset movement'],time:'Current balances or movements by inclusive recorded movement date.',
+   analysis_relationships:{asset_risk:{
+    title:'Equipment exposure and operational continuity',terms:['equipment risk','asset risk','equipment availability','equipment issues','equipment readiness','asset losses','asset shortages','asset movements','equipment losses'],
+    definition:'Asset Tracking records balances by asset and outlet. A movement records a change, not whether equipment is usable.',
+    grain:'Outlet × asset and unit',dimensions:['outlet','asset','unit','movement_date'],time_basis:'Current balance versus dated movements.',basis:'asset_register',
+    dependencies:[{operation:'read_asset_catalogue',mode:'movements',role:'Asset movement history',join:'Same verified outlet and exact asset. Align dates and units.'},
+     {operation:'read_crew_task_snapshot',role:'Recorded operational checks',join:'Same outlet. Confirm assignment relevance before associating issues.'},
+     {operation:'read_crew_published_sop',role:'Required operational checks',join:'Use a relevant authorized current procedure. No inference of compliance.'}],
+    limitations:'No availability target, repair completion or causal link to service incidents follows from a balance alone.'}},
    relationships:['The asset catalogue and its movement log pertain to the same authorized outlet and resolved asset.'],
    metrics:{
     current_asset_count:{field:'total_matching',unit:'asset records',definition:'Catalogue record count in catalogue modes. In movement mode total_matching counts events.'},
