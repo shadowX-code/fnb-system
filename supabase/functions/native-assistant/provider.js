@@ -175,6 +175,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    if(sameScope&&priorOwners.length&&!confirmed.length&&!lastDiscovery&&!priorOwners.includes(id))return false;
    // Once a scoped read repeats, offer untried paths or discovery instead.
    if(attempts.at(-1)?.operation===id&&attempts.at(-1)?.status==='reused'&&!targets.includes(id))return false;
+   if(availablePopulation.includes(id)&&confirmed.some(item=>item.capability===id&&item.requested_scope?.mode==='summary')&&!targets.includes(id))return false;
    if(availablePopulation.length&&attempts.some(a=>a.operation===id&&a.status==='unresolved_scope'))return false;
    if(availablePopulation.length&&!confirmed.length&&!lastDiscovery&&!availablePopulation.includes(id))return false;
    return confirmed.length||business.permitsInitialRead?.(id,scopeContext)!==false;

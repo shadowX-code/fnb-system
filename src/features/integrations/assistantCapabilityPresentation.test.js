@@ -8,7 +8,7 @@ it('accounts for all registry entries without counting aliases or external autho
  const r=reconcileBusinessModules();expect(r.entries).toHaveLength(moduleRegistry.length);expect(r.counts).toEqual({business:137,alias:12,permission:8,external:138,technical:0});
  expect(new Set(r.entries.map(e=>e.module.id)).size).toBe(moduleRegistry.length);expect(new Set(r.business.map(m=>m.id)).size).toBe(137);
  expect(r.unmappedExternal).toEqual(['factory_agent_mesti_review','factory_mesti_inspection']);
- const rows=capabilityInventory(operations);expect(rows).toHaveLength(137);expect(new Set(rows.flatMap(r=>r.operations).map(o=>o.id)).size).toBe(112);
+ const rows=capabilityInventory(operations);expect(rows).toHaveLength(137);expect(new Set(rows.flatMap(r=>r.operations).map(o=>o.id)).size).toBe(113);
  expect(rows.filter(r=>/^(factory|hr|restaurant)_agent_/.test(r.id)).map(r=>r.id)).toEqual(['factory_agent_programme']);
  expect(rows.find(r=>r.id==='factory_agent_programme')).toMatchObject({status:'unsupported',operations:[]});
  expect(rows.find(r=>r.id==='space_station')).toMatchObject({workspace:'space_station',status:'unsupported',operations:[]});
@@ -31,7 +31,7 @@ it('keeps reviewed coverage separate from administrator policy',async()=>{
  const {assistantCoverageReview}=await import('./assistantCoverageReview.js');
  expect(assistantCoverageReview.asset_tracking.classification).toBe('partial');
  expect(assistantCoverageReview.space_station.classification).toBe('not_applicable');
- const rows=capabilityInventory(operations);expect(rows.filter(r=>r.operations.length)).toHaveLength(116);
+ const rows=capabilityInventory(operations);expect(rows.filter(r=>r.operations.length)).toHaveLength(121);
  for(const row of rows)expect(row.coverage.classification).toBeTruthy();
  for(const review of Object.values(assistantCoverageReview))expect(review.missing).toBeTruthy();
  for(const [id,review] of Object.entries(assistantCoverageReview)){

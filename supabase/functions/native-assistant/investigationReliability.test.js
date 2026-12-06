@@ -354,3 +354,44 @@ test('single-period financial support requires the matching amount and preserves
  assert.match(finance.formatEvidence(e,prompt),/Management EBITDA.*Larger recorded cost component · operating expenses/);
  assert.equal(finance.supportingChecks([e],[],'Show the monthly revenue').length,0);
 });
+
+test('Agentship reuses the programme authority and separates missing periods from present exposure',async()=>{
+ const op=assistantQuery('read_factory_agentship_overview');
+ const a={programme:'North',month:'2026-11-01'};
+ let calls=[];
+ const c={rpc(name,args){
+  calls.push([name,args]);
+  if(name==='current_user_has_permission')return query({data:true});
+  if(name==='factory_agents_admin_read')return query({data:{programmes:[{name:'North',id},{name:'South',id:unknown}],private_contact:'do-not-emit'}});
+  assert.equal(name,'factory_agentship_trade_admin');
+  assert.deepEqual(args,{p_programme:id,p_action:'trade_overview',p_data:{month:'2026-11'}});
+  return query({data:{as_of:'2026-12-07',month:'2026-11',period_available:false,net_sales:200,active_agents:1,expired_lots:0,ranks:['do-not-emit']}});
+ }};
+ await assert.rejects(op.execute(c,{...a,programme:null}),{code:'entity_scope_required'});
+ await assert.rejects(op.execute(c,{...a,programme:'Elsewhere'}),{code:'entity_unresolved'});
+ assert.equal(calls.filter(([name])=>name==='factory_agentship_trade_admin').length,0);
+ const e=await op.execute(c,a);
+ assert.equal(e.monthly,null);
+ assert.equal(e.period_complete,false);
+ assert.equal(e.current.expired_lots,0);
+ assert.equal(e.current.expiring_lots,null);
+ assert.match(op.formatEvidence(e),/monthly results unavailable/);
+ assert.doesNotMatch(JSON.stringify(e),/do-not-emit/);
+ assert.throws(()=>op.project({report:{month:'2026-10'}},a),{code:'business_read_unavailable'});
+ const d=op.project({programme:'North',report:{as_of:'2026-12-07',month:'2026-11',period_available:true,net_sales:0,completed_packs:0}},a);
+ assert.equal(d.monthly.net_sales,0);
+});
+test('a count-only return with positive matches does not imply empty records or certification',async()=>{
+ const {businessResultForAnswer}=await import('../_shared/assistant/answerComposition.js');
+ const owner=assistantQuery('read_crew_skill_requirements');
+ const a={mode:'summary',name:null,category:null,status:null,page:1,page_size:20};
+ const data=owner.project({skills:[{name:'Prep',certification_method:'manager_review'},{name:'Close',certification_method:'learning_and_review'}]},a);
+ const e={...data,requested_scope:a,capability:owner.id};
+ const facts=businessResultForAnswer(e);
+ assert.equal(facts.total_matching,2);
+ assert.equal(facts.rows,undefined);
+ assert.deepEqual(e.rows,[]);
+ assert.match(owner.formatEvidence(e),/manager review 1/);
+ assert.equal(owner.boundArguments({...a,status:'certified'},'Which skills must be certified?').status,null);
+ assert.equal(owner.boundArguments({...a,status:'inactive'},'List inactive skills').status,undefined);
+});

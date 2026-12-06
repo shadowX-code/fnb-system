@@ -127,11 +127,28 @@ export const crewPlatformReads=[
     {operation:'read_crew_roster',role:'Scheduled work',join:'Use matching outlet and dates. A planned shift does not prove qualification.'}],
    limitations:'Actual skill gaps require verified assignments and valid employee certification. Do not infer individual competence.',
   }},
+  boundArguments(a,text){
+   const result={};
+   if(a.status&&!['active','inactive'].includes(a.status.toLowerCase())&&!/\bstatus\b/iu.test(text))result.status=null;
+   if(a.mode==='summary'&&/\b(?:which|methods?|what skills|list)\b/iu.test(text))Object.assign(result,{mode:'list',page:1});
+   return result;
+  },
+  decorate:(_data,_args,matched)=>{
+   const methods={};
+   for(const row of matched){
+    const key=['learning','manager_review','manual','learning_and_review'].includes(row.certification_method)?row.certification_method:'unspecified';
+    methods[key]=(methods[key]||0)+1;
+   }
+   return {certification_methods:methods};
+  },
+  authoritativeSummary:e=>Boolean(e.certification_methods),
   discoveryTerms:['certified skills','skills','certification','training requirements','qualified staff'],
   formatEvidence(e){
    if(!Number.isSafeInteger(e.total_matching))return;
    return [e.resolved_scope?.outlet?.name,e.total_matching+' matching skill definitions',
-    ...e.rows.slice(0,5).map(row=>[row.name,row.certification_method].filter(Boolean).join(' — ')),
+    ...Object.entries(e.certification_methods||{}).map(([method,n])=>method.replaceAll('_',' ')+' '+n),
+    ...e.rows.slice(0,10).map(row=>[row.name,row.certification_method?.replaceAll('_',' ')].filter(Boolean).join(' — ')),
+    e.rows.length&&e.rows.length<e.total_matching?'Names shown are a sample. Method totals cover all matching definitions.':null,
     'Definitions alone do not verify anyone’s qualification.'].filter(Boolean).join(' · ');
   },
   records:d=>d.skills,

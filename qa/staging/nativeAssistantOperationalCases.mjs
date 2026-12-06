@@ -50,6 +50,7 @@ const factory=[
  rows('read_factory_feedback_campaigns','rows','id','Name one feedback campaign, its status and its recorded response count.', ['name','status',metric('response_count','responses')]),
  rows('read_factory_transfers','rows','id','Give the transfer number, date and status of one recorded Factory transfer.', ['transfer_no','transfer_date','status']),
  summary('read_factory_cash','What is the current petty cash balance and how many transactions are recorded for the current month? Label the two different scopes.', [money('summary.current_balance','current balance'),metric('summary.transactions_month','transactions this month')]),
+ summary('read_factory_agentship_overview','For this Agentship programme and month, separate completed sales packs from current consignment exposure packs.',[metric('monthly.completed_packs','completed packs'),metric('current.consignment_exposure_packs','consignment packs')]),
  summary('read_factory_job_summary','How many Factory job orders are in draft and released states? Label each count.', [metric('summary.draft','draft'),metric('summary.released','released')]),
  summary('read_factory_production_summary','Give the completed production run count and the number of recorded traceability gaps.', [metric('summary.completed_runs','completed runs'),metric('summary.traceability_gaps','traceability gaps')]),
  summary('read_factory_dispatch_summary','How many drafts and completions today does the dispatch summary show?', [metric('summary.draft','draft'),metric('summary.completed_today','completed today')]),

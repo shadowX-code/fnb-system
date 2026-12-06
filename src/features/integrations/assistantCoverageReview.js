@@ -47,27 +47,30 @@ export const assistantCoverageReview = {
     evidence: ["src/services/supplierService.js", "supabase/functions/_shared/restaurant/catalogueReads.js"],
     certification: ["read_supplier_directory_count"]
   },
-  "factory_agents": {
-    classification: "blocked",
-    limitBasis: "authority",
-    missing: "Agent applications, private profiles, agreements and lifecycle decisions are reserved for the permission-checked Agents workflow.",
-    reads: []
-  },
   "factory_agentship_overview": {
-    classification: "blocked", limitBasis: "authority", reads: [],
-    missing: "Programme activity, revenue and outstanding balances use the permission-checked Factory Agentship overview."
+    classification: "partial",
+    available: "Monthly net product sales, completed packs and separately dated programme exposure.",
+    missing: "Individual orders, payouts, customer data and historical custody are excluded.", reads: ["read_factory_agentship_overview"]
+  },
+  "factory_agents": {
+    classification: "shared",
+    available: "Current active-agent count in the programme overview.",
+    missing: "No identities, applications, agreements, ranks or decisions.", reads: ["read_factory_agentship_overview"]
   },
   "factory_agentship_orders": {
-    classification: "blocked", limitBasis: "authority", reads: [],
-    missing: "Agent orders, customer details, payments and fulfilment use the permission-checked Factory Agentship Orders workflow."
+    classification: "shared",
+    available: "Monthly aggregate net sales and completed packs after returns.",
+    missing: "No individual order, customer, payment or fulfilment detail.", reads: ["read_factory_agentship_overview"]
   },
   "factory_agentship_consignment": {
-    classification: "blocked", limitBasis: "authority", reads: [],
-    missing: "Agent stock custody, sales confirmation and adjustments use the permission-checked Factory Agentship Consignment workflow."
+    classification: "shared",
+    available: "Current consignment packs and expiring or expired lot counts.",
+    missing: "No individual custody records or allocation of lots to orders.", reads: ["read_factory_agentship_overview"]
   },
   "factory_agentship_settlements": {
-    classification: "blocked", limitBasis: "authority", reads: [],
-    missing: "Consignment settlements, rebates, commissions and payment evidence use the permission-checked Factory Agentship Settlements workflow."
+    classification: "shared",
+    available: "Current outstanding and overdue consignment amounts and overdue statement count.",
+    missing: "No individual settlement evidence, payouts or bank details.", reads: ["read_factory_agentship_overview"]
   },
   "factory_agent_programme": {
     classification: "blocked",

@@ -21,6 +21,14 @@ export function businessResultForAnswer(evidence, prompt=''){
     evidence.no_evidence||evidence.error||evidence.knowledge||evidence.resolution_required||
     !evidence.capability.startsWith('read_')||asksForMechanics.test(prompt))return evidence;
  const {access_scope_proof,completeness,scope,count_scope,match_scope,limitations,answer_hint,...facts}=evidence;
+ // Summary mode deliberately omits records. An empty detail array is
+ // misleading when the source verified a positive aggregate.
+ if(facts.requested_scope?.mode==='summary'&&Array.isArray(facts.rows)&&!facts.rows.length&&
+    (facts.total_matching??facts.total_count??facts.summary?.total)>0){
+  delete facts.rows;
+  delete facts.returned_count;
+  facts.detail_omitted='Summary only. Use the reported total. Request a list for individual records.';
+ }
  const hint=presentationText(answer_hint,prompt);
  const coverage={
   ...typeof evidence.aggregate_complete==='boolean'?{total_verified:evidence.aggregate_complete}:{},

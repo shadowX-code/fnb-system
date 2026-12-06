@@ -791,5 +791,31 @@
       "factory_audit_logs"
     ],
     "version": "156994c7d4d83927"
+  },
+  {
+    "source": "factory-agent-programme",
+    "section": "Native Assistant programme evidence",
+    "text": "Net product sales and completed packs are monthly and after returns. Active agents, consignment packs, outstanding balances and lot expiry are current as of the source date. Unavailable months are unknown. Current exposure cannot establish a historical balance, a specific delivery or responsibility for a loss.",
+    "modules": [
+      "factory_agentship_overview",
+      "factory_agents",
+      "factory_agentship_orders",
+      "factory_agentship_consignment",
+      "factory_agentship_settlements"
+    ],
+    "version": "4d49e40bb790c9e5"
+  },
+  {
+    "source": "factory-agent-programme",
+    "section": "Native Assistant programme evidence",
+    "text": "Overview owns the policy shared with Agents, Orders, Consignment and Settlements. Applications, identity, contact, individual orders, payout destinations, rank and payment details stay outside Assistant evidence. No command, approval or settlement is exposed.",
+    "modules": [
+      "factory_agentship_overview",
+      "factory_agents",
+      "factory_agentship_orders",
+      "factory_agentship_consignment",
+      "factory_agentship_settlements"
+    ],
+    "version": "7c8769fc9a38ba17"
   }
 ]
