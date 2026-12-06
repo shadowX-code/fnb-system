@@ -204,7 +204,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   const guidance=investigationInstructions+memoryContext(claim.memory)+
    (depth==='report'?' Write a management report. Lead with executive summary, then KPIs, trends, drivers, risks, limitations and recommendations where supported.':'')+
    (followUp?' Preserve verified scope unless explicitly changed.':'')+
-   (availablePopulation.length?' Select distinct feasible domains before ranking. Prefer demonstrated exceptions to counts. State which sources limit coverage.':'')+
+   (availablePopulation.length?' Select distinct feasible domains before ranking. For broad evidence use summary with no grouping or guessed filters. Use sources for the requested subjects before supporting detail. State which sources limit coverage.':'')+
    (continuation?' Resume the outstanding goal. Prioritize unresolved checks. Verify any earlier fact again before citing it.':'')+
    (confirmed.length?' Prioritize supporting records for the largest verified contribution. Stop repeating checks that already have a result.':'')+
    (allowTools?' Decisions left: '+(limits.steps-attempts.length)+'.':' Conclude now. Qualify unfinished checks.');

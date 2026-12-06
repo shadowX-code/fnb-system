@@ -153,6 +153,8 @@ const needsPeriod=(props,args)=>['from','to','year','month'].some(key=>props[key
 export function createInvestigationScope(prompt,{history,caller,signal,now=new Date()}){
  const wording=correctedOutletWording(prompt);
  const follow=isScopeFollowUp(wording);
+ const freshPopulation=/\b(?:rank|compare|group|review)\s+(?:all|our|the company.s)\b/iu.test(wording)&&
+  !/\b(?:same|that|this|previous|earlier|selected)\s+(?:company|brand|outlet|branch|location|workplace|period|month|team|department)\b/iu.test(wording);
  // "Rank them" often refers to risks in this sentence. Keep an earlier
  // time window only when the company review itself refers to that window.
  const populationReview=companyScope(wording)&&!/\b(?:(?:same|that|previous|earlier) (?:month|period|year|quarter|week|window)|continue|as before|follow[- ]?up)\b/iu.test(wording);
@@ -195,13 +197,13 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    const scope=adaptive&&current?.periods.length===1&&(current?.outlets.length===1||!properties.outlet_id)?current:
     current?.owner&&!retained?current:retained;
    if(adaptive&&!preset&&operation.bindNamedScope)Object.assign(result,await operation.bindNamedScope(caller,text,signal));
-   if(adaptive&&!preset&&operation.populationSummary&&(populationReview||!follow&&/\b(?:group(?:ed)? by|rank|most common)\b/iu.test(text)&&!scopeChange.test(text))){
+   if(adaptive&&!preset&&operation.populationSummary&&(populationReview||freshPopulation||!follow&&/\b(?:group(?:ed)? by|rank|most common)\b/iu.test(text)&&!scopeChange.test(text))){
     // An unrelated prior topic or an invented filter cannot narrow a population review.
     for(const key of operation.populationFilters||[])if(!whole(text.replace(populationPhrase,' '),String(result[key]||'').replaceAll('_',' ')))result[key]=null;
     if(!explicitPeriods(text,null,now).length&&properties.from?.type.includes('null')&&properties.to?.type.includes('null')){
      result.from=null;result.to=null;
     }
-    if(populationReview&&operation.populationArguments)Object.assign(result,operation.populationArguments(result,text));
+    if((populationReview||freshPopulation)&&operation.populationArguments)Object.assign(result,operation.populationArguments(result,text));
    }
    const onePeriod=scope?.periods.length===1?scope.periods[0]:null;
    let resolved={};
@@ -218,8 +220,8 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     const sameOutlet=/\b(?:same|that|this) (?:outlet|branch)\b|同一家|同一门店|同一門店|cawangan yang sama/iu.test(text);
     const changed=!sameOutlet&&(scopeChange.test(text)||correctedOutletWording(prompt)!==String(prompt||'').trim())||
      result.outlet_name&&whole(text,result.outlet_name)||result.outlet_id&&whole(text,result.outlet_id);
-    const optionalPopulation=adaptive&&operation.populationSummary&&!follow&&!named.length&&!result.outlet_name&&!result.outlet_id&&
-     properties.outlet_id.type.includes('null')&&!retained?.outlets.length;
+    const optionalPopulation=adaptive&&operation.populationSummary&&!named.length&&properties.outlet_id.type.includes('null')&&
+     (freshPopulation||!follow&&!result.outlet_name&&!result.outlet_id&&!retained?.outlets.length);
     const population=optionalPopulation||allOutlets.test(text)||adaptive&&companyScope(text)||adaptive&&/\b(?:which (?:outlets|branches)|outlet performance|company[- ]wide|the company|our company|whole business|entire business|all locations|all sites)\b|全公司|所有分店/iu.test(text);
     if(population&&!named.length&&proposed&&adaptive&&result.measure!=='outlet_review'&&
      currentEvidence.some(item=>item.by_outlet?.some(row=>row.outlet?.id===proposed.id&&row.status==='complete'))){

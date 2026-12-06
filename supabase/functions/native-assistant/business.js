@@ -505,6 +505,9 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
      }
     }
     if(plan?.scopePending)throw new AssistantError('entity_scope_required',409);
+    // An owner may require its canonical population summary. Do not
+    // turn a population review back into a page or drop the verified total.
+    if(groupBy&&args.mode==='summary'&&operation.populationArguments)groupBy=null;
     const normalized=operation.validate(args);
     if(groupBy&&(normalized.mode!=='list'||normalized.page!==1))invalidArgument('invalid_combination','group_by');
     signal?.throwIfAborted();

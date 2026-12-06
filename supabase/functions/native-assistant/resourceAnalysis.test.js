@@ -86,3 +86,18 @@ test('an authorized document can be refined by exact section without unrelated b
  assert.ok(!JSON.stringify(browse).includes('body 6'));
  assert.equal(knowledgeResult('Topic 6',[doc],{}).knowledge.citations[0].excerpt,'body 6');
 });
+
+test('owner status constraints reject treating a requirement as an execution log',()=>{
+ const owner=assistantQuery('read_factory_equipment_cleaning_requirements');
+ assert.throws(()=>owner.validate({status:'missed'}),{code:'tool_arguments_invalid'});
+ assert.equal(owner.validate({recurrence:'daily'}).recurrence,'daily');
+});
+test('a new population question cannot inherit a previous outlet via an incidental pronoun',async()=>{
+ const prompt='Rank our openings by status and compare that mix with the employee directory grouped by employment status.';
+ const caller={from(){return {select(){return this},order(){return this},limit(){return this},abortSignal(){return {data:[]}}}}};
+ const scope=createInvestigationScope(prompt,{caller});
+ const {args}=await scope.bind(assistantQuery('read_employee_directory'),{mode:'list',page:1,outlet_name:'Wrong',workplace:'Wrong'},prompt,{adaptive:true});
+ assert.equal(args.outlet_id,null);
+ assert.equal(args.workplace,null);
+ assert.equal(args.mode,'summary');
+});

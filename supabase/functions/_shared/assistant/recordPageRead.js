@@ -4,9 +4,9 @@ import {exactName} from './entityResolution.js';
 // A domain supplies the fixed table or table-valued RPC, fields, date and name-column mapping.
 // The count and pages use exactly the same scoped query. No submitted value
 // can choose the source table, requested columns or PostgREST operator.
-export function recordPageRead({id,module_id,label,permission,source,scope,table,rpc,rpcArguments,fields,filters={},dateField,dateWindow=false,order=[{key:'id'}],calendarMonth=false,outletScope=false,description,analysisRelationships,boundArguments,formatEvidence}){
+export function recordPageRead({id,module_id,label,permission,source,scope,table,rpc,rpcArguments,fields,filters={},filterValues={},dateField,dateWindow=false,order=[{key:'id'}],calendarMonth=false,outletScope=false,description,analysisRelationships,boundArguments,formatEvidence}){
  const optionalName={type:'string',nullable:true,maxLength:120};
- const properties=Object.fromEntries(Object.keys(filters).map(key=>[key,optionalName]));
+ const properties=Object.fromEntries(Object.keys(filters).map(key=>[key,filterValues[key]?{...optionalName,enum:filterValues[key]}:optionalName]));
  if(dateField)Object.assign(properties,{from:{...date,nullable:true},to:{...date,nullable:true}});
  const defaults=Object.fromEntries(Object.keys(properties).map(key=>[key,null]));
  return readContract({id,module_id,label,source,scope,permission,outletScope,groupWindow:500,version:2,boundArguments,formatEvidence,
