@@ -277,7 +277,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    const summaries=reads.filter(op=>op.populationSummary).flatMap(op=>
     discoveryRows(reads,indexed,{search:op.id,page:1}).operations);
    const merged=[...new Map([...summaries,...found.operations].map(row=>[row.operation,row])).values()];
-   return {...found,operations:merged,total_operations:merged.length};
+   return {...found,operations:merged,total_operations:merged.length,population_summaries:summaries.map(row=>row.operation)};
   },
   async semanticContext(prompt){
    if(typeof prompt!=='string'||!prompt.trim())return [];
@@ -502,6 +502,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    if(owner.kind!=='READ'||owner.moduleInterface.source!==e.source||owner.moduleInterface.evidence_version!==e.version)return null;
    return owner.reportContext?.(e,prompt,language);
   },
+  authoritativeSummary(item){return assistantQuery(item.capability).authoritativeSummary?.(item);},
   sourceLabel(id){return assistantQuery(id)?.label;},
   formatPartial(id,evidence,prompt){return assistantQuery(id).formatEvidence?.(evidence,prompt)||null;},
   format(id,evidence,prompt,options){return assistantQuery(id).format?.(evidence,prompt,options)||null;},

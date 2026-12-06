@@ -13,6 +13,17 @@ export const peoplePlatformReads=[
    limitations:'Do not predict a hiring outcome, identify applicants or infer uncovered shifts from openings alone.',
   }},
   records:d=>d.openings,
+  decorate:(_data,_args,matched)=>({
+   requisition_status:{open:matched.filter(r=>r.status==='open').length,draft:matched.filter(r=>r.status==='draft').length,
+    closed:matched.filter(r=>r.status==='closed').length,other:matched.filter(r=>!['open','draft','closed'].includes(r.status)).length},
+   limitations:'Use the full matched status counts even in summary mode. Open requisitions do not establish unfilled seats, hires or the reason for a staffing gap.',
+  }),
+  formatEvidence:e=>e.requisition_status&&[e.requested_scope.workplace||'Authorized workplaces',
+   e.total_matching+' matching requisitions',...Object.entries(e.requisition_status).map(([key,n])=>key+' '+n),
+   'Requisitions are not seats or confirmed hires. Check staffing targets and shift coverage before inferring a shortfall.'].join(' · '),
+  // Use the register's exact groups instead of allowing a generated sentence
+  // to reclassify an unfiltered count or an intentionally empty summary page.
+  authoritativeSummary:e=>e.requested_scope?.mode==='summary'&&Boolean(e.requisition_status),
   fields:['id','title','position_id','outlet_id','workplace','legal_entity_id','status','config_version','created_at'],
   filters:{title:['title'],status:['status'],workplace:['workplace']},
   sortBy:[{key:'created_at',descending:true},{key:'id'}],

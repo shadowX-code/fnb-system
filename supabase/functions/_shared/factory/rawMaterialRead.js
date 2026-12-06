@@ -18,6 +18,13 @@ export const rawMaterialRead=readContract({
   status:{type:'string',enum:['all','active','archived']},availability:{type:'string',enum:['all','low','out_of_stock']}},
  boundArguments(a,prompt){
   const codes=[...new Set(Array.from(prompt.matchAll(/\bSKU\s*[:#-]?\s*([\p{L}\d][\p{L}\d._-]*[\p{L}\d]|\d)\b/giu),m=>stockSku(m[1])))];
+  // Identify a code only when the same mixed letter/number token is
+  // explicitly labelled as a raw material, never infer it from a job number.
+  if(!codes.length){
+   const candidate=prompt.match(/\braw material\s+([a-z]{1,5}\d{1,5})\b/iu)?.[1];
+   if(candidate&&[a.sku,a.query].some(value=>value&&stockSku(value).split(' ')[0]===stockSku(candidate)))
+    return {mode:'detail',sku:stockSku(candidate),page:1,sort:'name',query:'',availability:'all'};
+  }
   const code=codes.length===1&&/\d/u.test(codes[0])?codes[0]:null;
   if(code&&(!a.sku||stockSku(a.sku)===code)){
    const query=stockSku(a.query);

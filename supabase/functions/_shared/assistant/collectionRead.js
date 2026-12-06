@@ -65,7 +65,7 @@ export function collectionRead({records,fields,filters={},sortBy,metric,decorate
     result=matches.slice(offset,offset+size).map(row=>pick(row,fields));
    }
    return {rows:result,page:args.page,page_size:size,returned_count:result.length,total_matching:matches.length,
-    aggregate_complete:true,truncated:args.mode==='list'&&matches.length>offset+size,...decorate?.(data,args)};
+    aggregate_complete:true,truncated:args.mode==='list'&&matches.length>offset+size,...decorate?.(data,args,matches)};
   },
  });
 }

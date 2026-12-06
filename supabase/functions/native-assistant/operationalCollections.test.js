@@ -29,6 +29,10 @@ test('complete scoped collections count before paging and keep confidential sour
  assert.equal(JSON.stringify(evidence).includes('PRIVATE'),false);
  const summary=await read.execute(caller,{mode:'summary',status:'open'});
  assert.equal(summary.total_matching,43);
+ const all=await read.execute(caller,{mode:'summary'});
+ assert.deepEqual(all.requisition_status,{open:43,closed:8,draft:0,other:0});
+ assert.match(read.formatEvidence(all),/51 matching requisitions · open 43/);
+ assert.equal(summary.requisition_status.closed,0);
  assert.deepEqual(summary.rows,[]);
  const empty=await read.execute(caller,{title:'unknown'});
  assert.equal(empty.total_matching,0);

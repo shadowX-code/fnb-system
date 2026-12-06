@@ -56,7 +56,7 @@ function projectHolidays({entity,rows},args){
  const current=!args.effective_on||!rows.some(candidate=>candidate.legal_entity_id===entity.id&&candidate.effective_from>row.effective_from&&candidate.effective_from<=today);
  const documents=[{document_id:row.id,version_id:row.id,version:row.formula_version||row.effective_from,title:'Public holiday policy',
   state:current?'effective_current':'effective_historical',effective_on:row.effective_from,current,
-  sections:[{title:'Configured public-holiday treatment',text:`Recorded treatment: ${row.treatment}. Effective from ${row.effective_from}.`}]}];
+  sections:[{title:'Configured public-holiday treatment',text:`Effective from ${row.effective_from}, recorded treatment: ${row.treatment}.`}]}];
  return knowledgeResult(args.query,documents,{scope});
 }
 

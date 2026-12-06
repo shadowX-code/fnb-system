@@ -307,3 +307,10 @@ test('retained rule citations follow the current read owner permission and conne
  policy.capability_connections[id]=false;
  assert.equal((await check.redact(turn,policy)).reply,null);
 });
+
+test('month aliases resolve from verified wording and reject an invented month',async()=>{
+ const read=assistantQuery('read_crew_feedback_summary');
+ const bind=prompt=>createInvestigationScope(prompt,callerFixture()).bind(read,{outlet_name:friends.name,period:'2025-02'},prompt,{adaptive:true});
+ assert.equal((await bind('Feedback at Friends Corner in September 2026')).args.period,'2026-09-01');
+ await assert.rejects(bind('Feedback at Friends Corner'),{code:'period_scope_required'});
+});

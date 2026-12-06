@@ -278,3 +278,7 @@ opening Legal Entity and workplace scope. Hiring/Employee conversion, report rev
 interview content/evidence, candidate contact, consent, invitations and provider
 sessions remain outside Agent execution. An Agent never impersonates a manager or
 manufactures candidate or inspection evidence.
+
+### Assistant opening evidence
+
+Counts cover authorized requisitions matching the selected filters before paging. The Assistant reports open, draft, closed and other statuses separately, including when the summary intentionally omits detail rows. An unfiltered requisition count is not a count of open roles, seats or hires. Staffing shortfalls require independent assignment, shift and target evidence. Candidate details remain outside this read.

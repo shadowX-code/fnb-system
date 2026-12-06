@@ -161,7 +161,12 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   }
   const targets=paths.filter(id=>catalog.has(id));
   const preferred=lastDiscovery?.operations?.map(op=>op.operation)||[];
-  const eligible=id=>confirmed.length||business.permitsInitialRead?.(id,scopeContext)!==false;
+  const availablePopulation=seed?.population_summaries||[];
+  const eligible=id=>{
+   if(availablePopulation.length&&attempts.some(a=>a.operation===id&&a.status==='unresolved_scope'))return false;
+   if(availablePopulation.length&&!confirmed.length&&!lastDiscovery&&!availablePopulation.includes(id))return false;
+   return confirmed.length||business.permitsInitialRead?.(id,scopeContext)!==false;
+  };
   const offered=(targets.length?targets:[...new Set([...preferred,...catalog.keys()])]).filter(eligible).map(id=>catalog.get(id)).filter(Boolean).slice(0,5);
   const topics=!exchanges.length&&(depth==='deep'||!offered.length)?business.investigationIndex?.():null;
   const state={...(topics?.length?{searchable_topics:topics}:{}),...(pending.length?{unresolved_checks:pending.map(({operation,...check})=>targets.includes(operation)?{operation,...check}:{...check,available:false})}:{}),...(scopeHint&&followUp?{verified_scope:scopeHint}:{}),...(historical.length?{historical_pointers:historical}:{}),...(facts.length?{observations:facts}:{}),
@@ -491,6 +496,10 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     scopeContext&&empirical&&incompleteCoverage?'incomplete_coverage':stopReason||(partialGoal?'incomplete_goal':!confirmed.length&&attempts.length?'source_unavailable':null);
    if(!missingMetric&&reason&&confirmed.length&&scopeContext&&(incompleteMetric||missingOutlets.length||unrecovered||analytical&&empty||empirical&&incompleteCoverage||stopReason==='investigation_limit'))
     reply=partial(reason,missingOutlets);
+   if(investigation&&reason!=='investigation_limit'&&confirmed.some(e=>business.authoritativeSummary?.(e))&&
+      confirmed.every(e=>business.formatPartial?.(e.capability,e,claim.prompt))&&!unrecovered&&!empty&&!incompleteCoverage&&!missingOutlets.length){
+    reply=confirmed.map((e,i)=>business.formatPartial(e.capability,e,claim.prompt)+' ['+(i+1)+']').join('\n');
+   }
    if(discoveryMiss)reply=partial('unresolved_evidence',missingOutlets);
    if(outstanding.length)reply=partial('missing_support',missingOutlets);
    const unlinked=investigation&&business.requiresQualification?.(confirmed);

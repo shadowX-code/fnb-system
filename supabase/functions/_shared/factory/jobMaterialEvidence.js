@@ -101,7 +101,7 @@ export async function loadJobMaterialEvidence(caller,page,signal,connectedRead){
 export async function openJobExposure(caller,args,signal,connectedRead){
  const states=['released','in_progress','draft'];
  if(args.status&&!states.includes(args.status))throw new AssistantError('tool_arguments_invalid',400);
- const size=6,start=(args.page-1)*size;
+ const size=8,start=(args.page-1)*size;
  let query=caller.rpc('factory_list_job_order_records',{},{count:'exact'})
   .select('id,job_order_no,product_code,status,planned_date,production_sop_id,sop_version')
   .in('status',args.status?[args.status]:states);
@@ -133,7 +133,7 @@ export async function openJobExposure(caller,args,signal,connectedRead){
 
 export function formatJobMaterialEvidence(evidence,prompt='') {
  if(evidence.open_jobs)return [evidence.total_matching+' matching open jobs',...evidence.open_jobs.map(j=>
-  [j.job,j.status,j.planned_date||'undated',j.pin,j.ingredient_codes.filter(Boolean).join(', ')].filter(Boolean).join(' · ')),evidence.limitations].join('. ');
+  [j.job,j.status,j.planned_date||'undated',j.pin,j.recipe,j.version,j.ingredient_codes.filter(Boolean).join(', ')].filter(Boolean).join(' · ')),evidence.limitations].join('. ');
  if(!evidence.job)return null;
  const {job,pinned_bom:bom,production_usage:usage}=evidence;
  const states={recorded:'recorded',missing:'missing',incomplete:'incomplete',denied:'unavailable under current access',

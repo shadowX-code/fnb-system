@@ -273,6 +273,12 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     result.operational_date=date;
     resolved.period={from:date,to:date,year:Number(date.slice(0,4))};
    }
+   if(adaptive&&!preset&&operation.calendarMonthArgument){
+    const months=explicit.length?explicit:follow&&onePeriod?[onePeriod]:[];
+    if(months.length!==1||!months[0].month||months[0].date)throw new AssistantError('period_scope_required',409);
+    result[operation.calendarMonthArgument]=months[0].from;
+    resolved.period=months[0];
+   }
    if(adaptive&&!preset&&properties.effective_on&&explicit.some(p=>p.date)){
     if(explicit.length!==1)throw new AssistantError('period_scope_required',409);
     result.effective_on=explicit[0].date;
