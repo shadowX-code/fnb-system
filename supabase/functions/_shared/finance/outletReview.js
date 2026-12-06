@@ -58,5 +58,6 @@ export function reviewSummary(evidence,prompt=''){
  const rows=evidence.by_outlet.filter(row=>row.status==='complete').slice(0,3);
  return [evidence.report.period.year+'-'+String(evidence.report.period.month).padStart(2,'0'),label+' '+coverage.complete+'/'+coverage.population,
   ...rows.map(row=>row.outlet.name+' · EBITDA '+fmt.format(row.financials.net_profit.amount)),
-  !evidence.period_complete&&missing].filter(Boolean).join(' · ');
+  !evidence.period_complete&&missing,
+  !evidence.period_complete&&(chinese?'先核对未录入的营收、采购及运营费用。':malay?'Semak hasil, belian dan belanja operasi yang belum lengkap.':'Check missing revenue, purchases and operating expenses before ranking the full population.')].filter(Boolean).join(' · ');
 }

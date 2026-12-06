@@ -10,6 +10,11 @@ export const purchaseInputRead=readContract({
  id:'read_purchase_records',module_id:'purchase-input',version:3,label:'Restaurant monthly purchase entries and supplier totals',
  permission:'purchase_input.view',source:'/restaurant/purchases/input',scope:'Entered purchase rows for one authorized Restaurant outlet and calendar month.',
  discoveryPhrases:['purchase input','purchase entries','recorded purchase amounts','采购录入','采购金额','rekod pembelian','本月供应商采购额','本月供應商採購額','pembelian pembekal bulan ini'],
+ boundArguments(a,prompt){
+  if(a.supplier_name?.trim())return {mode:'supplier_totals',sort:'id'};
+  if(a.mode==='summary'&&/\b(?:risk|risks|drivers?|costs?|amounts?|composition|spend|belanja|risiko)\b|成本|金额|风险/iu.test(prompt))return {mode:'list'};
+  return a.mode==='list'?{}:{sort:'id'};
+ },
  formatEvidence(evidence){
   const [row]=evidence.rows||[];
   if(evidence.entry_count!==1||evidence.requested_scope.mode!=='list'||!row?.category_name||!row.supplier_name)return null;

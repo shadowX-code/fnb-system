@@ -45,6 +45,18 @@ export const marketingPlatformReads=[
   scope:'Authorized brand, stored provider observations in UTC, requested period and grain.',
   description:'Read measured channel and metric trends by day, week or month, or the fixed 7/30-day windows ending on the requested end date. Growth requires comparable observations; missing growth is unavailable.',
   properties:{...brand,from:date,to:date,series:{type:'string',enum:['windows','trend'],description:'Use trend for the requested dates, windows for fixed windows ending on to.'},grain:{type:'string',enum:['day','week','month']}},
+  scopeTextArguments(a,prompt){
+   if(!a||a.mode!=='summary'||!/(?:engagement|growth|performance|trend|results|prestasi|互动|趋势|表现)/iu.test(prompt))return a;
+   return {...a,mode:'list'};
+  },
+  formatEvidence(e){
+   if(!e.rows?.length)return null;
+   const available=e.rows.filter(row=>Number.isFinite(row.cumulative)||Number.isFinite(row.growth));
+   const scope=[e.requested_scope?.from,e.requested_scope?.to].filter(Boolean).join(' – ');
+   return [scope,available.length+'/'+e.rows.length+' displayed channel metrics with observations',
+    ...available.slice(0,3).map(r=>[r.channel,r.metric,Number.isFinite(r.cumulative)?'cumulative '+r.cumulative:null,Number.isFinite(r.growth)?'growth '+r.growth:null].filter(Boolean).join(' ')),
+    'Missing observations cannot establish zero engagement or campaign impact.'].join(' · ');
+  },
   normalizeArguments:a=>({series:'windows',grain:'month',...a}),check:boundedPeriod,
   rpc:'marketing_social_performance',arguments:a=>({...args(a),p_from:a.from,p_to:a.to,p_grain:a.grain}),
   records:(data,a)=>a.series==='trend'?data.rows:data.windows,

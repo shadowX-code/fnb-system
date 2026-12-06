@@ -184,7 +184,13 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     const changed=!sameOutlet&&(scopeChange.test(text)||correctedOutletWording(prompt)!==String(prompt||'').trim())||
      result.outlet_name&&whole(text,result.outlet_name)||result.outlet_id&&whole(text,result.outlet_id);
     const population=allOutlets.test(text)||adaptive&&/\b(?:which (?:outlets|branches)|outlet performance|company[- ]wide|the company|our company|whole business|entire business|all locations|all sites)\b|全公司|所有分店/iu.test(text);
-    if(population&&!named.length){
+    if(population&&!named.length&&proposed&&adaptive&&result.measure!=='outlet_review'&&
+     currentEvidence.some(item=>item.by_outlet?.some(row=>row.outlet?.id===proposed.id&&row.status==='complete'))){
+     result.outlet_id=proposed.id;
+     if(supports(properties,'outlet_name'))result.outlet_name=null;
+     else delete result.outlet_name;
+     resolved.outlet=proposed;
+    }else if(population&&!named.length){
      if(!properties.outlet_id.type.includes('null'))throw new AssistantError('entity_scope_required',409);
      result.outlet_id=null;
      if(supports(properties,'outlet_name'))result.outlet_name=null;
@@ -234,9 +240,17 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     }
    }
    const explicit=!preset?explicitPeriods(text,onePeriod,now):[];
+   // Dates on an independently identified document or its linked postings
+   // must not be borrowed from an unrelated earlier period.
+   const referenced=adaptive&&!explicit.length&&!follow&&(operation.independentReference?.(result,text)||
+    currentEvidence.some(e=>e.requested_scope?.reference&&whole(text,e.requested_scope.reference)&&
+     !e.resolved_scope?.period&&e.requested_scope.reference===result.reference));
+   if(referenced&&properties.from?.type.includes('null')&&properties.to?.type.includes('null')){
+    result.from=null;result.to=null;
+   }
    if(adaptive&&properties.operational_date&&!preset){
     const exact=explicit.filter(value=>value.date);
-    const today=/\b(?:today|hari ini)\b|今天/iu.test(text)?new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(now):null;
+    const today=!explicit.length&&!unsupportedWindow.test(text)&&/\b(?:today|current|upcoming|hari ini|semasa)\b|今天|当前|即将/iu.test(text)?new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(now):null;
     const date=exact.length===1?exact[0].date:today;
     if(!date)throw new AssistantError('period_scope_required',409);
     result.operational_date=date;
@@ -254,6 +268,10 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     const latest=recent?malaysiaPeriod('previous_month',now):null;
     const available=explicit.length?explicit:latest?[{...latest,month:Number(latest.from.slice(5,7)),basis:'last completed calendar month'}]:inferredCurrentYear?[malaysiaPeriod('year',now)]:scope?.periods||[];
     let selected=available.length===1?available[0]:null;
+    if(adaptive&&explicitMonths.length===2&&!dateRange.length&&!properties.compare_month){
+     selected=explicitMonths.find(p=>result.month===p.from||result.month===p.month&&result.year===p.year||
+      result.from===p.from&&result.to===p.to)||null;
+    }
     if(adaptive&&selected&&!selected.month&&properties.month&&!String(result.mode||'').endsWith('_year'))
      selected=verifiedDrilldown(result,selected,currentEvidence,result.outlet_id)||selected;
     if(properties.from&&properties.to&&dateRange.length&&dateRange.length<=2){
@@ -297,6 +315,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    }
    if(!preset&&scope?.owner===operation.id&&scope.measure&&properties.measure&&
     !operation.explicitMeasure?.(text)&&!whole(text,String(result.measure||'').replaceAll('_',' ')))result.measure=scope.measure;
+   if(adaptive&&!preset&&operation.boundArguments)Object.assign(result,operation.boundArguments(result,text,resolved));
    if(properties.measure&&result.measure!=null)resolved.measure=result.measure;
    return {args:result,resolved};
   },

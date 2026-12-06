@@ -53,7 +53,9 @@ function fixture({driver='revenue',permissions=[finance,sales,expenses,purchases
 function tool(step,fields){
  const args={action:'discover',objective:'Explain the business result',question:'Find the owning source',purpose:'baseline',
   based_on:[],search:'profitability',page:1,operation:'',arguments_json:'',...fields};
- return {type:'function_call',name:'investigate_business',call_id:'check_'+step,arguments:JSON.stringify(args)};
+ const {action,search,page,operation,arguments_json,...decision}=args;
+ return {type:'function_call',name:action==='read'?operation:'investigate_business',call_id:'check_'+step,
+  arguments:JSON.stringify(action==='read'?{...decision,filters:JSON.parse(arguments_json)}:{...decision,search,page})};
 }
 const read=(step,operation,args,purpose='baseline',based_on=[])=>tool(step,{action:'read',search:'',operation,arguments_json:JSON.stringify(args),
  question:purpose==='baseline'?'Verify the requested baseline':'Test the candidate explanation',purpose,based_on});
@@ -90,7 +92,7 @@ test('one unseen profitability question branches to different source owners base
  for(const driver of ['revenue','expenses']){
   const next=driver==='revenue'?sales:expenses;
   const f=fixture({driver});
-  const out=await play(prompt,(n,last)=>{
+  const out=await play(prompt,(n,last,payload)=>{
    if(n===1)return tool(n,{});
    if(n===2){
     assert(last.analysis_contracts.some(topic=>topic.key==='net_profit'));
@@ -105,7 +107,7 @@ test('one unseen profitability question branches to different source owners base
     assert.equal(selected,next);
     return read(n,selected,{outlet_id:driver==='revenue'?friends.id:jymt.id,month:'2026-01-01'},'alternative',[1,2]);
    }
-   assert.equal(last.evidence_id,3);
+   assert.equal(last?.evidence_id??JSON.parse(payload.input[1].content).observations.at(-1).evidence_id,3);
    return final([facts('The recorded components differ across the two outlets.',[1,2,3])]);
   },{f});
   assert.equal(out.receipts.length,3,JSON.stringify(out.snapshots.at(-1)));
@@ -124,7 +126,8 @@ test('COGS follow-up reauthorizes old scope, discovers dependencies, and preserv
  const history=async()=>({turns:[{state:'completed',evidence:original}]});
  const out=await play('Dig deeper at that outlet. What stock was actually consumed? Investigate actual COGS and verify Purchase and Closing Stock.',(n,last,payload)=>{
   if(n===1){
-   assert.match(payload.instructions,/"history_id":-1/);
+   assert.doesNotMatch(payload.instructions,/"history_id"/);
+   assert.match(payload.input[1].content,/"history_id":-1/);
    return tool(n,{search:'inventory-adjusted COGS',based_on:[-1]});
   }
   if(n===2){

@@ -50,6 +50,12 @@ function movementRead({ raw, id, module_id, label, rpc }) {
         sku: null, item_name: null, batch: null, reference: null, movement_type: null, ...args,
         ...(canonical ? { movement_type: canonical } : {}) };
     },
+    formatEvidence(e) {
+      if(!e.rows?.length)return null;
+      const lines=e.rows.slice(0,3).map(r=>[r.item_code,r.item_name,r.movement_date,r.movement_type,r.reference_no,
+        Number.isFinite(r.quantity)&&r.quantity_unit?r.quantity+' '+r.quantity_unit:null].filter(Boolean).join(' · '));
+      return lines.join('; ')+' ('+lines.length+'/'+e.total_matching+' posted events). Historical movements alone cannot establish current demand or job impact.';
+    },
     check(args) {
       if (raw && args.movement_type !== null && !rawMovementTypes.includes(args.movement_type))
         invalidArgument('unsupported_value', 'movement_type');

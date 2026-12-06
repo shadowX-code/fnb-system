@@ -63,3 +63,20 @@ test('report export rechecks independently registered source gates including rel
  for(const code of ['reports.export','factory_product_recipes.export','factory_job_orders.export'])
   assert.equal(await reportExportAllowed(turn,caller(code),assistantQuery),false);
 });
+
+test('each analytical read has a strict typed contract with the canonical enums and no free-form arguments',async()=>{
+ const {investigationRead,normalizeDecision}=await import('./adaptiveInvestigation.js');
+ const {operations,queryTool}=await import('./business.js');
+ for(const op of operations.filter(op=>op.kind==='READ')){
+  const tool=investigationRead({operation:op.id,...queryTool(op)});
+  assert.equal(tool.name,op.id);
+  const filters=tool.parameters.properties.filters;
+  assert.equal(filters.additionalProperties,false);
+  assert.deepEqual(filters.required,Object.keys(filters.properties));
+  assert(!tool.parameters.properties.arguments_json);
+  if(filters.properties.outlet_name)assert(!filters.properties.outlet_id);
+ }
+ const fields={objective:'Review',question:'Which records?',purpose:'baseline',based_on:[],filters:{mode:'summary'}};
+ assert.equal(normalizeDecision('read_sales_records',fields).arguments_json,'{"mode":"summary"}');
+ assert.equal(normalizeDecision('read_sales_records',{...fields,operation:'prepare_marketing_caption'}),null);
+});

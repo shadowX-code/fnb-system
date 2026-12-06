@@ -11,7 +11,15 @@ function registerSummaryRead({summaryRpc='factory_listing_summary',listing,summa
  return readContract({...owner,version:2,rpc:summaryRpc,arguments:summaryArgs,pageableModes:['list'],
   properties:{...base.properties,mode:{type:'string',enum:['summary','count','list',...(jobDetail?['material_evidence']:[])]}},
   normalizeArguments:a=>base.normalizeArguments(a&&typeof a==='object'&&!Array.isArray(a)?{mode:'summary',...a}:a),
-  ...(jobDetail?{formatEvidence:formatJobMaterialEvidence}:{}),
+  ...(jobDetail?{formatEvidence:formatJobMaterialEvidence,
+   independentReference:(args,prompt)=>args.mode==='material_evidence'&&args.reference&&prompt.toUpperCase().includes(args.reference.toUpperCase()),
+   scopeTextArguments(args,prompt){
+    const references=[...new Set(prompt.toUpperCase().match(/\bJO\d{6}-\d{3,}\b/gu)||[])];
+    if(!args||references.length!==1||!/\b(?:materials?|bom|ingredients?|recipe|usage|consumption|bahan|resipi)\b|用量|物料|配方/iu.test(prompt))return args;
+    // A raw ingredient named in a material enquiry is not a finished-product filter.
+    const productFilter=/\b(?:product|finished good)\s+(?:code|sku|name)\b/iu.test(prompt);
+    return {...args,reference:references[0],mode:'material_evidence',page:1,...productFilter?{}:{sku:null,product:null}};
+   }}:{}),
   description:owner.description+' Use summary for the existing unfiltered dashboard metrics, count for the exact matching header count, or list for stable pages of 20. Filter count/list by exact status, reference or the declared date range.',
   check(a){
    if(a.mode==='material_evidence'&&(!a.reference?.trim()||a.page!==1))invalidArgument('exact_job_reference_required','reference');

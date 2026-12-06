@@ -476,6 +476,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    }
   },
   formatFollowUpAnswer(id,evidence,prompt,options){return assistantQuery(id).formatFollowUpAnswer?.(evidence,prompt,options)||null;},
+  sourceLabel(id){return assistantQuery(id)?.label;},
   formatPartial(id,evidence,prompt){return assistantQuery(id).formatEvidence?.(evidence,prompt)||null;},
   format(id,evidence,prompt,options){return assistantQuery(id).format?.(evidence,prompt,options)||null;},
   completeTextPage(evidence,plan){return plan?.textPage?finishedGoodsRead.completeTextPage(evidence,plan.textPage):null;},

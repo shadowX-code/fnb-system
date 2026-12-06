@@ -105,6 +105,20 @@ export const reportRead=readContract({
     value:report.financials[key].amount,
    })));
  },
+ comparisonHighlights(entries){
+  const reports=entries.filter(e=>e.report?.outlet?.id&&!e.comparison_report&&e.requested_scope?.measure==='financials').map(e=>e.report);
+  if(reports.length!==2||reports[0].outlet.id===reports[1].outlet.id||
+   reportMonth(reports[0])!==reportMonth(reports[1])||reports.some(r=>r.financial_completeness!=='complete'))return [];
+  const [base,current]=reports;
+  const result=compareOperationalReports(current,base);
+  if(!result.ebitda_contributions_myr)return [];
+  const drivers=Object.entries(result.ebitda_contributions_myr).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
+  if(!drivers.every(([,amount])=>Number.isFinite(amount))||Math.abs(drivers[0][1])===Math.abs(drivers[1][1]))return [];
+  const [key,value]=drivers[0];
+  const label=key==='revenue'?'revenue':key==='recorded_opex'?'recorded operating expenses':'purchase-based costs';
+  return [{label:'Largest absolute contribution to the EBITDA gap · '+label,
+   scope:base.outlet.name+' → '+current.outlet.name+' · '+reportMonth(base),value,unit:'MYR'}];
+ },
  comparisonFacts(e){
   if(!e.comparison_report)return [];
   const reports=[e.comparison_report,e.report];
@@ -143,6 +157,10 @@ export const reportRead=readContract({
    !/(?:prior|previous)\s+and\s+current|opening\s+and\s+closing|上月.{0,5}本月/iu.test(prompt))return null;
   const previous=new Date(Date.UTC(scope.year,scope.month-2,1));
   return {year:previous.getUTCFullYear(),month:previous.getUTCMonth()+1};
+ },
+ boundArguments(args,_prompt,resolved){
+  // Population review is never a valid mode for a resolved individual outlet.
+  return resolved.outlet&&args.measure==='outlet_review'?{measure:'financials'}:{};
  },
  scopeTextArguments(args,prompt,intent){
   if(!args||typeof args!=='object'||Array.isArray(args))return args;
@@ -249,6 +267,8 @@ export const reportRead=readContract({
   const missing=zh?'无可用数据':ms?'tiada data':'unavailable';
   const money=new Intl.NumberFormat('en-MY',{style:'currency',currency:'MYR',minimumFractionDigits:2});
   const needsClosing=/closing stock|opening stock|期末库存|期末庫存|stok penutup/iu.test(prompt);
+  const cannotCompare=e.comparison_report&&[e.comparison_report,e.report].some(r=>r.financial_completeness!=='complete');
+  const caveat=zh?'数据不足，无法核实增长或下滑。':ms?'Perubahan belum dapat disahkan.':'Incomplete periods cannot establish growth or decline.';
   return [e.comparison_report,e.report].filter(Boolean).map(report=>{
    const values=report===e.comparison_report&&needsClosing?[]:Object.keys(financialMeasures).map((key,index)=>{
     const value=report.financials?.[key];
@@ -261,7 +281,7 @@ export const reportRead=readContract({
      money.format(closing.amount)+' ('+({complete:'complete',partial:zh?'部分':ms?'separa':'partial'}[closing.status]||missing)+')'));
    }
    return report.outlet.name+' · '+reportMonth(report)+' — '+values.join(', ')+'.';
-  }).join('\n');
+  }).join('\n')+(cannotCompare?' '+caveat:'');
  },
  format(e,prompt='',options={}){
   if(e.outlet_coverage)return reviewSummary(e,prompt);

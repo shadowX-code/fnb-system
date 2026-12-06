@@ -20,6 +20,8 @@ export function evidenceStatus(evidence){
  if(evidence.job&&evidence.pinned_bom&&evidence.production_usage){
   return evidence.pinned_bom.status==='recorded'&&evidence.production_usage.status==='recorded'?'verified':'partial_coverage';
  }
+ if(evidence.outlet_coverage&&!evidence.period_complete)return evidence.outlet_coverage.complete?'partial_coverage':'missing_data';
+ if(evidence.comparison_report&&Object.values(evidence.comparison_report.financials||{}).some(v=>v.presence!=='present'))return 'partial_coverage';
  const measures=Object.values(evidence.report?.financials||{});
  if(evidence.closing_stock?.status==='unavailable'||measures.length&&measures.every(value=>value?.presence==='missing'))return 'missing_data';
  if(evidence.closing_stock?.status==='partial'||evidence.period_complete===false||measures.some(value=>value?.presence==='missing'||value?.presence==='partial'))return 'partial_coverage';
@@ -45,7 +47,7 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
   if(!detail)return null;
   const args=item.requested_scope||{};
   const fields=['sku','code','item_name','query','movement_type','reference','supplier_name','status','from','to','month','year'];
-  const filters=[item.resolved_scope?.outlet?.name,...fields.map(key=>args[key])]
+  const filters=[!formatted&&business.sourceLabel?.(item.capability),item.resolved_scope?.outlet?.name,item.resolved_scope?.brand?.name,...fields.map(key=>args[key])]
    .filter(v=>v!=null&&v!==''&&v!=='all'&&['string','number'].includes(typeof v));
   const scoped=['verified_zero','no_match','empty_projection'].includes(status)||!formatted;
   const context=scoped?[...new Set(filters)].join(' · ').slice(0,140):'';
@@ -53,8 +55,10 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
   const cap=confirmed.length>=4?405:650;
   return '['+(index+1)+'] '+(line.length>cap?line.slice(0,cap-1)+'…':line);
  }).filter(Boolean);
- const lastError=[...attempts].reverse().find(a=>a.code&&a.operation!=='find_business_queries');
+ const lastError=attempts.filter((a,i)=>a.code&&a.operation!=='find_business_queries'&&
+  !(a.code==='tool_arguments_invalid'&&attempts.slice(i+1).some(b=>b.operation===a.operation&&b.evidence_id))).at(-1);
  const why=lastError&&businessFailureReply(lastError.outcome,prompt,lastError.code);
+ const highlights=business.analyze?.(confirmed)?.highlights?.map(f=>f.scope+' · '+f.label+' '+new Intl.NumberFormat('en-MY',{style:'currency',currency:f.unit}).format(f.value))||[];
  const coverage=confirmed.some(item=>['partial_coverage','missing_data'].includes(evidenceStatus(item)))&&{
   en:'Missing records do not establish zero activity or a cause.',
   zh:'缺少记录不能证明没有发生业务活动，也不能证明原因。',
@@ -70,8 +74,8 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
   zh:'本次调查已达到执行上限，其余检查仍未核实。',
   ms:'Siasatan mencapai had pelaksanaan. Semakan selebihnya belum selesai.',
  }[language];
- const outlets=missingOutlets.length&&{en:'No verified result for: ',zh:'尚未核实的门店：',ms:'Tiada hasil yang disahkan untuk: '}[language]+missingOutlets.join(', ')+'.';
- return [summary.length?claimLabel[language].partial:claimLabel[language].none,...summary,coverage,note,outlets,limit,why].filter(Boolean).join('\n');
+ const outlets=missingOutlets.length>0&&{en:'No verified result for: ',zh:'尚未核实的门店：',ms:'Tiada hasil yang disahkan untuk: '}[language]+missingOutlets.join(', ')+'.';
+ return [summary.length?claimLabel[language].partial:claimLabel[language].none,...highlights,...summary,coverage,note,outlets,limit,why].filter(Boolean).join('\n');
 }
 
 export function investigationRecord(attempts,confirmed,reason,runtime,running=false){
@@ -80,7 +84,7 @@ export function investigationRecord(attempts,confirmed,reason,runtime,running=fa
   ...(reason?{reason}:{}),...(runtime?{runtime}:{}),scope_blocked:!confirmed.length&&attempts.some(a=>
    ['unresolved_scope','invalid_filter','denied'].includes(a.status)),
   steps:attempts.slice(0,runtime?7:5).map(({operation,status,code,outcome,validation,decision,evidence_id,elapsed_ms})=>({
-   operation,status,outcome,...code?{code}:{},...(validation?.field?{field:validation.field}:{}),
+   operation,status,outcome,...code?{code}:{},...(validation?.field||validation?.fields?.length?{field:validation.field||validation.fields[0]}:{}),
    ...(decision?{purpose:decision.purpose,based_on:decision.based_on,question:decision.question}:{}),
    ...(evidence_id?{evidence_id}:{}),...(Number.isFinite(elapsed_ms)?{elapsed_ms}:{}),
   }))};

@@ -60,12 +60,16 @@ export function verifyReadEvidence(contract,operation,evidence,args) {
 // Only owner-selected, complete observations from this turn can be compared.
 // One axis may change. Different metrics, populations or currencies never join.
 export function operationalAnalysis(evidences,lookup) {
- const observations=[];
+ const observations=[],groups=new Map();
  for(const e of evidences) {
   if(!e?.capability||e.error||e.no_evidence||e.not_business_evidence||e.query_outcome&&e.query_outcome!=='SUCCESS')continue;
   const owner=lookup(e.capability);
   if(owner.kind!=='READ'||!owner.analysisObservations||e.source!==owner.moduleInterface.source||
    e.version!==owner.moduleInterface.evidence_version)continue;
+  if(owner.comparisonHighlights){
+   if(!groups.has(owner))groups.set(owner,[]);
+   groups.get(owner).push(e);
+  }
   for(const item of owner.analysisObservations(e)) {
    if(item.outlet?.id&&item.outlet?.name&&item.metric&&item.population&&item.unit&&item.period&&
     item.grain&&Number.isFinite(item.value))observations.push({...item,source:e.source,capability:e.capability});
@@ -99,7 +103,8 @@ export function operationalAnalysis(evidences,lookup) {
   }
   if(comparisons.length===7)break;
  }
- return comparisons.length?{comparisons:comparisons.slice(0,6),has_more:comparisons.length>6,
+ const highlights=[...values.values()].includes(null)?[]:[...groups].flatMap(([owner,entries])=>owner.comparisonHighlights(entries));
+ return comparisons.length?{...highlights.length?{highlights}:{},comparisons:comparisons.slice(0,6),has_more:comparisons.length>6,
   inference:'Pairwise differences describe these observations. They do not establish a ranking, a cause or a performance target.'}:null;
 }
 
@@ -132,7 +137,7 @@ export function verifiedAnswerAmounts(reply,evidences,lookup,{compare=false}={})
  const analysis=operationalAnalysis(evidences,lookup);
  const monetaryComparisons=analysis?.comparisons.filter(row=>row.unit==='MYR')||[];
  const pairedFacts=new Map(evidences.map(e=>[e,lookup(e.capability).comparisonFacts?.(e)||[]]));
- const facts=[...pairedFacts.values()].flat();
+ const facts=[...pairedFacts.values()].flat().concat(analysis?.highlights||[]);
  if(monetaryComparisons.length||facts.length){
   // An incomplete third month or another outlet from the same source still
   // needs its own answer. Match the evidence's actual coordinates, not its URL.

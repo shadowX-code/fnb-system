@@ -1,5 +1,5 @@
 import {analysisStrategy,compactResult,depthLimits,objectiveText,observation,signature,topicBrief} from './analysisStrategy.js';
-import {createAdaptiveInvestigation,investigationDiscovery,investigationInstructions,investigationLimits,investigationOutput,investigationTool,priorInvestigationEvidence} from './adaptiveInvestigation.js';
+import {createAdaptiveInvestigation,investigationRead,normalizeDecision,investigationDiscovery,investigationInstructions,investigationLimits,investigationOutput,investigationTool,priorInvestigationEvidence} from './adaptiveInvestigation.js';
 import {isScopeFollowUp} from './investigationScope.js';
 import {evidenceStatus,investigationRecord,partialInvestigationReply} from './investigationEvidence.js';
 import {answerStyle,businessResultForAnswer,exposesExecution,presentationText} from '../_shared/assistant/answerComposition.js';
@@ -113,7 +113,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   for(const row of rows||[]){
    if(row.kind!=='READ')continue;
    discovered.add(row.operation);
-   catalog.set(row.operation,row.parameters?signature(row):row);
+   if(row.parameters)catalog.set(row.operation,investigationRead(row));
   }
   investigation?.offer(rows);
  };
@@ -151,23 +151,21 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   const latest=exchanges.slice(-2);
   const prior=confirmed.slice(0,confirmed.length-(attempts.at(-1)?.evidence_id?1:0));
   const facts=(lean?confirmed:prior).map((item,i)=>observation(item,i,claim.prompt));
-  const lastDiscovery=attempts.at(-1)?.operation==='find_business_queries';
-  const available=!allowTools?[]:[...catalog.values()].filter(op=>!lastDiscovery||
-   !latest.at(-1)?.output?.includes('"'+op.operation+'"')).slice(-7).map(({operation,fields,use})=>({operation,fields,
-    ...(!exchanges.length||!confirmed.length?{use}:{})}));
-  const state={...(available.length?{available}:{}),...(facts.length?{observations:facts}:{}),
+  const preferred=lastDiscovery?.operations?.map(op=>op.operation)||[];
+  const offered=[...new Set([...preferred,...catalog.keys()])].map(id=>catalog.get(id)).filter(Boolean).slice(0,5);
+  const state={...(scopeHint&&followUp?{verified_scope:scopeHint}:{}),...(historical.length?{historical_pointers:historical}:{}),...(facts.length?{observations:facts}:{}),
    ...(attempts.length?{checked:attempts.map(x=>[x.operation,x.status,x.evidence_id])}:{}),
    ...(semantics.length&&(!exchanges.length||!confirmed.length)?{definitions:semantics.slice(0,2).map(topicBrief)}:{}),
    ...(confirmed.length>1&&(lean||!latest.at(-1)?.output?.includes('verified_comparisons'))?{verified_comparisons:business.analyze?.(confirmed)}:{})};
   const guidance=investigationInstructions+memoryContext(claim.memory)+
    (depth==='report'?' Write a management report. Lead with executive summary, then KPIs, trends, drivers, risks, limitations and recommendations where supported.':'')+
-   (scopeHint?' Prior verified scope, preserve unless explicitly changed: '+JSON.stringify(scopeHint):'')+
+   (followUp?' Preserve verified scope unless explicitly changed.':'')+
    (continuation?' Resume the outstanding goal. Prioritize unresolved checks. Verify any earlier fact again before citing it.':'')+
-   (historical.length?' Historical pointers only: '+JSON.stringify(historical):'')+
+   (confirmed.length?' Prioritize supporting records for the largest verified contribution. Stop repeating checks that already have a result.':'')+
    (allowTools?' Decisions left: '+(limits.steps-attempts.length)+'.':' Conclude now. Qualify unfinished checks.');
   return {model:claim.model,instructions:guidance,input:[current,{role:'user',content:JSON.stringify(state)},...lean?[]:latest],
    max_output_tokens:remaining,store:false,text:investigationOutput,
-   ...allowTools?{tools:[investigationTool],tool_choice:exchanges.length?'auto':{type:'function',name:investigationTool.name},parallel_tool_calls:false}:{}};
+   ...allowTools?{tools:[...offered,investigationTool],tool_choice:exchanges.length?'auto':'required',parallel_tool_calls:false}:{}};
  };
  const payload=(remaining,allowTools)=>{
   const tools=claim.kind==='test'||!allowTools?[]:goal?promptTools:planned?.tool?[planned.tool]:[...matchingTools,...configuredTools.filter(tool=>(tool.name!=='run_business_query'||discovered.size)&&!matchingTools.some(named=>named.name===tool.name))];
@@ -186,11 +184,11 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    (goal?' For each requested part use its own scoped evidence. Report unavailable or unfinished parts explicitly. No result for one part can support another. Current read progress: '+JSON.stringify(coverage):'')+
    (plan?' Use the selected canonical operation. Translate item descriptions for lookup when necessary; use the current utterance and never guess identifiers or infer an alternate outlet.':'')+
    contextInstructions(sourceTurn&&!recall?undefined:claim.assembled)+memoryContext(claim.memory)+
-   (scopeHint?' Verified prior scope for a follow-up (fresh evidence still required): '+JSON.stringify(scopeHint)+'. Preserve it unless the current user changed it. Never invent source identifiers or dates.':'')+
+   (scopeHint?' Preserve verified prior scope unless the current user changed it. Never invent source identifiers or dates.':'')+
    (semantics.length?' Matched domain definitions and source relationships (metadata only): '+JSON.stringify(semantics)+
     '. For analysis resolve the metric basis, verify its required inputs with their authorized reads, compare only compatible scope and coverage, and distinguish arithmetic from demonstrated causes.':'')+
    ' A zero filtered record count describes only that query. It cannot support absence of stock, receipts, business activity, or a problem outside the verified filters.',
-   input:[...previous,current,...exchanges],max_output_tokens:remaining,store:false,...(offered.length?{tools:offered,tool_choice:choice,parallel_tool_calls:false}:{})};
+   input:[...previous,...followUp?[{role:'user',content:JSON.stringify({verified_scope:scopeHint})}]:[],current,...exchanges],max_output_tokens:remaining,store:false,...(offered.length?{tools:offered,tool_choice:choice,parallel_tool_calls:false}:{})};
  };
  if(plan&&!plan.tool||goal&&goal.every(step=>!step.tool)){
   await onTool?.('failed');
@@ -281,7 +279,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   for(let attempt=0;attempt<=maxSteps;attempt++){
    const remaining=max-(outputTokens??0);
    let allowTools=attempt<maxSteps&&(!investigation||remaining>investigationLimits.minimumFinalTokens&&
-    investigation.record().read_attempts<limits.reads);
+    investigation.record().read_attempts<limits.reads&&
+    !(attempts.length>=2&&attempts.slice(-2).every(a=>a.status==='reused')));
    if(investigation&&!allowTools)stopReason='investigation_limit';
    if(investigation&&remaining<100)throw new AssistantError('investigation_limit',409);
    const body=boundedPayload(Math.max(32,remaining),allowTools);
@@ -297,7 +296,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    outputTokens=outputTokens===null||count('output_tokens')===null?null:outputTokens+count('output_tokens');
    const calls=data.output.filter(x=>x.type==='function_call');
    if(calls.length){
-    if(!allowTools||body.tool_choice==='none'||calls.length!==1||!body.tools?.some(tool=>tool.name===calls[0].name)||typeof calls[0].call_id!=='string')throw new AssistantError('tool_not_allowed',403);
+    if(!allowTools||body.tool_choice==='none'||calls.length!==1||(!investigation&&!body.tools?.some(tool=>tool.name===calls[0].name))||typeof calls[0].call_id!=='string')throw new AssistantError('tool_not_allowed',403);
     if(seenCalls.has(calls[0].call_id))throw new AssistantError('duplicate_tool_call',409);seenCalls.add(calls[0].call_id);
     let args,evidence,decision,repeated=false;
     let tool=calls[0].name;
@@ -306,7 +305,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     try{
      try{args=JSON.parse(calls[0].arguments);}catch{}
      if(investigation){
-      const accepted=investigation.accept(args,confirmed.length,historical.length);
+      if(!body.tools.some(candidate=>candidate.name===tool))throw new AssistantError('tool_not_allowed',403);
+      const accepted=investigation.accept(normalizeDecision(tool,args),confirmed.length,historical.length);
       ({tool,args,decision,repeated}=accepted);
       discovery=tool==='find_business_queries';
      }
@@ -320,7 +320,10 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
      else if(prior)evidence=prior;
      else {
       evidence=await business.execute(tool,args,controller.signal,{correctArguments:true,excluded,prompt:claim.prompt,history,turnPlan:discovery?plan:planned,withOutcome:true,currentEvidence:confirmed,scopeContext,adaptive:Boolean(investigation)});
-      if(investigation&&evidence.discovery_only)evidence=investigationDiscovery(evidence);
+      if(investigation&&evidence.discovery_only){
+       expose(evidence.operations);
+       evidence=investigationDiscovery(evidence);
+      }
       if(!evidence.not_business_evidence&&!evidence.no_evidence){
        const resultBytes=bytes(evidence);
        if(evidenceBytes+resultBytes>(investigation?10800:14000))throw new AssistantError('business_result_limit',413);
@@ -360,7 +363,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
      if(signature===previousAnalysis)analysis=null;
      else previousAnalysis=signature;
     }
-    const businessValue=investigation?compactResult(evidence,claim.prompt):businessResultForAnswer(evidence,claim.prompt);
+    const businessValue=investigation&&evidence.discovery_only?{...evidence,operations:evidence.operations.map(({operation})=>({operation})),
+     analysis_contracts:evidence.analysis_contracts}:investigation?compactResult(evidence,claim.prompt):businessResultForAnswer(evidence,claim.prompt);
     const output={type:'function_call_output',call_id:calls[0].call_id,output:JSON.stringify({
      ...businessValue,...(analysis?{verified_comparisons:analysis}:{}),...(investigation&&evidenceId?{evidence_id:evidenceId,status}:{}),
     })};
@@ -375,7 +379,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     else exchanges.push(...data.output,output);
     if(discovery&&evidence.discovery_only){
      lastDiscovery=evidence;
-     if(investigation)expose(evidence.operations);
+
      for(const entry of evidence.operations)discovered.add(entry.operation);
      if(investigation)continue;
      const schemas=evidence.operations.filter(entry=>['READ','GUIDANCE'].includes(entry.kind)&&entry.parameters)
@@ -460,7 +464,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    }
    if(!reply||reply.includes(key)||reply.length>3000||claim.kind==='test'&&reply!=='READY')throw new AssistantError('provider_reply_invalid',502);
    const unrecovered=attempts.some((entry,i)=>entry.code&&entry.operation!=='find_business_queries'&&
-    (entry.code!=='tool_arguments_invalid'||!attempts.slice(i+1).some(later=>later.operation===entry.operation&&!later.code)));
+    (entry.code!=='tool_arguments_invalid'||!attempts.slice(i+1).some(later=>later.operation===entry.operation&&later.evidence_id)));
    const empty=confirmed.some(item=>['verified_zero','no_match','empty_projection'].includes(evidenceStatus(item)));
    const incompleteCoverage=confirmed.some(item=>['partial_coverage','missing_data'].includes(evidenceStatus(item)));
    const missingOutlets=await scopeContext?.missingOutlets(confirmed)||[];

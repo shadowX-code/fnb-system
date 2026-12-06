@@ -2,7 +2,7 @@
 
 ## 2026-12-06 — Shared Assistant analysis, reports and monitoring
 
-Staging uses the common Assistant dispatcher for adaptive analysis, contextual reports and report source rechecks. Owner contracts extend outlet performance, purchasing and historical Factory evidence. Private monthly monitoring rechecks current Reporting permission and scope, with configurable signals and opt-in follow-up. No scheduled provider spend or business mutations. [Authority](docs/architecture/trusted-authorities.md#adaptive-investigation) · [Coverage](docs/audits/assistant-intelligence-coverage.md)
+Live verification replaced free-form tool arguments with strict, scoped READ schemas and added owner-specific recovery, aligned cross-outlet EBITDA contributions and filter-aware evidence summaries. Staging uses the common Assistant dispatcher for adaptive analysis, contextual reports and report source rechecks. Owner contracts extend outlet performance, purchasing and historical Factory evidence. Private monthly monitoring rechecks current Reporting permission and scope, with configurable signals and opt-in follow-up. No scheduled provider spend or business mutations. [Authority](docs/architecture/trusted-authorities.md#adaptive-investigation) · [Coverage](docs/audits/assistant-intelligence-coverage.md)
 
 ## 2026-12-06 — Native Assistant Adaptive Investigation
 

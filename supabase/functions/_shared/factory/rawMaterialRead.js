@@ -16,6 +16,17 @@ export const rawMaterialRead=readContract({
  properties:{...stockQueryFields,page:{...page,type:'integer',description:'Use 1 except in list mode.'},query:{type:'string',maxLength:80,description:'Name or code search. Use an empty string for exact SKU detail.'},
   sku:{...sku,type:'string',nullable:true,description:'Exact material code alone in detail mode. Use null for name search.'},uom:{...uom,type:'string',nullable:true},
   status:{type:'string',enum:['all','active','archived']},availability:{type:'string',enum:['all','low','out_of_stock']}},
+ boundArguments(a,prompt){
+  const codes=[...new Set(Array.from(prompt.matchAll(/\bSKU\s*[:#-]?\s*([\p{L}\d][\p{L}\d._-]*[\p{L}\d]|\d)\b/giu),m=>stockSku(m[1])))];
+  const code=codes.length===1&&/\d/u.test(codes[0])?codes[0]:null;
+  if(code&&(!a.sku||stockSku(a.sku)===code)){
+   const query=stockSku(a.query);
+   return {mode:'detail',sku:code,page:1,sort:'name',query:query===code?'':a.query};
+  }
+  if(a.mode==='detail'&&a.sku)return {sort:'name',page:1};
+  if(a.mode==='summary'&&!a.sku)return {sort:'name',page:1};
+  return {};
+ },
  normalizeArguments(a){
   if(!a||typeof a!=='object'||Array.isArray(a))return a;
   // Null from an optional model field and an omitted search both mean no text filter.

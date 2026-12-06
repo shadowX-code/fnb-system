@@ -12,6 +12,11 @@ export const inventoryStockEvidenceRead=readContract({
  permission:'inventory_dashboard.view',source:'/restaurant/inventory/dashboard',
  scope:'One authorized outlet; active item positions with a positive par level in Inventory Dashboard.',
  discoveryPhrases:['inventory dashboard','restaurant on hand','restaurant stock balance','verified stock count','baki stok restoran','餐厅库存余量'],
+ formatEvidence(e){
+  if(!e.state_counts)return null;
+  return [e.outlet?.name,'Current positive-par positions',...Object.entries(e.state_counts).map(([k,v])=>k.replaceAll('_',' ')+' '+v),
+   'Recount changed or unverified positions before estimating a shortage. This is not a historical valuation.'].filter(Boolean).join(' · ');
+ },
  queryIntent(prompt){
   return onHand.test(prompt)&&restaurant.test(prompt)&&!/\b(?:factory|asset|movements?|also|and what|and how)\b|工厂|工廠|资产|資產|出入[库庫]|另外|以及/iu.test(prompt)?'restaurant_stock_evidence':null;
  },

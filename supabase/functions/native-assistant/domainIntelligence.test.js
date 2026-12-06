@@ -85,3 +85,47 @@ test('population review ranks only complete EBITDA, qualifies missing and failed
  assert.throws(()=>finance.validate({...args,outlet_id:members[0].id}),{code:'tool_arguments_invalid'});
  await assert.rejects(finance.execute(caller(true),args),{code:'business_read_denied'});
 });
+
+test('exact job material enquiries use the versioned owner detail, never a raw SKU as product',()=>{
+ const jobs=assistantQuery('read_factory_job_summary');
+ const args={mode:'list',page:1,sku:'ABC'};
+ const chosen=jobs.scopeTextArguments(args,'Which ingredients did job JO261101-102 consume? Check raw material ABC.');
+ assert.equal(chosen.mode,'material_evidence');
+ assert.equal(chosen.reference,'JO261101-102');
+ assert.equal(chosen.sku,null);
+ assert.equal(jobs.scopeTextArguments(args,'Compare usage on JO261101-102 and JO261101-103.'),args);
+ assert.equal(jobs.scopeTextArguments(args,'Status of JO261101-102?'),args);
+});
+
+test('only compatible and complete financial evidence supports the largest arithmetic driver',()=>{
+ const owner=assistantQuery('read_operational_financials');
+ const entry=(id,sales,cost,opex)=>({requested_scope:{measure:'financials'},report:{outlet:{id,name:id},period:{month:1,year:2026},financial_completeness:'complete',
+  financials:Object.fromEntries(Object.entries({revenue:sales,purchase_based_cogs:cost,opex,net_profit:sales-cost-opex}).map(([k,amount])=>[k,{presence:'present',amount}]))}});
+ const a=entry('First',800,100,60),b=entry('Second',300,80,90);
+ const [fact]=owner.comparisonHighlights([a,b]);
+ assert.match(fact.label,/revenue/);
+ assert.equal(fact.value,-500);
+ b.report.period.month=2;
+ assert.deepEqual(owner.comparisonHighlights([a,b]),[]);
+ b.report.period.month=1;b.report.financial_completeness='incomplete';
+ assert.deepEqual(owner.comparisonHighlights([a,b]),[]);
+});
+
+test('marketing metric slots do not imply measured outcomes',()=>{
+ const op=assistantQuery('read_marketing_social_performance');
+ assert.equal(op.scopeTextArguments({mode:'summary'},'Assess engagement').mode,'list');
+ assert.match(op.formatEvidence({rows:[{growth:null,cumulative:null},{growth:null,cumulative:0}]}),/1\/2 displayed/);
+});
+
+test('owner correction uses bound coordinates without granting access or changing submitted filters',()=>{
+ const finance=assistantQuery('read_operational_financials');
+ const input={measure:'outlet_review'};
+ assert.deepEqual(finance.boundArguments(input,'',{}),{});
+ assert.equal(finance.boundArguments(input,'',{outlet:{id:'single'}}).measure,'financials');
+ const raw=assistantQuery('read_factory_raw_catalogue');
+ const a={mode:'list',page:1,sort:'balance_desc',sku:'A1',query:'Pear',availability:'all',status:'all',uom:null};
+ const result=raw.validate({...a,...raw.boundArguments(a,'How much is left for SKU A1 (Pear)?')});
+ assert.equal(result.query,'Pear');assert.equal(result.mode,'detail');assert.equal(result.sku,'A1');
+ const purchase=assistantQuery('read_purchase_records');
+ assert.deepEqual(purchase.boundArguments({mode:'summary',sort:'amount_desc'},'Investigate cost risks.'),{mode:'list'});
+});

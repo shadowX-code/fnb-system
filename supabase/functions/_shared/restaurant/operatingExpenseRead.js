@@ -78,6 +78,11 @@ export const operatingExpenseRead=readContract({
    period_complete:rows.length===months.length,match_status:rows.length?'matched':'not_found'};
  },
  project:data=>data,
+ formatEvidence(e,prompt=''){
+  const result=this.format(e,prompt)||this.format(e,'');
+  if(!/\b(?:supporting|breakdown|categor\w+|transactions?|records?|trace|receipt\w*)\b|分类|明细|交易/iu.test(prompt))return result;
+  return result+(/\p{Script=Han}/u.test(prompt)?' 此来源只有月度金额，没有分类或交易明细。':' This source stores monthly amounts only. It cannot identify individual transactions or expense categories.');
+ },
  format(evidence,prompt=''){
   if(/\b(?:categor(?:y|ies)|transactions?|compared?|versus|quarter|between|through|since|until|ytd|year.to.date)\b|分类|分類|交易|对比|對比|季度|截至|至今/iu.test(prompt))return null;
   const {outlet,year,recorded_months:count,missing_months:missing,requested_scope:scope}=evidence;
