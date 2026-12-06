@@ -83,7 +83,9 @@ export const dispatchRegisterRead=registerSummaryRead({id:'read_factory_dispatch
  fields:['id','dispatch_no','dispatch_date','reference_no','customer_name','status','completed_at','cancelled_at','reversed_at'],
  filters:{reference:'dispatch_no',customer:'customer_name',status:'status'},order:[{key:'dispatch_date',descending:true},{key:'created_at',descending:true},{key:'id',descending:true}],
  description:'Read dispatch references, recorded customer, business date and workflow state. A dispatch header is not a delivered SKU quantity or receivable; private remarks and staff are excluded.'});
-export const jobRegisterRead=registerSummaryRead({id:'read_factory_job_summary',populationSummary:true,module_id:'factory_job_order_records',label:'Factory job orders',permission:'factory_job_orders.view',
+export const jobRegisterRead=registerSummaryRead({id:'read_factory_job_summary',populationSummary:true,populationFilters:['reference','product','sku','status'],
+ populationArguments:a=>!a.status&&!a.sku&&!a.product&&!a.reference&&!a.from&&!a.to&&a.mode!=='open_materials'?{mode:'summary',page:1}:null,
+ module_id:'factory_job_order_records',label:'Factory job orders',permission:'factory_job_orders.view',
  source:'/factory/job-orders',scope:'Factory Job Order Records and its existing human permission. The register does not release due jobs or change workflow state.',
  // PostgREST orders a table-valued RPC on its projected record. Only order by projected columns.
  jobDetail:true,listing:'job-orders',summaryFields:['jobs','draft','released','in_progress','completed','cancelled','completed_today'],rpc:'factory_list_job_order_records',rpcArguments:()=>({}),

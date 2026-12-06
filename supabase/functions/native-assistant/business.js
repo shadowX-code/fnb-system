@@ -1,5 +1,5 @@
 import {discoverSemanticTopics,semanticTopics} from '../_shared/assistant/semanticDiscovery.js';
-import {createInvestigationScope} from './investigationScope.js';
+import {companyScope,createInvestigationScope} from './investigationScope.js';
 import {resumeScopedTask} from './taskResume.js';
 import {queryDiscoveryTools,isQueryEnvelope,queryEnvelopeArguments,discoverQueries,excludeCompetingQueries,identifyReadOwner} from '../_shared/assistant/queryDiscovery.js';
 import {employeeDirectoryRead,resolveDirectoryEmployee} from '../_shared/people/employeeDirectoryRead.js';
@@ -257,10 +257,10 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   tools:(()=>{const offered=queryOperations.filter(operation=>indexed.find(item=>item.id===operation.id)?.availability==='connected');return offered.length>8?queryDiscoveryTools:offered.map(queryTool);})(),
   preferredVoiceTools:operations.filter(operation=>operation.prepareArguments&&planFor(operation)?.tool).map(queryTool),
   analyze:evidences=>operationalAnalysis(evidences,assistantQuery),
-  supportingChecks(items){
-   if(!operationalAnalysis(items,assistantQuery)?.highlights?.length)return [];
+  supportingChecks(items,prompt){
+   if(!items.length)return [];
    const owners=new Set(items.map(e=>assistantQuery(e.capability)).filter(op=>op.supportingChecks));
-   return [...owners].flatMap(op=>op.supportingChecks(items.filter(e=>e.capability===op.id),items));
+   return [...owners].flatMap(op=>op.supportingChecks(items.filter(e=>e.capability===op.id),items,prompt));
   },
   groundedRecommendation,
   reviewPriorities(items){
@@ -282,7 +282,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   investigationSources(prompt){
    const reads=queryOperations.filter(op=>op.kind==='READ'||op===systemGuidance);
    const found=discoveryRows(reads,indexed,{search:prompt.trim().slice(0,240),page:1});
-   if(!/\b(?:(?:company|business|organisation|organization|enterprise)[- ]wide|across (?:all |the |our )?(?:business|company|departments|organisation|organization|teams|functions)|(?:entire|whole) (?:business|company|organisation|organization))\b|全公司/iu.test(prompt))return found;
+   if(!companyScope(prompt))return found;
    // Authorized owners declare a population summary that needs no inferred
    // outlet, Brand or date. The model still chooses the actual checks.
    const summaries=reads.filter(op=>op.populationSummary).flatMap(op=>
@@ -513,7 +513,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    if(owner.kind!=='READ'||owner.moduleInterface.source!==e.source||owner.moduleInterface.evidence_version!==e.version)return null;
    return owner.reportContext?.(e,prompt,language);
   },
-  authoritativeSummary(item){return assistantQuery(item.capability).authoritativeSummary?.(item);},
+  authoritativeSummary(item,prompt){return assistantQuery(item.capability).authoritativeSummary?.(item,prompt);},
   sourceLabel(id){return assistantQuery(id)?.label;},
   formatPartial(id,evidence,prompt){return assistantQuery(id).formatEvidence?.(evidence,prompt)||null;},
   format(id,evidence,prompt,options){return assistantQuery(id).format?.(evidence,prompt,options)||null;},

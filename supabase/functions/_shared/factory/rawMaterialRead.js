@@ -7,7 +7,13 @@ const stockFields='id,material_code,name,name_en,name_cn,name_bm,category,uom,cu
 const {sku,uom}=stockQueryFields;
 
 export const rawMaterialRead=readContract({
- id:'read_factory_raw_catalogue',populationSummary:true,module_id:'factory_raw_inventory',label:'Raw Material Inventory stock and rankings',
+ id:'read_factory_raw_catalogue',populationSummary:true,populationFilters:['sku','uom'],
+ populationArguments(a,text){
+  if(a.sku||/\b(?:SKU|named|called|material code|search)\b/iu.test(text))return;
+  return {mode:'summary',page:1,sort:'name',query:a.query&&text.toLowerCase().includes(a.query.toLowerCase())?a.query:'',
+   status:/\barchived\b/iu.test(text)?a.status:'active',availability:/\b(?:low|out of stock)\b/iu.test(text)?a.availability:'all'};
+ },
+ module_id:'factory_raw_inventory',label:'Raw Material Inventory stock and rankings',
  discoveryPhrases:['raw materials','raw material inventory','raw material stock','raw material shortages','factory inventory issue'],
  discoveryFamily:'factory_stock_catalogue',
  permission:'factory_raw_inventory.view',source:'/factory/raw-materials/inventory',version:2,

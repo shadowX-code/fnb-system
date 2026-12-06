@@ -123,8 +123,16 @@ export const reportRead=readContract({
  },
  // Require signed records on both sides of a reconciled, distinct driver.
  // The dispatcher only offers sources the current actor can actually use.
- supportingChecks(entries,all){
-  const [fact]=this.comparisonHighlights(entries);
+ supportingChecks(entries,all,prompt=''){
+  let [fact]=this.comparisonHighlights(entries);
+  if(!fact&&entries.length===1&&!entries[0].comparison_report&&/\b(?:trace|largest (?:cost|contribution)|main cost|cost drivers?|what explains|supporting (?:expense|cost))\b/iu.test(prompt)){
+   const r=entries[0].report,f=r?.financials;
+   if(r?.financial_completeness==='complete'&&['revenue','net_profit','opex','purchase_based_cogs'].every(k=>f?.[k]?.presence==='present'&&Number.isFinite(f[k].amount))){
+    const cost=f.purchase_based_cogs.amount,expense=f.opex.amount;
+    if(cost!==expense&&cost>=0&&expense>=0&&Math.abs(f.revenue.amount-cost-expense-f.net_profit.amount)<.01)
+     fact={driver:expense>cost?'recorded_opex':'purchase_based_cogs',value:Math.max(cost,expense)};
+   }
+  }
   if(!fact||!fact.value)return [];
   const operation={revenue:'read_sales_records',purchase_based_cogs:'read_purchase_records',recorded_opex:'read_operating_expenses'}[fact.driver];
   return entries.filter(e=>e.report?.outlet?.id&&!e.comparison_report&&e.requested_scope?.measure==='financials').flatMap(({report})=>{
@@ -134,9 +142,10 @@ export const reportRead=readContract({
     return e.capability===operation&&(!e.query_outcome||e.query_outcome==='SUCCESS')&&!e.error&&
      (e.outlet?.id||e.resolved_scope?.outlet?.id||args.outlet_id)===report.outlet.id&&args.month===month&&
      !args.channel&&!args.supplier_name&&!e.truncated&&e.rows?.length&&
-     (e.total_matching==null||e.total_matching===e.rows.length)&&e.rows.every(r=>r.amount!=null&&Number.isFinite(Number(r.amount)));
+     (e.total_matching==null||e.total_matching===e.rows.length)&&e.rows.every(r=>r.amount!=null&&Number.isFinite(Number(r.amount)))&&
+     (entries.length!==1||Math.abs(e.rows.reduce((n,row)=>n+Number(row.amount),0)-fact.value)<.01);
    });
-   return found?[]:[{operation,outlet_name:report.outlet.name,month,requirement:'Unfiltered signed records for '+fact.driver+' on this side of the comparison'}];
+   return found?[]:[{operation,outlet_name:report.outlet.name,month,requirement:'Unfiltered signed records for '+fact.driver+' for the same outlet and month'}];
   });
  },
  comparisonHighlights(entries){
@@ -290,6 +299,8 @@ export const reportRead=readContract({
   throw new AssistantError('business_result_limit',413);
  },
  project:data=>({...data,limitations:'Operational reporting only. Preserve missing/partial source indicators. A comparison needs recorded values from both periods; missing data is not zero.'}),
+ authoritativeSummary:(e,prompt)=>e.requested_scope?.measure==='financials'&&e.report?.financial_completeness==='complete'&&
+  !e.comparison_report&&/\b(?:trace|largest (?:cost|contribution)|operating earnings|what explains)\b/iu.test(prompt),
  formatEvidence(e,prompt=''){
   if(e.outlet_coverage)return reviewSummary(e,prompt);
   if(e.metric_evidence)return formatMetricEvidence(e,prompt);
@@ -313,6 +324,11 @@ export const reportRead=readContract({
     const label=zh?'已发布期末库存估值':ms?'Nilai stok penutup diterbitkan':'Published Closing Stock';
     values.push(label+' '+(closing.status==='complete'?money.format(closing.amount):closing.amount==null?missing:
      money.format(closing.amount)+' ('+({complete:'complete',partial:zh?'部分':ms?'separa':'partial'}[closing.status]||missing)+')'));
+   }
+   if(!zh&&!ms&&this.authoritativeSummary(e,prompt)){
+    const f=report.financials;
+    if(f.opex.amount!==f.purchase_based_cogs.amount&&Math.abs(f.revenue.amount-f.opex.amount-f.purchase_based_cogs.amount-f.net_profit.amount)<.01)
+     values.push('Larger recorded cost component · '+(f.opex.amount>f.purchase_based_cogs.amount?'operating expenses':'purchase-based cost')+'. Verify supporting entries before attributing a cause');
    }
    return report.outlet.name+' · '+reportMonth(report)+' — '+values.join(', ')+'.';
   }).join('\n')+(cannotCompare?' '+caveat:'');

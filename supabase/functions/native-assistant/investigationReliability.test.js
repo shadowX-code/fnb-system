@@ -331,3 +331,26 @@ test('same-item follow-up re-reads a single verified SKU without carrying observ
  assert.equal((await bind(prompt,[{evidence:{items:[evidence,evidence]}}])).sku,null);
  assert.equal((await bind('Show the stock totals',turns)).sku,null);
 });
+
+test('new company review cannot reuse a previous month or invented exact-match filters',async()=>{
+ const prompt='Across the whole company, which risks matter? Rank them.';
+ const scope=createInvestigationScope(prompt,{history:()=>prior(),caller:callerFixture().caller});
+ const bind=async(id,args)=>(await scope.bind(assistantQuery(id),args,prompt,{adaptive:true})).args;
+ assert.equal(await scope.describe(),null);
+ const jobs=await bind('read_factory_job_summary',{mode:'list',status:'active',from:'2026-08-01',to:'2026-08-31'});
+ assert.deepEqual([jobs.mode,jobs.status,jobs.from,jobs.to],['summary',null,null,null]);
+ const hiring=await bind('read_recruitment_openings',{mode:'summary',status:'active',workplace:'Company'});
+ assert.deepEqual([hiring.status,hiring.workplace],[null,null]);
+ const staff=await bind('read_employee_directory',{mode:'summary',query:'teams',outlet_id:jymt.id});
+ assert.deepEqual([staff.outlet_id,staff.query],[null,'']);
+});
+test('single-period financial support requires the matching amount and preserves reconciled management meaning',()=>{
+ const e={requested_scope:{measure:'financials'},report:financeReport({p_outlet_id:jymt.id,p_year:2026,p_month:1})};
+ const prompt='Trace the largest cost contribution';
+ const check=rows=>finance.supportingChecks([e],[{capability:'read_operating_expenses',requested_scope:{month:'2026-01-01'},outlet:jymt,rows}],prompt);
+ assert.equal(check([])[0].operation,'read_operating_expenses');
+ assert.equal(check([{amount:100}]).length,1);
+ assert.equal(check([{amount:10000}]).length,0);
+ assert.match(finance.formatEvidence(e,prompt),/Management EBITDA.*Larger recorded cost component · operating expenses/);
+ assert.equal(finance.supportingChecks([e],[],'Show the monthly revenue').length,0);
+});

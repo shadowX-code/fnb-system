@@ -55,7 +55,7 @@ export const crewPlatformReads=[
   formatEvidence:e=>Number.isSafeInteger(e.summary?.total_feedback)?[e.resolved_scope?.outlet?.name,e.requested_scope.period,e.summary.total_feedback+' submissions',(e.summary.review_required_feedback??'Unknown')+' Crew submissions awaiting review',
    ...Object.entries(e.observed_tags||{}).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([label,n])=>label.replace('improvement_tags','needs improvement').replace('positive_tags','positive')+' '+n),
    'Tags overlap and cover at most the latest '+(e.checked??20)+' submissions, excluding flagged entries.',
-   Object.keys(e.observed_tags||{}).some(k=>k.includes('improvement_tags'))?'Check these concerns against dated task records and the effective standard before attributing fault.':'Absence of a concern in this sample does not establish satisfaction.'].filter(Boolean).join(' · '):null,description:'Read canonical feedback counts, trust categories and sampled guest-selected themes. No attribution, moderation or follow-up.',properties:{outlet_id:uuid,period:{...month,description:'First day of the requested submission month, YYYY-MM-01.'}},rpc:'crew_feedback_admin_page',arguments:a=>({p_outlet_id:a.outlet_id,p_period:a.period,p_filters:{},p_page:1,p_page_size:20}),project:d=>({...feedbackThemes(d),summary:pick(d.summary,['total_feedback','crew_feedback','food_feedback','outlet_feedback','included_feedback','review_required_feedback','positive_feedback','needs_improvement_feedback','excluded_feedback'])})}),
+   Object.keys(e.observed_tags||{}).some(k=>k.includes('improvement_tags'))?'Check these concerns against dated task records and the effective standard. Tags alone cannot establish a breach.':'Absence of a concern in this sample does not establish satisfaction.'].filter(Boolean).join(' · '):null,description:'Read canonical feedback counts, trust categories and sampled guest-selected themes. No attribution, moderation or follow-up.',properties:{outlet_id:uuid,period:{...month,description:'First day of the requested submission month, YYYY-MM-01.'}},rpc:'crew_feedback_admin_page',arguments:a=>({p_outlet_id:a.outlet_id,p_period:a.period,p_filters:{},p_page:1,p_page_size:20}),project:d=>({...feedbackThemes(d),summary:pick(d.summary,['total_feedback','crew_feedback','food_feedback','outlet_feedback','included_feedback','review_required_feedback','positive_feedback','needs_improvement_feedback','excluded_feedback'])})}),
  collectionRead({id:'read_crew_roster',discoveryTerms:['planned shifts','scheduled shifts','duty roster','shift coverage','rota'],
   analysisRelationships:{shift_presence:{
    title:'Shift coverage and recorded presence',terms:['planned shifts','roster gaps','staffing gap','scheduled shifts','no-show','no shows','shift coverage'],
@@ -82,7 +82,12 @@ export const crewPlatformReads=[
   project:(d,a)=>({...rpcPageEvidence(d.rows,d.total_count,a.page,['id','employee_id','clock_in_at','clock_out_at','status','roster_date','clock_in_variance_minutes']),
    summary:pick(d.summary,['present','variance','exceptions','incomplete','non_working','no_roster','large_variance']),summary_scope:'Outlet and dates, before position and status filters. Present counts distinct employee identities.'}),
  }),
- ...[['read_crew_cash_checkouts','crew_cash_checkout','checkouts',['id','business_date','status','counted_cash','pos_expected_cash','variance','reconciliation_status']],['read_crew_cash_ledger','crew_cash_deposit','ledger',['id','occurred_at','entry_type','activity','amount_in','amount_out','balance']]].map(([id,module,listing,keys])=>readContract({id,module_id:module,label:listing==='ledger'?'Cash deposit ledger':'Cash checkout records',permission:module+'.view',source:'/crew/cash-checkout',scope:'Authorized outlet, requested dates; no payment or approval',description:'Read existing cash '+listing+' evidence. Omits receiver and contact information. Current balances may include dates outside the requested row window.',properties:{...outlet,from:date,to:date,page},check:boundedPeriod,rpc:'crew_cash_admin_page',arguments:a=>({p_outlet_id:a.outlet_id,p_from:a.from,p_to:a.to,p_listing:listing,p_page:a.page,p_page_size:20}),interface:{...paged,queryKinds:['list','count'],semantics:{
+ ...[['read_crew_cash_checkouts','crew_cash_checkout','checkouts',['id','business_date','status','counted_cash','pos_expected_cash','variance','reconciliation_status']],['read_crew_cash_ledger','crew_cash_deposit','ledger',['id','occurred_at','entry_type','activity','amount_in','amount_out','balance']]].map(([id,module,listing,keys])=>readContract({id,module_id:module,label:listing==='ledger'?'Cash deposit ledger':'Cash checkout records',permission:module+'.view',source:'/crew/cash-checkout',scope:'Authorized outlet, requested dates; no payment or approval',description:'Read existing cash '+listing+' evidence. Omits receiver and contact information. Current balances may include dates outside the requested row window.',properties:{...outlet,from:date,to:date,page},check:boundedPeriod,rpc:'crew_cash_admin_page',arguments:a=>({p_outlet_id:a.outlet_id,p_from:a.from,p_to:a.to,p_listing:listing,p_page:a.page,p_page_size:20}),formatEvidence(e){
+   if(!Number.isSafeInteger(e.total_matching))return;
+   return [e.resolved_scope?.outlet?.name,e.requested_scope.from+' to '+e.requested_scope.to,
+    e.total_matching+' matching '+(listing==='ledger'?'deposit ledger entries':'cash checkouts'),
+    'Reconciliation needs matched dated handovers. The current outlet balance is outside this period calculation.'].filter(Boolean).join(' · ');
+  },interface:{...paged,queryKinds:['list','count'],semantics:{
    entities:[listing],time:listing==='ledger'?'Entry occurrence in requested outlet date range.':'Checkout business dates in the requested outlet range.',
    relationships:['The current whole-outlet balance is independent of this filtered period.'],
    metrics:{records:{field:'total_matching',unit:'records',definition:'Matching '+listing+' rows before pagination. No monetary total or reconciliation is implied.'}},
@@ -122,6 +127,13 @@ export const crewPlatformReads=[
     {operation:'read_crew_roster',role:'Scheduled work',join:'Use matching outlet and dates. A planned shift does not prove qualification.'}],
    limitations:'Actual skill gaps require verified assignments and valid employee certification. Do not infer individual competence.',
   }},
+  discoveryTerms:['certified skills','skills','certification','training requirements','qualified staff'],
+  formatEvidence(e){
+   if(!Number.isSafeInteger(e.total_matching))return;
+   return [e.resolved_scope?.outlet?.name,e.total_matching+' matching skill definitions',
+    ...e.rows.slice(0,5).map(row=>[row.name,row.certification_method].filter(Boolean).join(' — ')),
+    'Definitions alone do not verify anyone’s qualification.'].filter(Boolean).join(' · ');
+  },
   records:d=>d.skills,
   fields:['id','name','category','description','status','certification_method','validity_months','requirements_version','updated_at'],
   filters:{name:['name'],category:['category'],status:['status']},
@@ -135,8 +147,15 @@ export const crewPlatformReads=[
    analysis_relationships:{review_coverage:{
     title:'Review cycle and scheduled workforce',terms:['review completeness','team review coverage','team reviews','review window'],
     definition:'Check the window and owner-reported readiness before escalating incomplete reviews.',grain:'Outlet and review month',dimensions:['outlet','month'],basis:'team_review_window',time_basis:'Selected review period. Window close can fall in a different month.',
-    dependencies:[{operation:'read_crew_roster',role:'Scheduled shifts',join:'Same outlet and review period. Roster presence does not determine eligibility.'}],
+    dependencies:[{operation:'read_crew_skill_requirements',role:'Required skills',join:'Current requirements at the outlet, separate from individual certificates and historical eligibility.'},
+     {operation:'read_crew_roster',role:'Scheduled shifts',join:'Same outlet and review period. Roster presence does not determine eligibility.'}],
     limitations:'Do not divide reviews by crew, infer opinion, or attribute an outstanding review to an employee.',
    }}}},
+  formatEvidence(e){
+   const s=e.summary;
+   if(!Number.isSafeInteger(s?.eligible_crew)||!Number.isSafeInteger(s.reviews_received))return;
+   return [e.resolved_scope?.outlet?.name,e.requested_scope.month,s.eligible_crew+' eligible crew',s.reviews_received+' reviews received',
+    'A review count cannot verify a skill certificate.'].filter(Boolean).join(' · ');
+  },
   module_id:'crew_team_review',label:'Team review completeness',permission:'crew_performance.review',source:'/crew/team-review',scope:'Authorized outlet and month; aggregate review completeness only',description:'Read team-review window and aggregate counts. Does not return individual comments, submit reviews or calculate scores.',properties:{...outlet,month},rpc:'crew_team_review_admin',arguments:a=>({p_outlet_id:a.outlet_id,p_period:a.month}),project:d=>({period_start:d.period_start,window:pick(d.window,['opens_at','closes_at','status','frozen']),summary:pick(d.summary,['eligible_crew','reviews_received','ready','admin_required'])})}),
 ];

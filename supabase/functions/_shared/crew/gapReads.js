@@ -7,6 +7,17 @@ export const crewGapReads=[
   description:'Search definition names/types and filter by definition status or assignment type. The dated review queue has a separate row per assignment and returns the task name and business date. Neither path generates instances or recalculates overdue work.',
   properties:{outlet_id:uuid,from:date,to:date,page,listing:{type:'string',enum:['definitions','review_queue'],description:'review_queue for dated review assignments with query, status and assignment null. definitions for current series.'},
    query:{type:'string',nullable:true,maxLength:120},status:{type:'string',nullable:true,maxLength:40},assignment:{type:'string',nullable:true,maxLength:40}},
+  boundArguments(a,text){
+   // Keep explicit unsupported filters invalid. The dated queue takes no definition filters.
+   return Object.fromEntries(['query','status','assignment'].filter(k=>typeof a[k]==='string'&&
+    (!a[k].trim()||a[k]==='all'||a.listing==='review_queue'&&!text.toLowerCase().includes(a[k].toLowerCase()))).map(k=>[k,null]));
+  },
+  formatEvidence(e){
+   if(!Number.isSafeInteger(e.total_matching))return;
+   const a=e.requested_scope;
+   return [e.resolved_scope?.outlet?.name,a.listing==='review_queue'?a.from+' to '+a.to+' · '+e.total_matching+' assignments in the review queue':e.total_matching+' current task definitions',
+    'Neither the queue nor a definition proves that equipment was inspected or failed.'].filter(Boolean).join(' · ');
+  },
   normalizeArguments:a=>({query:null,status:null,assignment:null,...a}),
   check(a){boundedPeriod(a);for(const k of ['query','status','assignment']){
    if(a[k]!==null&&!a[k].trim())invalidArgument('nonblank_text_or_null',k);

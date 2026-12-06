@@ -5,6 +5,8 @@ import {correctedOutletWording,outcomeFor} from './businessQuery.js';
 
 const reference=/\b(?:same|that|those|there|these|them|it|continue|earlier|how about|previous|follow[- ]?up|you (?:found|reported|mentioned)|dig (?:deeper|into)|drill (?:down|into)|break (?:it|that) down|what (?:drove|about)|compar\w* (?:with|against|to)|go (?:deeper|further)|yang sama|tadi)\b|继续|繼續|刚才|剛才|上述|同一|这个|這個|那个|那個|那家/iu;
 export const isScopeFollowUp=prompt=>reference.test(prompt||'');
+const populationPhrase=/\b(?:(?:company|business|organisation|organization|enterprise)[- ]wide|across (?:all |the |our )?(?:business|company|departments|organisation|organization|teams|functions)|(?:entire|whole) (?:business|company|organisation|organization))\b|全公司/iu;
+export const companyScope=prompt=>populationPhrase.test(prompt);
 const allOutlets=/\b(?:all|every|across)\s+(?:authorized\s+|my\s+|the\s+)*(?:outlets|branches)\b|所有门店|所有門店|semua cawangan/iu;
 const relative=/\b(?:this|current|last|previous) (?:calendar )?(?:month|year)\b|\bbulan (?:ini|lepas)\b|\btahun (?:ini|lepas)\b|本月|上[个個]?月|[这這][个個]?月|今年|去年|本年|上年/giu;
 const monthNames='january|januari|jan|february|februari|feb|march|mac|mar|april|apr|may|mei|june|jun|july|julai|jul|august|ogos|aug|september|sept|sep|october|oktober|oct|november|nov|december|disember|dec';
@@ -148,8 +150,11 @@ const needsPeriod=(props,args)=>['from','to','year','month'].some(key=>props[key
 export function createInvestigationScope(prompt,{history,caller,signal,now=new Date()}){
  const wording=correctedOutletWording(prompt);
  const follow=isScopeFollowUp(wording);
+ // "Rank them" often refers to risks in this sentence. Keep an earlier
+ // time window only when the company review itself refers to that window.
+ const populationReview=companyScope(wording)&&!/\b(?:(?:same|that|previous|earlier) (?:month|period|year|quarter|week|window)|continue|as before|follow[- ]?up)\b/iu.test(wording);
  let saved,outlets,brands;
- const prior=()=>saved??=Promise.resolve(history?.()).then(snapshot=>previousScope(snapshot,wording));
+ const prior=()=>saved??=Promise.resolve(history?.()).then(snapshot=>populationReview?null:previousScope(snapshot,wording));
  const outletRows=()=>outlets??=outletDirectory(caller,signal);
  const brandContext=()=>brands??=readBrandContext(caller,signal,{organizationNames:true});
  const describe=async()=>{
@@ -186,6 +191,14 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    const retained=await prior();
    const scope=adaptive&&current?.periods.length===1&&(current?.outlets.length===1||!properties.outlet_id)?current:
     current?.owner&&!retained?current:retained;
+   if(adaptive&&!preset&&populationReview&&operation.populationSummary){
+    // An unrelated prior topic or an invented filter cannot narrow a population review.
+    for(const key of operation.populationFilters||[])if(!whole(text.replace(populationPhrase,' '),String(result[key]||'').replaceAll('_',' ')))result[key]=null;
+    if(!explicitPeriods(text,null,now).length&&properties.from?.type.includes('null')&&properties.to?.type.includes('null')){
+     result.from=null;result.to=null;
+    }
+    if(operation.populationArguments)Object.assign(result,operation.populationArguments(result,text));
+   }
    const onePeriod=scope?.periods.length===1?scope.periods[0]:null;
    let resolved={};
    if(properties.outlet_id&&!preset){
@@ -201,7 +214,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     const sameOutlet=/\b(?:same|that|this) (?:outlet|branch)\b|同一家|同一门店|同一門店|cawangan yang sama/iu.test(text);
     const changed=!sameOutlet&&(scopeChange.test(text)||correctedOutletWording(prompt)!==String(prompt||'').trim())||
      result.outlet_name&&whole(text,result.outlet_name)||result.outlet_id&&whole(text,result.outlet_id);
-    const population=allOutlets.test(text)||adaptive&&/\b(?:which (?:outlets|branches)|outlet performance|company[- ]wide|the company|our company|whole business|entire business|all locations|all sites)\b|全公司|所有分店/iu.test(text);
+    const population=allOutlets.test(text)||adaptive&&companyScope(text)||adaptive&&/\b(?:which (?:outlets|branches)|outlet performance|company[- ]wide|the company|our company|whole business|entire business|all locations|all sites)\b|全公司|所有分店/iu.test(text);
     if(population&&!named.length&&proposed&&adaptive&&result.measure!=='outlet_review'&&
      currentEvidence.some(item=>item.by_outlet?.some(row=>row.outlet?.id===proposed.id&&row.status==='complete'))){
      result.outlet_id=proposed.id;

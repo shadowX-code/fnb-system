@@ -28,7 +28,12 @@ async function readDirectory(caller,args,signal){
  return authorizedDirectoryData(caller,{...args,query:'',employee_id:employee.id},signal);
 }
 export const employeeDirectoryRead=readContract({
- id:'read_employee_directory',populationSummary:true,policyGroup:'employees',version:2,normalizeArguments:a=>a&&typeof a==='object'&&!Array.isArray(a)?{mode:'summary',employee_id:null,status:'all',legal_entity_id:null,workplace:null,query:'',page:1,outlet_id:null,employment_type:null,...a}:a,module_id:'employees',label:'Employee headcount and directory',permission:'employees.view',
+ id:'read_employee_directory',populationSummary:true,populationFilters:['workplace','employment_type','legal_entity_id','employee_id'],
+ populationArguments(a,text){
+  if(/\b(?:named|called|employee code|name contains|list|show me who)\b|["“”]/iu.test(text))return;
+  return {mode:'summary',page:1,query:'',status:statusTerm.test(text)?a.status||'all':'all'};
+ },
+ policyGroup:'employees',version:2,normalizeArguments:a=>a&&typeof a==='object'&&!Array.isArray(a)?{mode:'summary',employee_id:null,status:'all',legal_entity_id:null,workplace:null,query:'',page:1,outlet_id:null,employment_type:null,...a}:a,module_id:'employees',label:'Employee headcount and directory',permission:'employees.view',
  source:'/people/employees',scope:'Current human RLS-visible Employees; optional company/workplace/status/name filters; unique employee IDs, not assignment rows',
  discoveryPhrases:['HR Employees','Employee headcount','Employees scope','Employee directory'],
  pageableModes:['list'],

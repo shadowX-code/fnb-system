@@ -143,9 +143,15 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   const record=investigationRecord(attempts,confirmed,reason,runtime,running);
   if(record)await onInvestigation?.(record);
  };
+ const prioritize=reply=>{
+  if(!seed?.population_summaries?.length||businessReplyLanguage(claim.prompt)!=='en')return reply;
+  const checks=business.reviewPriorities?.(confirmed)||[];
+  const combined=['Checks to prioritize from the sources reviewed (observed exceptions first, impact unverified)',...checks,reply].join('\n');
+  return checks.length&&combined.length<=3000?combined:reply;
+ };
  const partial=(reason,missingOutlets)=>partialInvestigationReply({confirmed,attempts,prompt:claim.prompt,business,reason,missingOutlets});
  const steps=new Map();
- const openChecks=()=>investigation&&confirmed.length>1?business.supportingChecks?.(confirmed)||[]:[];
+ const openChecks=()=>investigation&&confirmed.length?business.supportingChecks?.(confirmed,claim.prompt)||[]:[];
  const pendingSteps=()=>goal?.filter(step=>step.tool&&!steps.get(step.operation)?.settled)||[];
  // Rebuild a small working set on each decision. Historical provider calls,
  // repeated instructions and obsolete schemas do not grow with the transcript.
@@ -165,8 +171,10 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   const sameScope=followUp&&/\b(?:the|that) same (?:outlet|brand|period|month|year)\b/iu.test(claim.prompt);
   const availablePopulation=seed?.population_summaries||[];
   const eligible=id=>{
-   if(attempts.filter(a=>a.operation===id&&a.status==='invalid_filter'&&!a.decision).length>=2)return false;
+   if(attempts.filter(a=>a.operation===id&&a.status==='invalid_filter').length>=2)return false;
    if(sameScope&&priorOwners.length&&!confirmed.length&&!lastDiscovery&&!priorOwners.includes(id))return false;
+   // Once a scoped read repeats, offer untried paths or discovery instead.
+   if(attempts.at(-1)?.operation===id&&attempts.at(-1)?.status==='reused'&&!targets.includes(id))return false;
    if(availablePopulation.length&&attempts.some(a=>a.operation===id&&a.status==='unresolved_scope'))return false;
    if(availablePopulation.length&&!confirmed.length&&!lastDiscovery&&!availablePopulation.includes(id))return false;
    return confirmed.length||business.permitsInitialRead?.(id,scopeContext)!==false;
@@ -511,7 +519,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     scopeContext&&empirical&&incompleteCoverage?'incomplete_coverage':stopReason||(partialGoal?'incomplete_goal':!confirmed.length&&attempts.length?'source_unavailable':null);
    if(!missingMetric&&reason&&confirmed.length&&scopeContext&&(incompleteMetric||missingOutlets.length||unrecovered||analytical&&empty||empirical&&incompleteCoverage||stopReason==='investigation_limit'))
     reply=partial(reason,missingOutlets);
-   if(investigation&&reason!=='investigation_limit'&&confirmed.some(e=>business.authoritativeSummary?.(e))&&
+   if(reason!=='investigation_limit'&&confirmed.some(e=>business.authoritativeSummary?.(e,claim.prompt))&&
       confirmed.every(e=>business.formatPartial?.(e.capability,e,claim.prompt))&&!unrecovered&&!empty&&!incompleteCoverage&&!missingOutlets.length){
     reply=confirmed.map((e,i)=>business.formatPartial(e.capability,e,claim.prompt)+' ['+(i+1)+']').join('\n');
    }
@@ -527,12 +535,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    if(outstanding.length)reply=partial('missing_support',missingOutlets);
    const unlinked=investigation&&business.requiresQualification?.(confirmed);
    if(unlinked)reply=partial('unlinked_evidence',missingOutlets);
-   if(seed?.population_summaries?.length&&businessReplyLanguage(claim.prompt)==='en'&&!unlinked&&!outstanding.length){
-    const checks=business.reviewPriorities?.(confirmed)||[];
-    const heading='Checks to prioritize from the sources reviewed (observed exceptions first, impact unverified)';
-    const combined=[heading,...checks,reply].join('\n');
-    if(checks.length&&combined.length<=3000)reply=combined;
-   }
+   if(!unlinked&&!outstanding.length)reply=prioritize(reply);
    const review=investigation&&(depth==='report'||continuation)?reportConclusion(reply,confirmed,business,claim.prompt):null;
    if(review&&!review.reply.includes(key))reply=review.reply;
    await metadata(reason||(unlinked?'unlinked_evidence':review?.gap?'incomplete_coverage':null));
@@ -544,7 +547,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   if(['cancelled','turn_no_longer_active','configuration_changed','assistant_request_failed','session_unavailable'].includes(error?.code))throw error;
   const failure=error instanceof AssistantError?error:new AssistantError(controller.signal.aborted?'provider_timeout':'provider_unavailable',controller.signal.aborted?504:503);
   if(claim.kind==='turn'&&confirmed.length){
-   const fallback=partial(failure.code);
+   const fallback=prioritize(partial(failure.code));
    const reply=investigation&&(depth==='report'||continuation)?reportConclusion(fallback,confirmed,business,claim.prompt).reply:fallback;
    await metadata(failure.code);
    const boundedStop=investigation&&['investigation_budget','investigation_limit','context_limit'].includes(failure.code);

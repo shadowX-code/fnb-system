@@ -75,6 +75,14 @@ export const payrollHolidayKnowledge=readContract({
   }
  },
  load:loadHolidays,project:projectHolidays,
+ authoritativeSummary:e=>Boolean(e.knowledge?.citations?.length),
+ formatEvidence(e){
+  const citation=e.knowledge?.citations?.[0];
+  if(!citation)return;
+  const scope=e.knowledge.scope;
+  return [scope?.legal_entity,scope?.effective_on,citation.excerpt.replaceAll('_',' '),
+   'This describes the configured rule only. It cannot establish entitlement, a payroll calculation or payment.'].filter(Boolean).join(' · ');
+ },
  interface:{semantics:{entities:['holiday policy'],time:'Selected effective date or current policy.',
   relationships:['A policy applies within a single legal entity and effective interval.'],
   metrics:{policy_revision:{field:'knowledge.citations.version',unit:'version identifier',definition:'Published formula or effective date identifier, not an amount or calculation.'}},
