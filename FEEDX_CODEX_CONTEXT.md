@@ -56,7 +56,7 @@ Interfaces must remain usable on desktop and mobile without overlap. Crew mobile
 
 ## Environments, Delivery, And Git Safety
 
-The normal path is local development to Staging to Production. Environment identity is explicit and must never be inferred from a branch name or Vercel target label alone.
+Use existing canonical Staging as the shared environment for normal development and QA, with local editing and focused checks as appropriate. Follow the [cloud-first policy in `AGENTS.md`](AGENTS.md#cloud-first-development-and-release-policy) for migration rehearsals, temporary environments, and release reporting. Environment identity is explicit and must never be inferred from a branch name or Vercel target label alone.
 
 - Staging Vercel: `fnb-system-staging` (`prj_t6uJtKPDu9GuyefG6IqAfxh5YoIi`).
 - Production Vercel: `fnb-system`.
