@@ -309,3 +309,19 @@ test('a calendar year offers compatible contracts before any single-month drill-
  assert.equal(result.requested_scope.mode,'supplier_year');
  await assert.rejects(f.business.execute(purchases,{outlet_id:jymt.id,mode:'supplier_totals',month:'2026-01-01'},undefined,options),{code:'period_scope_required'});
 });
+
+test('strict discovery and first reads cannot invent evidence references',async()=>{
+ const out=await play('Investigate January 2026 profitability at Friends Corner.',(n,last,payload)=>{
+  if(n<=2){
+   assert(payload.tools.every(t=>!t.parameters.required.includes('based_on')&&!t.parameters.properties.based_on));
+   const call=n===1?tool(n,{}):read(n,finance,reported(friends.id));
+   const args=JSON.parse(call.arguments);
+   delete args.based_on;
+   return {...call,arguments:JSON.stringify(args)};
+  }
+  assert(payload.tools.some(t=>t.parameters.properties.based_on));
+  return final([facts('Revenue was 43000.',[1])]);
+ });
+ assert.equal(out.receipts.length,1);
+ assert.deepEqual(out.trace[1].decision.based_on,[]);
+});

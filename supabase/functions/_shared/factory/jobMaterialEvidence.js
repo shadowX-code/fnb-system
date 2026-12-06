@@ -132,8 +132,19 @@ export async function openJobExposure(caller,args,signal,connectedRead){
 }
 
 export function formatJobMaterialEvidence(evidence,prompt='') {
- if(evidence.open_jobs)return [evidence.total_matching+' matching open jobs',...evidence.open_jobs.map(j=>
-  [j.job,j.status,j.planned_date||'undated',j.pin,j.recipe,j.version,j.ingredient_codes.filter(Boolean).join(', ')].filter(Boolean).join(' · ')),evidence.limitations].join('. ');
+ if(evidence.open_jobs){
+  const jobs=evidence.open_jobs,dated=jobs.map(j=>j.planned_date).filter(Boolean).sort();
+  const pins=jobs.filter(j=>j.recipe);
+  const dates=dated.length?'planned '+dated[0]+' to '+dated.at(-1):'no planned dates';
+  return [evidence.total_matching+' matching open jobs, '+jobs.length+' on this page, '+dates+', '+(jobs.length-dated.length)+' undated',
+   pins.length+' linked recipes on this page, '+jobs.filter(j=>j.pin==='unpinned').length+' unpinned, '+jobs.filter(j=>!j.complete).length+' incomplete checks',
+   'Unchecked links are unknown. Membership cannot establish demand or delay',
+   ...pins.map(j=>[j.job,j.recipe,j.version,j.ingredient_codes.filter(Boolean).join(', ')||'codes unavailable'].join(' · ')),
+   ...jobs.filter(j=>!j.recipe).map(j=>j.job+' '+j.pin)].join('. ');
+ }
+ const s=evidence.summary;
+ if(evidence.requested_scope?.mode==='summary'&&Number.isSafeInteger(s?.jobs))
+  return ['Factory jobs '+s.jobs,...['draft','released','in_progress','completed','cancelled'].filter(k=>Number.isSafeInteger(s[k])).map(k=>k.replaceAll('_',' ')+' '+s[k])].join(', ')+'. Dashboard counts alone do not establish delays or material exposure.';
  if(!evidence.job)return null;
  const {job,pinned_bom:bom,production_usage:usage}=evidence;
  const states={recorded:'recorded',missing:'missing',incomplete:'incomplete',denied:'unavailable under current access',

@@ -65,7 +65,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
  const scopeHint=scopeContext&&await scopeContext.describe();
  const workflow=claim.kind==='turn'&&asksWorkflow(claim.prompt);
  const followUp=Boolean(scopeHint&&(isScopeFollowUp(claim.prompt)||/^Continue investigation\s*·/iu.test(original)));
- const depth=analysisStrategy(original,followUp);
+ const depth=analysisStrategy(original,followUp||adaptive&&/\b(?:the|that) same (?:outlet|brand|period|month|year)\b/iu.test(claim.prompt));
  const limits=depthLimits[depth];
  const analytical=claim.kind==='turn'&&(asksForAnalysis(claim.prompt)||adaptive&&depth!=='quick');
  const investigation=adaptive&&scopeContext&&!recall&&(!workflow||analytical)&&!pageRequest(claim.prompt)&&
@@ -163,6 +163,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   const preferred=lastDiscovery?.operations?.map(op=>op.operation)||[];
   const availablePopulation=seed?.population_summaries||[];
   const eligible=id=>{
+   if(attempts.filter(a=>a.operation===id&&a.status==='invalid_filter'&&!a.decision).length>=2)return false;
    if(availablePopulation.length&&attempts.some(a=>a.operation===id&&a.status==='unresolved_scope'))return false;
    if(availablePopulation.length&&!confirmed.length&&!lastDiscovery&&!availablePopulation.includes(id))return false;
    return confirmed.length||business.permitsInitialRead?.(id,scopeContext)!==false;
@@ -173,6 +174,13 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    ...(attempts.length?{checked:attempts.map(x=>[x.operation,x.status,x.evidence_id])}:{}),
    ...(semantics.length&&(!exchanges.length||!confirmed.length)?{definitions:semantics.slice(0,2).map(topicBrief)}:{}),
    ...(confirmed.length>1&&(lean||!latest.at(-1)?.output?.includes('verified_comparisons'))?{verified_comparisons:business.analyze?.(confirmed)}:{})};
+  // With no evidence there is no legal reference. Omit the field from
+  // strict decoding and restore only the empty set before normal validation.
+  const choices=(targets.length&&offered.length?offered:[...offered,investigationTool]).map(tool=>{
+   if(historical.length||confirmed.length)return tool;
+   const {based_on,...properties}=tool.parameters.properties;
+   return {...tool,parameters:{...tool.parameters,properties,required:Object.keys(properties)}};
+  });
   const guidance=investigationInstructions+memoryContext(claim.memory)+
    (depth==='report'?' Write a management report. Lead with executive summary, then KPIs, trends, drivers, risks, limitations and recommendations where supported.':'')+
    (followUp?' Preserve verified scope unless explicitly changed.':'')+
@@ -181,7 +189,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    (allowTools?' Decisions left: '+(limits.steps-attempts.length)+'.':' Conclude now. Qualify unfinished checks.');
   return {model:claim.model,instructions:guidance,input:[current,{role:'user',content:JSON.stringify(state)},...lean?[]:latest],
    max_output_tokens:remaining,store:false,text:investigationOutput,
-   ...allowTools?{tools:targets.length?offered:[...offered,investigationTool],tool_choice:targets.length||!exchanges.length?'required':'auto',parallel_tool_calls:false}:{}};
+   ...allowTools?{tools:choices,tool_choice:targets.length||!exchanges.length?'required':'auto',parallel_tool_calls:false}:{}};
  };
  const payload=(remaining,allowTools)=>{
   const tools=claim.kind==='test'||!allowTools?[]:goal?promptTools:planned?.tool?[planned.tool]:[...matchingTools,...configuredTools.filter(tool=>(tool.name!=='run_business_query'||discovered.size)&&!matchingTools.some(named=>named.name===tool.name))];
@@ -322,6 +330,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
      try{args=JSON.parse(calls[0].arguments);}catch{}
      if(investigation){
       if(!body.tools.some(candidate=>candidate.name===tool))throw new AssistantError('tool_not_allowed',403);
+      if(!historical.length&&!confirmed.length&&args&&typeof args==='object'&&!Array.isArray(args)&&!Object.hasOwn(args,'based_on'))args.based_on=[];
       const accepted=investigation.accept(normalizeDecision(tool,args),confirmed.length,historical.length);
       ({tool,args,decision,repeated}=accepted);
       discovery=tool==='find_business_queries';
@@ -472,6 +481,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     const rule=confirmed.find(e=>e.capability===guide?.name)?.knowledge?.citations?.find(c=>c.source_kind==='documented_rule');
     reply=[rule?.excerpt,unverifiedReadReply(claim.prompt)].filter(Boolean).join('\n');
    }
+   if(/Historical business answer (?:omitted|withheld)/iu.test(reply))
+    reply=confirmed.length?partial('unresolved_evidence'):businessFailureReply('AMBIGUOUS',claim.prompt);
    reply=presentationText(reply,claim.prompt);
    if(confirmed.length&&exposesExecution(reply,claim.prompt)){
     const language=businessReplyLanguage(claim.prompt);

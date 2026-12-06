@@ -60,3 +60,9 @@ test('voice outcome diagnostics accept only a fixed reason, never arbitrary prov
  assert.doesNotThrow(()=>validateBody({...turn,details:{reason:'max_output_tokens'}}));
  for(const details of [{reason:'raw-sensitive-provider-message'},{reason:'provider_failed',payload:'private'},[],null])assert.throws(()=>validateBody({...turn,details}),{code:'invalid_request'});
 });
+
+test('a provider cannot expose internal history omissions as a follow-up answer',async()=>{
+ const r=await generateText(claim,env.NATIVE_ASSISTANT_OPENAI_API_KEY,{transport:async()=>response('[Historical business answer omitted. Read current authorized evidence again.]')});
+ assert(r.reply.length>0);
+ assert.doesNotMatch(r.reply,/historical business answer/i);
+});

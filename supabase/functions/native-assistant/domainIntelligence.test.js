@@ -199,3 +199,14 @@ test('multi-domain semantic discovery prunes disconnected dependencies',()=>{
   assert(!JSON.stringify(search(text,[dependency])).includes(dependency));
  }
 });
+
+test('Factory partial summaries keep missing ingredient coverage ahead of long job details',async()=>{
+ const {formatJobMaterialEvidence:format}=await import('../_shared/factory/jobMaterialEvidence.js');
+ const jobs=Array.from({length:8},(_,i)=>({job:'JOB'+i,pin:i?'unpinned':'recorded',planned_date:i?'2026-06-01':null,ingredient_codes:['V1'],recipe:i?null:'PIN',complete:!i}));
+ const summary=format({open_jobs:jobs,total_matching:12});
+ assert.match(summary,/12 matching open jobs, 8 on this page/);
+ assert.match(summary,/1 undated/);
+ assert.match(summary,/7 unpinned/);
+ assert.match(summary,/cannot establish demand/);
+ assert.match(format({summary:{jobs:12,draft:0},requested_scope:{mode:'summary'}}),/draft 0/);
+});
