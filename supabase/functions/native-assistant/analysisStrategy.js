@@ -34,7 +34,7 @@ export function signature({operation,parameters,description},detail=true){
 }
 export function topicBrief({key,owner,requested_read,mode,basis,formula,limitations,dependencies=[]}){
  return {key,owner,mode,basis,requested_read,formula,limitations,
-  dependencies:dependencies.map(({role,operation,mode,join})=>({role,join:join?.slice(0,100),operation:operation||'unavailable',mode}))};
+  dependencies:dependencies.map(({role,operation,mode,join})=>({role,join:join?.slice(0,72),operation:operation||'unavailable',mode}))};
 }
 export function compactResult(value,prompt){
  const result=businessResultForAnswer(value,prompt);

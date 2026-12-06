@@ -54,11 +54,20 @@ export function groupRecords(rows,total,axes,limit){
   limitation:'Counts of matching records only. Null is unclassified. Counts do not measure value, quantity or impact.'};
 }
 
+// Include the selected categories even in a partial answer. Two differently
+// filtered counts must never be presented as contradictory overall totals.
+export function categoryFilters(args){
+ return Object.entries(args||{}).filter(([key,v])=>(categories.has(key)||key==='recurrence')&&
+  v!=null&&v!==''&&v!=='all'&&['string','boolean','number'].includes(typeof v))
+  .map(([key,v])=>key.replaceAll('_',' ')+' = '+String(v).slice(0,120));
+}
+
 export function formatGroups(e){
  const g=e.grouping;
  if(!g)return null;
  const a=e.requested_scope||{};
- const label=[e.resolved_scope?.outlet?.name||e.outlet?.name,e.resolved_scope?.brand?.name,a.month,a.from,a.to,g.axes.join(' × ').replaceAll('_',' ')].filter(Boolean).join(' · ');
+ const label=[e.resolved_scope?.outlet?.name||e.outlet?.name,e.resolved_scope?.brand?.name,a.month,a.from,a.to,
+  ...categoryFilters(a),g.axes.join(' × ').replaceAll('_',' ')].filter(Boolean).join(' · ');
  if(g.status!=='verified')return label+' — '+g.reason;
  return label+' — '+g.matched+' matching records. '+g.top.map(r=>r.values.map(v=>v??'Unclassified').join(' / ')+' · '+r.count).join(', ')+
   (g.more_groups?' (first 10 of '+g.groups+(g.tie_at_cutoff?', tied at cutoff':'')+')':'');

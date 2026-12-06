@@ -1,3 +1,4 @@
+import {categoryFilters} from '../_shared/assistant/resourceAnalysis.js';
 import {businessFailureReply,businessReplyLanguage,outcomeFor,sourceLimitation,sourcedResultSummary} from './businessQuery.js';
 
 export function evidenceStatus(evidence){
@@ -50,8 +51,8 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
   const detail=sourceLimitation(item,prompt)||formatted||missing||empty||sourcedResultSummary(item,prompt);
   if(!detail)return null;
   const args=item.requested_scope||{};
-  const fields=['sku','code','item_name','query','movement_type','reference','supplier_name','status','from','to','month','year'];
-  const filters=[!formatted&&business.sourceLabel?.(item.capability),item.resolved_scope?.outlet?.name,item.resolved_scope?.brand?.name,...fields.map(key=>args[key])]
+  const fields=['sku','code','item_name','query','reference','from','to','month','year'];
+  const filters=[!formatted&&business.sourceLabel?.(item.capability),item.resolved_scope?.outlet?.name,item.resolved_scope?.brand?.name,...categoryFilters(args),...fields.map(key=>args[key])]
    .filter(v=>v!=null&&v!==''&&v!=='all'&&['string','number'].includes(typeof v));
   const scoped=['verified_zero','no_match','empty_projection'].includes(status)||!formatted;
   const context=scoped?[...new Set(filters)].join(' · ').slice(0,140):'';
