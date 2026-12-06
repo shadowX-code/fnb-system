@@ -33,6 +33,9 @@ export const employeeDirectoryRead=readContract({
  discoveryPhrases:['HR Employees','Employee headcount','Employees scope','Employee directory'],
  pageableModes:['list'],
  scopeTextArguments(args,prompt){
+  // Directory query is a name/code search, never a business objective.
+  if(args?.mode==='summary'&&args.query&&/\b(?:across (?:the |our )?(?:business|company|departments)|company[- ]wide|whole company)\b/iu.test(prompt)&&
+   !/\b(?:named|called|employee code|name contains)\b|["“”]/iu.test(prompt))args={...args,query:''};
   if(args?.mode!=='summary'||!['active','inactive','resigned','terminated'].includes(args.status))return args;
   // Correct an invented employment-status filter only for an explicit overall
   // employee count. Other domains use different meanings of “active”.

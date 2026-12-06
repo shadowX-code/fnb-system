@@ -210,3 +210,16 @@ test('Factory partial summaries keep missing ingredient coverage ahead of long j
  assert.match(summary,/cannot establish demand/);
  assert.match(format({summary:{jobs:12,draft:0},requested_scope:{mode:'summary'}}),/draft 0/);
 });
+
+test('do not attribute a published standard to customer observations or turn an objective into an employee filter',()=>{
+ const feedback=assistantQuery('read_crew_feedback_summary');
+ const e={capability:feedback.id,requested_scope:{period:'2026-09-01'},summary:{total_feedback:10},observed_tags:{'food / improvement_tags / Temperature':1}};
+ assert(feedback.requiresQualification([e,{capability:'read_crew_published_sop',knowledge:{citations:[]}}]));
+ assert(!feedback.requiresQualification([e]));
+ assert(feedback.authoritativeSummary(e));
+ assert.match(feedback.formatEvidence(e),/Temperature 1/);
+ const owner=assistantQuery('read_employee_directory');
+ const args={mode:'summary',query:'operational risks'};
+ assert.equal(owner.scopeTextArguments(args,'Assess operational risks across the company').query,'');
+ assert.equal(owner.scopeTextArguments(args,'Across the company count people named Lin').query,args.query);
+});

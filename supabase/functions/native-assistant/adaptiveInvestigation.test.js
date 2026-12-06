@@ -325,3 +325,18 @@ test('strict discovery and first reads cannot invent evidence references',async(
  assert.equal(out.receipts.length,1);
  assert.deepEqual(out.trace[1].decision.based_on,[]);
 });
+
+test('same-scope follow-up offers fresh prior owners ahead of unrelated default sources',async()=>{
+ const f=fixture();
+ const original=await f.business.execute(sales,{outlet_id:jymt.id,month:'2026-01-01',channel:null,mode:'list',page:1},undefined,{withOutcome:true});
+ const history=async()=>({turns:[{state:'completed',evidence:{...original,resolved_scope:{outlet:jymt,period:{year:2026,month:1,from:'2026-01-01',to:'2026-01-31'}}}}]});
+ const out=await play('For that same outlet and month, which records should we check?',(n,last,payload)=>{
+  if(n===1){
+   assert.deepEqual(payload.tools.map(t=>t.name),[sales,'investigate_business']);
+   return read(n,sales,original.requested_scope,'baseline',[-1]);
+  }
+  assert(last?.evidence_id,JSON.stringify(last));
+  return final([facts('One matching record.',[1])]);
+ },{f,history});
+ assert.equal(out.receipts[0].capability,sales);
+});

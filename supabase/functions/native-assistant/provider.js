@@ -118,11 +118,12 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   investigation?.offer(rows);
  };
  if(seed)expose(seed.operations.slice(0,6));
- if(priorSource){
-  // Re-offer only a fresh authorized contract. A continuation uses the same
-  // normal admission, reads and policy checks as any other turn.
-  const prior=business.investigationSources?.(priorSource);
-  if(prior)expose(prior.operations.filter(row=>row.operation===priorSource));
+ // Re-discover exact owners under current authorization. The old evidence
+ // guides source selection only and cannot be cited as a current read.
+ const priorOwners=[];
+ for(const id of new Set(historical.map(pointer=>pointer.operation))){
+  const match=business.investigationSources?.(id)?.operations?.find(row=>row.operation===id);
+  if(match){expose([match]);priorOwners.push(id);}
  }
  const max=investigation?limits.output:claim.kind==='test'?32:500;
  const encoder=new TextEncoder();
@@ -160,10 +161,12 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    if(match?.length)expose(match);
   }
   const targets=paths.filter(id=>catalog.has(id));
-  const preferred=lastDiscovery?.operations?.map(op=>op.operation)||[];
+  const preferred=lastDiscovery?.operations?.map(op=>op.operation)||priorOwners;
+  const sameScope=followUp&&/\b(?:the|that) same (?:outlet|brand|period|month|year)\b/iu.test(claim.prompt);
   const availablePopulation=seed?.population_summaries||[];
   const eligible=id=>{
    if(attempts.filter(a=>a.operation===id&&a.status==='invalid_filter'&&!a.decision).length>=2)return false;
+   if(sameScope&&priorOwners.length&&!confirmed.length&&!lastDiscovery&&!priorOwners.includes(id))return false;
    if(availablePopulation.length&&attempts.some(a=>a.operation===id&&a.status==='unresolved_scope'))return false;
    if(availablePopulation.length&&!confirmed.length&&!lastDiscovery&&!availablePopulation.includes(id))return false;
    return confirmed.length||business.permitsInitialRead?.(id,scopeContext)!==false;
