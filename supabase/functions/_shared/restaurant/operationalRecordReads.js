@@ -16,7 +16,7 @@ export const salesInputRead=recordPageRead({outletScope:true,scope:'One authoriz
  formatEvidence(e){
   if(!e.rows?.length)return null;
   const fmt=new Intl.NumberFormat('en-MY',{style:'currency',currency:'MYR'});
-  const entries=e.rows.slice(0,4).filter(r=>r.amount!=null&&Number.isFinite(Number(r.amount)));
+  const entries=e.rows.slice(0,5).filter(r=>r.amount!=null&&Number.isFinite(Number(r.amount)));
   return entries.length?[e.resolved_scope?.outlet?.name,e.requested_scope.month,
    ...entries.map(r=>(r.channel_name||'Unlabelled channel')+' '+fmt.format(Number(r.amount))),
    entries.length+'/'+e.total_matching+' signed entries. Reporting owns adjusted net revenue.'].filter(Boolean).join(' · '):null;

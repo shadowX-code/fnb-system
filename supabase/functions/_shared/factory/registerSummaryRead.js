@@ -13,12 +13,18 @@ function registerSummaryRead({summaryRpc='factory_listing_summary',listing,summa
   normalizeArguments:a=>base.normalizeArguments(a&&typeof a==='object'&&!Array.isArray(a)?{mode:'summary',...a}:a),
   ...(jobDetail?{formatEvidence:formatJobMaterialEvidence,
    boundArguments(a){
-    const status=a.status?.trim().toLowerCase()==='all'?null:a.status;
+    const family=a.status?.trim().toLowerCase();
+    const status=['all','open'].includes(family)?null:a.status;
+    if(family==='open'&&!a.reference&&!a.product&&!a.sku)return {mode:'open_materials',status:null};
     return {status:status??null,...a.mode==='summary'&&(status||a.reference||a.sku||a.product||a.from||a.to)?{mode:'list'}:{}};
    },
    independentReference:(args,prompt)=>args.mode==='material_evidence'&&args.reference&&prompt.toUpperCase().includes(args.reference.toUpperCase()),
    scopeTextArguments(args,prompt){
     const references=[...new Set(prompt.toUpperCase().match(/\bJO\d{6}-\d{3,}\b/gu)||[])];
+    if(args&&!references.length&&/\b(?:open|upcoming|outstanding)\b/iu.test(prompt)&&/\b(?:expos\w*|ingredient\w*|bom|raw material\w*)\b/iu.test(prompt)&&
+     !/\b(?:product|finished good)\s+(?:code|sku|name)\b/iu.test(prompt)&&!args.reference&&!args.product){
+     return {...args,mode:'open_materials',...(!args.sku||/\braw material\b/iu.test(prompt)?{sku:null}:{})};
+    }
     if(!args||references.length!==1||!/\b(?:materials?|bom|ingredients?|recipe|usage|consumption|bahan|resipi)\b|用量|物料|配方/iu.test(prompt))return args;
     // A raw ingredient named in a material enquiry is not a finished-product filter.
     const productFilter=/\b(?:product|finished good)\s+(?:code|sku|name)\b/iu.test(prompt);
@@ -72,7 +78,7 @@ export const dispatchRegisterRead=registerSummaryRead({id:'read_factory_dispatch
  fields:['id','dispatch_no','dispatch_date','reference_no','customer_name','status','completed_at','cancelled_at','reversed_at'],
  filters:{reference:'dispatch_no',customer:'customer_name',status:'status'},order:[{key:'dispatch_date',descending:true},{key:'created_at',descending:true},{key:'id',descending:true}],
  description:'Read dispatch references, recorded customer, business date and workflow state. A dispatch header is not a delivered SKU quantity or receivable; private remarks and staff are excluded.'});
-export const jobRegisterRead=registerSummaryRead({id:'read_factory_job_summary',module_id:'factory_job_order_records',label:'Factory job orders',permission:'factory_job_orders.view',
+export const jobRegisterRead=registerSummaryRead({id:'read_factory_job_summary',populationSummary:true,module_id:'factory_job_order_records',label:'Factory job orders',permission:'factory_job_orders.view',
  source:'/factory/job-orders',scope:'Factory Job Order Records and its existing human permission. The register does not release due jobs or change workflow state.',
  // PostgREST orders a table-valued RPC on its projected record. Only order by projected columns.
  jobDetail:true,listing:'job-orders',summaryFields:['jobs','draft','released','in_progress','completed','cancelled','completed_today'],rpc:'factory_list_job_order_records',rpcArguments:()=>({}),

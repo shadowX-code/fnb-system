@@ -81,10 +81,13 @@ export const assetCatalogueRead=readContract({
  },
  permission:'asset_tracking.view',source:'/restaurant/operations/asset-tracking',scope:'Current human permission and one authorized outlet; non-archived Asset Tracking records',
  description:'Read one Restaurant outlet’s Asset Tracking. Use detail for a named asset balance, list for complete-count pages of current assets and balances, summary for record count, and movements for the dated movement history of a named asset. Movements include date, change, before and after quantities, in the recorded asset unit. A movement date filter requires both inclusive dates. No inventory or Factory stock substitution. Never present an ambiguous or unmatched asset as zero.',
+ acceptsPeriod:a=>a.mode==='movements',
+ boundArguments:a=>a.mode==='movements'?{}:{from:null,to:null},
  properties:{page,outlet_id:{...uuid,nullable:true,description:'Use null when the user names the outlet.'},outlet_name:{type:'string',maxLength:120,nullable:true,description:'Human outlet name or code, or null for a confirmed outlet.'},mode:{type:'string',enum:['list','summary','detail','summary_with_balances','movements'],description:'Detail gets one named asset balance. Summary counts records. Use list or summary_with_balances for a total and current quantities. Use movements for dated records.'},query:{type:'string',maxLength:80,description:'Exact asset code or name for detail and movements; empty for the catalogue.'},from:{...date,nullable:true},to:{...date,nullable:true}},
  normalizeArguments(a){
   if(!a||typeof a!=='object'||Array.isArray(a))return a;
   const normalized={page:1,outlet_id:null,outlet_name:null,mode:'list',query:'',from:null,to:null,...a};
+  normalized.query??='';
   if(typeof normalized.query==='string'){
    normalized.query=normalized.query.trim();
    // An explicit asset identity is narrower than an unfiltered summary or list.

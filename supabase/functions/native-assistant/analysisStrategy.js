@@ -14,7 +14,7 @@ export function analysisStrategy(prompt,followUp=false){
  if(explicit==='continue investigation')return 'deep';
  if(explicit)return explicit;
  if(/\b(?:cross[- ]domain|across (?:the )?(?:company|departments|outlets)|management review|supporting (?:records|evidence)|underlying|root causes?|alternative explanations?|company.{0,12}performance|risks?\b.+\band\b)\b|综合分析|跨部门|merentas/iu.test(prompt))return 'deep';
- if(asksForAnalysis(prompt)||/\b(?:assess|evaluat\w*|diagnos\w*|explain|risks?|issues?|exposure|anomal\w*|trends?|prioriti[sz]e|management attention|performance|shortages?|more profitable|breakdown|review|what evidence|could affect|kesan|risiko|prestasi|siasat|nilai prestasi)\b|评估|評估|调查|調查|风险|風險|隐患|异常|趨勢|趋势|短缺/iu.test(prompt))return 'standard';
+ if(asksForAnalysis(prompt)||/\b(?:assess|compare|contrast|evaluat\w*|diagnos\w*|explain|risks?|issues?|exposure|anomal\w*|trends?|prioriti[sz]e|management attention|performance|shortages?|more profitable|breakdown|review|what evidence|could affect|kesan|risiko|prestasi|siasat|nilai prestasi)\b|评估|評估|调查|調查|风险|風險|隐患|异常|趨勢|趋势|短缺/iu.test(prompt))return 'standard';
  return followUp&&/\b(?:that|those|these|further|more|other|them|it|same|instead|continue|earlier|again|deeper|verify|what about|how about|yang sama|teruskan)\b|再查|继续|繼續|刚才|上述/iu.test(prompt)?'standard':'quick';
 }
 export const depthLimits={

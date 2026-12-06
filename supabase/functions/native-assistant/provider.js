@@ -407,7 +407,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    if(investigation){
     reply=investigation.finish(reply,confirmed,claim.prompt,business,attempts);
     const assessment=investigation.record();
-    if(stopReason==='investigation_limit'&&assessment.stop==='sufficient'&&assessment.findings?.length&&!assessment.unknowns?.length)stopReason=null;
+    if(stopReason==='investigation_limit'&&assessment.stop==='sufficient'&&assessment.findings?.length&&(!assessment.unknowns?.length||diagnostics.synthesis_reserved&&!openChecks().length))stopReason=null;
     if(assessment.stop!=='sufficient'||assessment.unknowns?.length)stopReason??=assessment.stop==='sufficient'?'unresolved_evidence':assessment.stop;
     if(!assessment.findings?.length&&assessment.stop==='sufficient')stopReason??='unresolved_evidence';
     if(!confirmed.length&&(!assessment.clarification||assessment.stop!=='clarification'))reply=attempts.some(a=>a.status==='unresolved_scope')?
@@ -485,10 +485,13 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    if(missingMetric)reply=confirmed.length?partial('missing_metric'):unverifiedReadReply(claim.prompt);
    const outstanding=openChecks();
    if(outstanding.length)diagnostics.unresolved_checks=outstanding.map(({requirement,outlet_name,month})=>({requirement,outlet_name,month}));
-   const reason=outstanding.length?'missing_support':missingMetric?'missing_metric':incompleteMetric?'incomplete_coverage':missingOutlets.length?'incomplete_scope':unrecovered?'source_unavailable':scopeContext&&analytical&&empty?'unverified_empty':
+   const discoveryMiss=investigation&&attempts.some(a=>a.operation==='find_business_queries'&&a.status==='unavailable')&&
+    confirmed.length&&confirmed.every(e=>e.knowledge);
+   const reason=discoveryMiss?'unresolved_evidence':outstanding.length?'missing_support':missingMetric?'missing_metric':incompleteMetric?'incomplete_coverage':missingOutlets.length?'incomplete_scope':unrecovered?'source_unavailable':scopeContext&&analytical&&empty?'unverified_empty':
     scopeContext&&empirical&&incompleteCoverage?'incomplete_coverage':stopReason||(partialGoal?'incomplete_goal':!confirmed.length&&attempts.length?'source_unavailable':null);
    if(!missingMetric&&reason&&confirmed.length&&scopeContext&&(incompleteMetric||missingOutlets.length||unrecovered||analytical&&empty||empirical&&incompleteCoverage||stopReason==='investigation_limit'))
     reply=partial(reason,missingOutlets);
+   if(discoveryMiss)reply=partial('unresolved_evidence',missingOutlets);
    if(outstanding.length)reply=partial('missing_support',missingOutlets);
    const unlinked=investigation&&business.requiresQualification?.(confirmed);
    if(unlinked)reply=partial('unlinked_evidence',missingOutlets);

@@ -282,3 +282,28 @@ test('the full policy catalog exposes the source for the literal Staging audit p
  assert(names('Compare JYMT Kopitiam and Friends Corner profitability for June 2026 on the same operating basis. Report only available values and state any missing inputs.').includes(finance.id));
  assert(names('Find a Factory raw material stock issue, then check posted receipt movements and see what the evidence supports about open production jobs. Separate missing evidence from zero receipts.').includes('read_factory_raw_catalogue'));
 });
+
+test('spoken day windows survive cross-domain binding without altering a current balance',async()=>{
+ const prompt='Compare planned shifts and current assets at Friends Corner from 1 to 7 November 2026';
+ const scope=createInvestigationScope(prompt,callerFixture());
+ for(const id of ['read_crew_roster','read_crew_attendance','read_asset_catalogue']){
+  const {args}=await scope.bind(assistantQuery(id),{mode:'summary',outlet_name:friends.name,from:'2026-11-01',to:'2026-11-30'},prompt,{adaptive:true});
+  assert.equal(args.from,id==='read_asset_catalogue'?null:'2026-11-01');
+  assert.equal(args.to,id==='read_asset_catalogue'?null:'2026-11-07');
+ }
+ assert.equal(evidenceStatus({requested_scope:{mode:'summary'},summary:{total:51},rows:[],total_count:51,aggregate_complete:true,query_outcome:'SUCCESS'}),'verified');
+});
+
+test('retained rule citations follow the current read owner permission and connection',async()=>{
+ const id='read_employee_directory',permission=assistantQuery(id).permission;
+ const turn={reply:'private',evidence:{capability:'read_assistant_system_guidance',knowledge:{citations:[{read_owner:id}]}}};
+ const access={admin:true,permissions:{[permission]:true}};
+ const check=createEvidenceAccess({access,lookup:assistantQuery});
+ const policy={enabled:true,capability_connections:{[id]:true}};
+ assert.equal((await check.redact(turn,policy)).reply,'private');
+ access.permissions[permission]=false;
+ assert.equal((await check.redact(turn,policy)).reply,null);
+ access.permissions[permission]=true;
+ policy.capability_connections[id]=false;
+ assert.equal((await check.redact(turn,policy)).reply,null);
+});

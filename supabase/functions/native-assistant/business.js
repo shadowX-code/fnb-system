@@ -270,7 +270,14 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   },
   investigationSources(prompt){
    const reads=queryOperations.filter(op=>op.kind==='READ'||op===systemGuidance);
-   return discoveryRows(reads,indexed,{search:prompt.trim().slice(0,240),page:1});
+   const found=discoveryRows(reads,indexed,{search:prompt.trim().slice(0,240),page:1});
+   if(!/\b(?:company[- ]wide|across (?:the |our )?(?:business|company|departments)|entire business|whole company)\b|全公司/iu.test(prompt))return found;
+   // Authorized owners declare a population summary that needs no inferred
+   // outlet, Brand or date. The model still chooses the actual checks.
+   const summaries=reads.filter(op=>op.populationSummary).flatMap(op=>
+    discoveryRows(reads,indexed,{search:op.id,page:1}).operations);
+   const merged=[...new Map([...summaries,...found.operations].map(row=>[row.operation,row])).values()];
+   return {...found,operations:merged,total_operations:merged.length};
   },
   async semanticContext(prompt){
    if(typeof prompt!=='string'||!prompt.trim())return [];

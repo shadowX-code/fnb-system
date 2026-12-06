@@ -27,6 +27,8 @@ export function evidenceStatus(evidence){
  if(evidence.closing_stock?.status==='unavailable'||measures.length&&measures.every(value=>value?.presence==='missing'))return 'missing_data';
  if(evidence.closing_stock?.status==='partial'||evidence.period_complete===false||measures.some(value=>value?.presence==='missing'||value?.presence==='partial'))return 'partial_coverage';
  if(evidence.aggregate_complete===true&&(evidence.total_matching??evidence.total_count)===0)return 'verified_zero';
+ if(evidence.aggregate_complete===true&&Number.isSafeInteger(evidence.total_count)&&evidence.requested_scope?.mode==='summary')
+  return evidence.total_count===0?'verified_zero':'verified';
  if(Array.isArray(evidence.rows)&&!evidence.rows.length&&!Number.isSafeInteger(evidence.total_matching))return 'empty_projection';
  return 'verified';
 }

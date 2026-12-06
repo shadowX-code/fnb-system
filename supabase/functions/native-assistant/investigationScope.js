@@ -28,7 +28,16 @@ function explicitPeriods(text,anchor,now){
   const year=Number(m[1]||m[4]),month=Number(m[2]||m[5]),value=period(year,month);
   add(m.index,m[3]?{...value,date:dateParts(year,month,Number(m[3]))}:value);
  }
- for(const m of text.matchAll(named))add(m.index,period(Number(m[2]),months[m[1].toLowerCase().slice(0,3)]));
+ for(const m of text.matchAll(named)){
+  const year=Number(m[2]),month=months[m[1].toLowerCase().slice(0,3)],value=period(year,month);
+  const days=text.slice(0,m.index).match(/\b(?:(\d{1,2})(?:st|nd|rd|th)?\s*(?:to|through|until|[-–—])\s*)?(\d{1,2})(?:st|nd|rd|th)?\s*$/iu);
+  if(!days){add(m.index,value);continue;}
+  for(const day of [days[1],days[2]].filter(Boolean)){
+   const date=dateParts(year,month,Number(day));
+   if(date<value.from||date>value.to)throw new AssistantError('period_scope_required',409);
+   add(m.index,{...value,date});
+  }
+ }
  for(const m of text.matchAll(relative)){
   const year=/year|tahun|年/iu.test(m[0]),prior=/last|previous|lepas|上|去/iu.test(m[0]);
   const window=malaysiaPeriod(year?(prior?'previous_year':'year'):(prior?'previous_month':'month'),now);
@@ -264,7 +273,11 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     result.operational_date=date;
     resolved.period={from:date,to:date,year:Number(date.slice(0,4))};
    }
-   if(!preset&&(needsPeriod(properties,result)||explicit.length&&['year','month','from','to'].some(key=>properties[key])||
+   if(adaptive&&!preset&&properties.effective_on&&explicit.some(p=>p.date)){
+    if(explicit.length!==1)throw new AssistantError('period_scope_required',409);
+    result.effective_on=explicit[0].date;
+   }
+   if(!preset&&operation.acceptsPeriod?.(result)!==false&&(needsPeriod(properties,result)||explicit.length&&['year','month','from','to'].some(key=>properties[key])||
     properties.from&&properties.to&&follow&&onePeriod)){
     if(unsupportedWindow.test(text)&&!explicit.some(row=>row.date))throw new AssistantError('period_scope_required',409);
     const explicitMonths=explicit.filter(row=>row.month);
@@ -282,6 +295,8 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     }
     if(adaptive&&selected&&!selected.month&&properties.month&&!String(result.mode||'').endsWith('_year'))
      selected=verifiedDrilldown(result,selected,currentEvidence,result.outlet_id)||selected;
+    if(dateRange.length>2||dateRange.length&&(!properties.from||!properties.to)&&dateRange.length>1)
+     throw new AssistantError('period_scope_required',409);
     if(properties.from&&properties.to&&dateRange.length&&dateRange.length<=2){
      if(dateRange.length===1&&/\b(?:from|since|until|through|before|after)\s+20\d\d-/iu.test(text))
       throw new AssistantError('period_scope_required',409);
