@@ -477,9 +477,11 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     scopeContext&&empirical&&incompleteCoverage?'incomplete_coverage':stopReason||(partialGoal?'incomplete_goal':!confirmed.length&&attempts.length?'source_unavailable':null);
    if(!missingMetric&&reason&&confirmed.length&&scopeContext&&(incompleteMetric||missingOutlets.length||unrecovered||analytical&&empty||empirical&&incompleteCoverage||stopReason==='investigation_limit'))
     reply=partial(reason,missingOutlets);
+   const unlinked=investigation&&business.requiresQualification?.(confirmed);
+   if(unlinked)reply=partial('unlinked_evidence',missingOutlets);
    const review=investigation&&(depth==='report'||continuation)?reportConclusion(reply,confirmed,business,claim.prompt):null;
    if(review&&!review.reply.includes(key))reply=review.reply;
-   await metadata(reason||(review?.gap?'incomplete_coverage':null));
+   await metadata(reason||(unlinked?'unlinked_evidence':review?.gap?'incomplete_coverage':null));
    return {reply,input_tokens:inputTokens,output_tokens:outputTokens,latency_ms:Date.now()-started};
   }
   throw new AssistantError('provider_reply_incomplete',502);

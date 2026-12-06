@@ -120,6 +120,8 @@ Completed production QC and finished-product storage entries are available with 
 
 ### Native Assistant production evidence
 
+The pipeline snapshot describes job stages on an operational date. A combined view of the pipeline with raw material balances, movements or recipe counts is qualified because these sources do not establish allocated demand or a quality hold for a particular job. Current standards count each product once, using its latest version. An active status filter excludes drafts from matching rows even when the pre-filter status breakdown includes them.
+
 The Assistant can read the exact Job Order reference through the existing Job Order Records authority. Its material evidence mode verifies the job’s saved SOP identity and version, then checks the matching approved recipe version and its recorded ingredient quantities. Each linked source requires its existing human permission and enabled Assistant capability. Active and archived approved versions are eligible only when the stored version agrees. Missing, unpinned, incompatible and inaccessible evidence remain explicit. Saved BOM quantities apply to the recipe’s recorded yield and unit. They do not establish outstanding demand.
 
 Material detail requires an exact job reference on the first page. Current labels for the saved raw material IDs require separate Raw Material Inventory access and an enabled catalogue READ. Revocation of that access withholds retained answers that used those labels. Production quality discovery links recorded batches to their completion-date control and storage evidence. Missing QC evidence cannot establish a pass or a failure.

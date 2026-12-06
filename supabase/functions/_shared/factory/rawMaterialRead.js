@@ -33,6 +33,14 @@ export const rawMaterialRead=readContract({
   return {mode:a.sku?'detail':'list',page:1,sku:null,status:'all',availability:'all',sort:'name',uom:null,...a,query:a.query??''};
  },
  formatEvidence(evidence,prompt=''){
+  if(evidence.mode==='summary'||evidence.mode==='list'){
+   const a=evidence.requested_scope||{};
+   if(![evidence.total_scoped_materials,evidence.low_stock_count,evidence.out_of_stock_count].every(Number.isSafeInteger))return null;
+   return [a.status,a.query,a.uom,evidence.total_scoped_materials+' materials before availability filtering',
+    evidence.low_stock_count+' low stock',evidence.out_of_stock_count+' out of stock',
+    a.availability&&a.availability!=='all'&&evidence.total_matching+' matching '+a.availability.replaceAll('_',' '),
+    'Master balances alone cannot establish a production delay.'].filter(Boolean).join(' · ');
+  }
   if(evidence.mode!=='detail'||evidence.rows.length!==1)return null;
   const [row]=evidence.rows;
   const name=(row.name_en||row.name)+' · '+row.material_code;

@@ -477,6 +477,9 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   },
   formatFollowUpAnswer(id,evidence,prompt,options){return assistantQuery(id).formatFollowUpAnswer?.(evidence,prompt,options)||null;},
   permitsInitialRead(id,scope){return scope.permitsInitialRead?.(assistantQuery(id))??true;},
+  requiresQualification(items){
+   return items.some(e=>assistantQuery(e.capability).requiresQualification?.(items));
+  },
   reportContext(e,prompt,language){
    const owner=assistantQuery(e.capability);
    if(owner.kind!=='READ'||owner.moduleInterface.source!==e.source||owner.moduleInterface.evidence_version!==e.version)return null;

@@ -142,3 +142,14 @@ test('report conclusions keep the financial result and distinguish a monthly tot
  report.report.financials.opex.presence='missing';
  assert.equal(reportConclusion('Partial',[report],business,'What happened?').reply,'Partial');
 });
+
+test('job pipeline and grouped recipe or stock counts cannot certify production impact',()=>{
+ const pipeline=assistantQuery('read_factory_operational_pipeline'),raw=assistantQuery('read_factory_raw_catalogue'),recipe=assistantQuery('read_factory_recipe_versions');
+ const items=[pipeline,recipe,raw].map(({id})=>({capability:id}));
+ assert(pipeline.requiresQualification(items));assert(!pipeline.requiresQualification(items.slice(0,1)));
+ const text=recipe.formatEvidence({requested_scope:{mode:'summary',measure:'current_products',status:'active'},total_matching:3,aggregate_complete:true,
+  current_products:{total:6,by_status:{draft:3,active:3,archived:0}}},'Assess production readiness');
+ assert.match(text,/6 current product standards.*3 active.*3 draft/);
+ assert.doesNotMatch(text,/6 active/);
+ assert.match(raw.formatEvidence({mode:'summary',total_scoped_materials:7,low_stock_count:1,out_of_stock_count:1}),/1 low stock.*1 out of stock.*cannot establish/);
+});

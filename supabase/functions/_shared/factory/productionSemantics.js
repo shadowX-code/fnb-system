@@ -8,6 +8,13 @@ const pipeline={role:'Dated production pipeline',operation:'read_factory_operati
 const lineage={role:'Finished-good batch raw material usage and receipt lineage',operation:'read_factory_batch_lineage',join:'Requires the verified finished-good batch balance ID; match usage by material, batch and receiving reference.'};
 const empty='A filtered empty movement result establishes only zero matching posted events; receiving, draft work, availability and demand require their own evidence.';
 
+// A snapshot and a register share no reservation, demand or quality-hold
+// identity. Their co-occurrence cannot establish an affected job.
+export function unlinkedProductionEvidence(items){
+ return items.some(item=>item.capability===pipeline.operation)&&
+  items.some(item=>[balance.operation,bom.operation,movements.operation].includes(item.capability));
+}
+
 export const materialBalanceAnalysis={
  title:'Factory current material balance',terms:['material availability','shortfall','factory shortage','raw ingredients','raw materials','raw material','material stock','short of','factory supplies','factory inventory issue','factory inventory','factory stock','raw material inventory','material shortage','raw material shortages','low raw stock','why are we low on','why are we short on','why did stock drop','原料短缺','bahan mentah tidak mencukupi'],
  formula:'Current recorded master balance in its stock unit; low stock is a positive balance at or below a positive recorded minimum.',

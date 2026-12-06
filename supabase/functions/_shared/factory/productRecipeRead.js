@@ -92,6 +92,16 @@ export const recipeVersionRead=readContract({
  id:'read_factory_recipe_versions',module_id:'factory_product_recipes',version:3,label:'Factory recipe versions and current product standards',
  queryIntent:prompt=>requestedRecipeComparison(prompt)?'current_standards_and_recorded_versions':null,
  format:formatRecipeComparison,
+ formatEvidence(e,prompt){
+  const exact=formatRecipeComparison(e,prompt);
+  if(exact)return exact;
+  if(e.requested_scope?.mode!=='summary'||!e.aggregate_complete||!e.current_products?.by_status)return null;
+  const {total,by_status:s}=e.current_products;
+  const scope=e.requested_scope;
+  const filter=scope.status?' · '+e.total_matching+' matching '+scope.status+' '+(scope.measure==='versions'?'versions':'current standards'):'';
+  return [scope.product_name,total+' current product standards before status filtering',
+   s.active+' active',s.draft+' draft',s.archived+' archived'].filter(Boolean).join(' · ')+filter+'. Recipe status does not certify quality release or job readiness.';
+ },
  source:'/factory/master-data/product-recipes',permission:'factory_product_recipes.view',scope:'Factory Product Recipes / BOM register under current human permission and row access.',
  description:'For the number of products with active or draft current standards, or comparison to saved recipe versions, use measure=current_products, mode=summary. One scoped snapshot returns both current product counts and recorded version counts, including a status breakdown for each. Use measure=versions to read version records by exact code, name, recorded product name or status. Yield has its recorded unit.',
  discoveryPhrases:['Factory product recipes','Factory recipe versions','current product standards','current recipe standards','product recipe versions','配方版本','配方标准','标准食谱','标准食譜'],
