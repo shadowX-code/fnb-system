@@ -29,7 +29,14 @@ export const calibrationRead=collectionRead({
  permission:'factory_mesti_calibration.view',source:'/factory/mesti/calibration',rpc:rpcFor.schedule,
  scope:'The current Factory schedule or the separate dated calibration records under the same human authority. Neither setup nor verification is executed.',
  description:'Count or list current requirements and their source-calculated due status, or choose register=history for retained calibration results and verification status. Date filters apply to next due on the schedule and calibrated date in history. A scheduled requirement is not a completed calibration.',
- properties:{register:{type:'string',enum:['schedule','history']},from:dateFilter,to:dateFilter},
+ // Date filters change meaning between these registers. Correct an
+ // unambiguous history request only. A comparison may need both reads.
+ boundArguments(args,prompt){
+  const performed=/\b(?:calibration (?:history|records?|results?)|(?:recorded|completed|performed|verified) (?:equipment )?calibrations?|calibrated (?:on|in|during))\b|校准记录|校準紀錄|rekod penentukuran/iu.test(prompt);
+  const schedule=/\b(?:schedule\w*|due|overdue|requirements?|intervals?|jadual)\b|到期|计划|計劃/iu.test(prompt);
+  return performed&&!schedule&&!args.calibration_type?{register:'history'}:{};
+ },
+ properties:{register:{type:'string',enum:['schedule','history'],description:'history for performed calibrations, records and results. schedule for due dates and requirements.'},from:dateFilter,to:dateFilter},
  normalizeArguments:a=>({register:'schedule',from:null,to:null,...a}),
  check(a){
   if(Boolean(a.from)!==Boolean(a.to)||a.from&&a.from>a.to)invalidArgument('invalid_date_range','from');

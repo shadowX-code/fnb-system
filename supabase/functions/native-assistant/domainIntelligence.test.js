@@ -227,6 +227,9 @@ test('do not attribute a published standard to customer observations or turn an 
 
 test('calibration history stays distinct from production checks and schedule',()=>{
  const op=assistantQuery('read_factory_calibration');
+ assert.equal(op.boundArguments({register:'schedule'},'Compare recorded equipment calibrations with batch checks').register,'history');
+ assert.deepEqual(op.boundArguments({register:'schedule'},'Compare calibration records with the due schedule'),{});
+ assert.deepEqual(op.boundArguments({register:'schedule'},'Show overdue calibrations'),{});
  const text=op.formatEvidence({total_matching:0,requested_scope:{register:'history',from:'2026-08-01',to:'2026-08-31'}});
  assert.match(text,/date performed.*0 matching records.*cannot certify/);
  assert.match(op.formatEvidence({total_matching:1,requested_scope:{register:'schedule'}}),/by due date/);
