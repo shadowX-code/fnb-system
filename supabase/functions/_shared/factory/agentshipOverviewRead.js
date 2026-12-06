@@ -43,8 +43,8 @@ export const agentshipOverviewRead=readContract({
    'Outstanding '+amount(c.outstanding_consignment)+' · overdue '+amount(c.overdue_consignment)+' · overdue statements '+(c.overdue_statements??'unknown'),
    'Lots expiring within 30 days '+(c.expiring_lots??'unknown')+' · expired '+(c.expired_lots??'unknown'),
    (c.expiring_lots>0||c.expired_lots>0)&&c.outstanding_consignment===0&&c.overdue_consignment===0&&c.overdue_statements===0?
-    'Check lot dates and custody first. No outstanding or overdue balance is recorded in this snapshot.':
-    'Check lot dates and custody separately.',
+    'Check lot dates and custody first. No outstanding or overdue balance is recorded in this snapshot':
+    'Check lot dates and custody separately',
    'The current snapshot cannot establish past exposure or link a lot to an order.'].join('. ');
  },
  interface:{authority:'factory_agentship_trade_admin (trade_overview)',queryKinds:['summary'],aggregates:'source_reported',

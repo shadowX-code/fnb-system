@@ -504,7 +504,7 @@
     "supabase/functions/_shared/crew/onboardingKnowledge.js": "d206bb84ed50a87337ba5817ae8b34ab005b1d0446b00dec38c40a67968ce464",
     "supabase/functions/_shared/crew/platformReads.js": "059bde49e3a14bc1673689b7695bd42472d3df07e7d9e52a739b13f1a12de78f",
     "supabase/functions/_shared/crew/sopKnowledge.js": "40afaa8e303883b33d8b26aa6f177d15a249ab01e64f38d5c394a312fff4327d",
-    "supabase/functions/_shared/factory/agentshipOverviewRead.js": "8a869ad1ae1109d956c54a3c4834aea663211a79a75ce9f64fe2543c930c9cfe",
+    "supabase/functions/_shared/factory/agentshipOverviewRead.js": "0f5f69a1111df2ee0ed128c4981ed7779e6fdc7f129fa69a9fd84ba7c416e111",
     "supabase/functions/_shared/factory/calibrationRead.js": "5d135aff500a4b99734a71bc5aea07eb69983cd10d5ac0a6bb8cb372f7b23bf9",
     "supabase/functions/_shared/factory/catalogueReads.js": "dbd82ba61330ddf5d0be91c9914c17ee7d393178fb67ad04deecf6742b9219ce",
     "supabase/functions/_shared/factory/cleaningRead.js": "0fd1dadef660147a221158acbff0807be2fbc44faa53b86e66a8b3d34a5edfd1",

@@ -382,6 +382,7 @@ test('Agentship reuses the programme authority and separates missing periods fro
  assert.equal(d.monthly.net_sales,0);
  const facts={...d,current:{...d.current,expiring_lots:1,outstanding_consignment:0,overdue_consignment:0,overdue_statements:0}};
  assert.match(op.formatEvidence(facts),/custody first/);
+ for(const item of [e,facts])assert.doesNotMatch(op.formatEvidence(item),/\.\./);
  for(const outstanding_consignment of [null,42])assert.doesNotMatch(op.formatEvidence({...facts,current:{...facts.current,outstanding_consignment}}),/custody first/);
 });
 test('optional fulfilment links stay out of receivables discovery and respect authorization',async()=>{
