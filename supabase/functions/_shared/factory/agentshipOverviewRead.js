@@ -16,7 +16,7 @@ export const agentshipOverviewRead=readContract({
  permission:'factory_agents.view',label:'Agentship sales, consignment and settlement exposure',source:'/factory/agent-programme/overview',
  scope:'One authorized programme. Monthly net sales and completed packs are separate from the current operations snapshot.',
  discoveryTerms:['agentship','agent programme','consignment','agent sales','agent settlements','outstanding consignment','expiring lots'],
- description:'Read aggregate Agentship results for a Malaysia reporting month and current receivables, packs and expiry. Use the exact programme name or null only for a sole visible programme. No agent identities or payment details.',
+ description:'Read aggregate Agentship results for a Malaysia reporting month and current receivables, packs and expiry. Use the exact programme name or null only for a sole visible programme. Current expiry counts and issued balances come from this overview alone. No individual expiry dates, agent identities or payment details. Dispatch cannot verify money.',
  properties:{programme:{type:'string',nullable:true,maxLength:120},month},
  async load(caller,a,signal){
   const directory=await read(caller.rpc('factory_agents_admin_read',{p_programme:null,p_view:'agents',p_page:1,p_search:'',p_customer_search:null}),signal);
@@ -42,7 +42,10 @@ export const agentshipOverviewRead=readContract({
    'As of '+c.date+' · active agents '+(c.active_agents??'unknown')+' · consignment packs '+(c.consignment_exposure_packs??'unknown'),
    'Outstanding '+amount(c.outstanding_consignment)+' · overdue '+amount(c.overdue_consignment)+' · overdue statements '+(c.overdue_statements??'unknown'),
    'Lots expiring within 30 days '+(c.expiring_lots??'unknown')+' · expired '+(c.expired_lots??'unknown'),
-   'Check lot dates and custody separately. The current snapshot cannot establish past exposure or link a lot to an order.'].join('. ');
+   (c.expiring_lots>0||c.expired_lots>0)&&c.outstanding_consignment===0&&c.overdue_consignment===0&&c.overdue_statements===0?
+    'Check lot dates and custody first. No outstanding or overdue balance is recorded in this snapshot.':
+    'Check lot dates and custody separately.',
+   'The current snapshot cannot establish past exposure or link a lot to an order.'].join('. ');
  },
  interface:{authority:'factory_agentship_trade_admin (trade_overview)',queryKinds:['summary'],aggregates:'source_reported',
   unavailable:'No personal details, order lines, payout destinations, historical custody or settlement actions.',
@@ -56,7 +59,8 @@ export const agentshipOverviewRead=readContract({
     title:'Agentship sales and custody',terms:['agentship risk','consignment exposure','agent orders','agent sales','agentship sales','agent settlement'],
     definition:'Monthly product sales and present consignment exposure measure different populations. Expiry is a check, not proof of a loss.',
     grain:'Programme and reporting month or snapshot date',dimensions:['programme','month','as_of'],time_basis:'Monthly sales versus current custody.',basis:'agentship_overview',
-    dependencies:[{operation:'read_factory_dispatch_summary',role:'Dispatch register',join:'Verify dispatch and order references separately. Aggregate volumes cannot establish delivery or payment.'}],
+    dependencies:[{operation:'read_factory_dispatch_summary',role:'Dispatch register',whenTerms:['dispatch','dispatches','fulfilment','fulfillment','delivery','shipment','warehouse','发货','penghantaran'],
+     join:'For fulfilment only, verify dispatch and order references separately. Aggregate volumes cannot establish delivery or payment.'}],
     limitations:'No programme totals may be assigned to specific agents, lots, orders or payments.',
    }},
   }},

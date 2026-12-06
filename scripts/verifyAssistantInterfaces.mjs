@@ -56,7 +56,7 @@ for(const o of operations){
   for(const dependency of topic.dependencies){
    const target=operations.find(candidate=>candidate.id===dependency.operation);
    const modes=[...target?.properties?.mode?.enum||[],...target?.properties?.measure?.enum||[]];
-   if(target?.kind!=='READ'||!hasText(dependency.role)||!hasText(dependency.join)||dependency.mode&&!modes.includes(dependency.mode))
+   if(target?.kind!=='READ'||!hasText(dependency.role)||!hasText(dependency.join)||dependency.whenTerms!==undefined&&!textList(dependency.whenTerms)||dependency.mode&&!modes.includes(dependency.mode))
     throw Error(`Invalid analytical READ path: ${o.id} / ${topic.key} → ${dependency.operation}`);
   }
  }

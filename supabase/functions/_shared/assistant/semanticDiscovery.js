@@ -45,7 +45,10 @@ export function discoverSemanticTopics(operations,available,search,{includeSourc
  return scored.sort((a,b)=>b.score-a.score).slice(0,3).map(({operation,topic,dependencies})=>({
   ...topic,owner:operation.id,...(topic.mode&&operation.semanticModeForPrompt?.(search)===topic.mode?{requested_read:true}:{}),authority:topic.authority||operation.moduleInterface.authority,
   ...(includeSources?{source:operation.moduleInterface.source}:{}),
-  dependencies:dependencies.map(({operation:id,mode,...dependency})=>{
+  // Optional relationships are useful only for the stated evidence purpose.
+  // Always retain mandatory sources, including unavailable prerequisites.
+  dependencies:dependencies.filter(d=>!d.whenTerms||matchSemanticTopic(search,d.whenTerms))
+   .map(({operation:id,mode,whenTerms,...dependency})=>{
    const target=authorized.get(id);
    return {...dependency,available:Boolean(target),...(target?{operation:id,...(mode?{mode}:{}),...(includeSources?{source:target.moduleInterface.source}:{})}:{})};
   }),

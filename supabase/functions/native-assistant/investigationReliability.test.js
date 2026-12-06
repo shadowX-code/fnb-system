@@ -380,6 +380,18 @@ test('Agentship reuses the programme authority and separates missing periods fro
  assert.throws(()=>op.project({report:{month:'2026-10'}},a),{code:'business_read_unavailable'});
  const d=op.project({programme:'North',report:{as_of:'2026-12-07',month:'2026-11',period_available:true,net_sales:0,completed_packs:0}},a);
  assert.equal(d.monthly.net_sales,0);
+ const facts={...d,current:{...d.current,expiring_lots:1,outstanding_consignment:0,overdue_consignment:0,overdue_statements:0}};
+ assert.match(op.formatEvidence(facts),/custody first/);
+ for(const outstanding_consignment of [null,42])assert.doesNotMatch(op.formatEvidence({...facts,current:{...facts.current,outstanding_consignment}}),/custody first/);
+});
+test('optional fulfilment links stay out of receivables discovery and respect authorization',async()=>{
+ const {discoverSemanticTopics}=await import('../_shared/assistant/semanticDiscovery.js');
+ const owner='read_factory_agentship_overview',dispatch='read_factory_dispatch_summary';
+ const topics=(terms,ids)=>discoverSemanticTopics(operations,new Set(ids),'consignment exposure '+terms).find(t=>t.owner===owner).dependencies;
+ assert.deepEqual(topics('expiry and outstanding money',[owner,dispatch]),[]);
+ assert.equal(topics('warehouse dispatch',[owner,dispatch])[0].operation,dispatch);
+ assert.equal(topics('delivery',[owner])[0].available,false);
+ assert.equal(topics('delivery',[owner])[0].operation,undefined);
 });
 test('a count-only return with positive matches does not imply empty records or certification',async()=>{
  const {businessResultForAnswer}=await import('../_shared/assistant/answerComposition.js');
