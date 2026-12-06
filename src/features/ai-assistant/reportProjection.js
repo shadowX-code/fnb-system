@@ -62,8 +62,12 @@ function sourceView(item, index) {
     for (const row of item.by_outlet) add(row.outlet.name+' · Management EBITDA',
       row.status==='complete' ? formatAmount(row.financials?.net_profit?.amount) : readable(row.status));
   }
+  if (item.capability === 'read_operating_expenses' && item.recorded_months > 0) {
+    add('Recorded operating expenses',formatAmount(item.total_amount));
+  }
   if (Number.isSafeInteger(item.total_matching)) add(purchases?'Supplier groups':'Matching records',String(item.total_matching));
-  const notes = [item.truncated && 'Only part of the matching records is shown.',
+  const notes = [item.capability === 'read_operating_expenses' && 'Monthly totals only. No transaction or category detail.',
+    item.truncated && 'Only part of the matching records is shown.',
     item.period_complete === false && (item.outlet_coverage ? 'Only complete outlets support comparison.' : 'The reporting period is incomplete.'),
     item.category_breakdown?.length && 'Supplier and category views describe the same purchases. Do not add the two.',
     item.category_breakdown?.some(row=>row.supplier_fallback_count>0) && 'Some category names come from the supplier record.',

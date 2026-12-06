@@ -1,7 +1,7 @@
 import {analysisStrategy,compactResult,depthLimits,objectiveText,observation,signature,topicBrief} from './analysisStrategy.js';
 import {createAdaptiveInvestigation,investigationRead,normalizeDecision,investigationDiscovery,investigationInstructions,investigationLimits,investigationOutput,investigationTool,priorInvestigationEvidence} from './adaptiveInvestigation.js';
 import {isScopeFollowUp} from './investigationScope.js';
-import {evidenceStatus,investigationRecord,partialInvestigationReply} from './investigationEvidence.js';
+import {evidenceStatus,investigationRecord,partialInvestigationReply,reportConclusion} from './investigationEvidence.js';
 import {answerStyle,businessResultForAnswer,exposesExecution,presentationText} from '../_shared/assistant/answerComposition.js';
 import {asksWorkflow} from '../_shared/assistant/workflowGuidance.js';
 import {businessEvidenceInstructions,domainQueryInstructions,resultFirstInstructions} from '../_shared/assistant/moduleInterface.js';
@@ -477,7 +477,9 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     scopeContext&&empirical&&incompleteCoverage?'incomplete_coverage':stopReason||(partialGoal?'incomplete_goal':!confirmed.length&&attempts.length?'source_unavailable':null);
    if(!missingMetric&&reason&&confirmed.length&&scopeContext&&(incompleteMetric||missingOutlets.length||unrecovered||analytical&&empty||empirical&&incompleteCoverage||stopReason==='investigation_limit'))
     reply=partial(reason,missingOutlets);
-   await metadata(reason);
+   const review=investigation&&(depth==='report'||continuation)?reportConclusion(reply,confirmed,business,claim.prompt):null;
+   if(review&&!review.reply.includes(key))reply=review.reply;
+   await metadata(reason||(review?.gap?'incomplete_coverage':null));
    return {reply,input_tokens:inputTokens,output_tokens:outputTokens,latency_ms:Date.now()-started};
   }
   throw new AssistantError('provider_reply_incomplete',502);
@@ -486,7 +488,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   if(['cancelled','turn_no_longer_active','configuration_changed','assistant_request_failed','session_unavailable'].includes(error?.code))throw error;
   const failure=error instanceof AssistantError?error:new AssistantError(controller.signal.aborted?'provider_timeout':'provider_unavailable',controller.signal.aborted?504:503);
   if(claim.kind==='turn'&&confirmed.length){
-   const reply=partial(failure.code);
+   const fallback=partial(failure.code);
+   const reply=investigation&&(depth==='report'||continuation)?reportConclusion(fallback,confirmed,business,claim.prompt).reply:fallback;
    await metadata(failure.code);
    const boundedStop=investigation&&['investigation_budget','investigation_limit','context_limit'].includes(failure.code);
    return {reply,input_tokens:boundedStop?inputTokens:null,output_tokens:boundedStop?outputTokens:null,latency_ms:Date.now()-started};

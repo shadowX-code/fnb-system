@@ -78,6 +78,23 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
  return [summary.length?claimLabel[language].partial:claimLabel[language].none,...highlights,...summary,coverage,note,outlets,limit,why].filter(Boolean).join('\n');
 }
 
+// Append only current-owner, permission-checked context. A limitation wins
+// over a suggestion that there is nothing left to verify.
+export function reportConclusion(reply,confirmed,business,prompt){
+ const language=businessReplyLanguage(prompt);
+ const entries=confirmed.map((item,i)=>{
+  const note=business.reportContext?.(item,prompt,language);
+  return note?.text?{...note,line:note.text+' ['+(i+1)+']'}:null;
+ }).filter(Boolean);
+ if(!entries.length)return {reply,gap:false};
+ const gap=entries.some(note=>note.gap);
+ const lead=entries.filter(note=>!note.gap).map(note=>note.line);
+ const gaps=entries.filter(note=>note.gap).map(note=>note.line);
+ const analysis=reply.split('\n').filter(line=>!gap||!/^Next check · (?:None|No further|Nothing)/iu.test(line));
+ const combined=[...lead,...analysis,...gaps].join('\n');
+ return {gap,reply:combined.length<=3000?combined:reply};
+}
+
 export function investigationRecord(attempts,confirmed,reason,runtime,running=false){
  if(!attempts.length&&!reason&&!runtime)return null;
  return {version:runtime?2:1,status:running?'running':reason?(confirmed.length?'partial':'unavailable'):'complete',

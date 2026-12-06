@@ -92,3 +92,10 @@ it('reopens history and rechecks access before PDF preview without requesting a 
   expect(screen.queryByText('Recorded zero [1]')).toBe(null);
   expect(assistantCall.mock.calls.some(([name])=>name==='begin')).toBe(false);
 });
+
+it('exports the verified expense total and its grain without inventing transactions',()=>{
+ const evidence={capability:'read_operating_expenses',total_amount:10000,recorded_months:1,requested_scope:{month:'2026-01-01'}};
+ const report=projectReport({...base,evidence});
+ expect(report.sources[0].values[0].value).toMatch(/10,000\.00/);
+ expect(JSON.stringify(reportRows(report,'Checked'))).toContain('Monthly totals only');
+});

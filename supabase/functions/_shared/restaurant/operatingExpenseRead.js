@@ -79,6 +79,12 @@ export const operatingExpenseRead=readContract({
    period_complete:rows.length===months.length,match_status:rows.length?'matched':'not_found'};
  },
  project:data=>data,
+ reportContext(e,prompt,language){
+  if(!e.recorded_months||!/(?:\bsupporting|\btrace|\btransactions?|\bcategor\w+|\bbreakdown|\breceipts?|明细|分类|交易|pecahan|transaksi)/iu.test(prompt))return null;
+  const limit={en:'The source stores monthly totals only. It cannot identify a single expense, invoice or category. Reconcile the month against supporting vouchers before assigning a cause.',
+   zh:'此来源仅记录月度总额，无法确定单笔费用、发票或分类。请核对该月的原始凭证。',ms:'Sumber ini hanya merekodkan jumlah bulanan. Semak baucar sebelum menentukan punca.'};
+  return {gap:true,text:(this.format(e,prompt)||this.format(e,''))+' '+limit[language]};
+ },
  formatEvidence(e,prompt=''){
   const result=this.format(e,prompt)||this.format(e,'');
   if(!/\b(?:supporting|breakdown|categor\w+|transactions?|records?|trace|receipt\w*)\b|分类|明细|交易/iu.test(prompt))return result;

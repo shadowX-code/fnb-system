@@ -96,7 +96,7 @@ export async function loadJobMaterialEvidence(caller,page,signal,connectedRead){
  return {job,pinned_bom,production_usage,related_read_operations,limitations:'Material labels, if available, are current names for the saved material IDs. Recipe quantities describe the saved recipe yield in recorded units. They do not establish outstanding demand. Completed production records report saved standard and actual usage separately. Missing or inaccessible evidence does not establish zero use.'};
 }
 
-export function formatJobMaterialEvidence(evidence) {
+export function formatJobMaterialEvidence(evidence,prompt='') {
  if(!evidence.job)return null;
  const {job,pinned_bom:bom,production_usage:usage}=evidence;
  const states={recorded:'recorded',missing:'missing',incomplete:'incomplete',denied:'unavailable under current access',
@@ -111,6 +111,9 @@ export function formatJobMaterialEvidence(evidence) {
  for(const row of (usage.rows||[]).slice(0,3)){
   if(row.material_code&&row.uom&&row.standard_usage!=null&&row.actual_usage!=null)parts.push(row.material_code+' standard '+row.standard_usage+' '+row.uom+', actual '+row.actual_usage+' '+row.uom);
  }
+ const codes=[...prompt.matchAll(/\b(?=[a-z0-9]*\d)[a-z]{1,5}\d{1,5}\b/giu)].map(m=>m[0].toUpperCase());
+ if(codes.length===1&&[bom,usage].every(group=>group.status==='recorded'&&!group.has_more&&group.rows?.length&&group.rows.every(r=>r.material_code&&r.material_code.toUpperCase()!==codes[0])))
+  parts.push(codes[0]+' is not listed in the checked BOM or recorded usage for this job');
  if([bom,usage].some(group=>group.rows?.length>3))parts.push('showing up to three lines per source');
  return label+' · '+parts.join(', ')+'. '+evidence.limitations;
 }

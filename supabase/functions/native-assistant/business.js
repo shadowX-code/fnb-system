@@ -477,6 +477,11 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   },
   formatFollowUpAnswer(id,evidence,prompt,options){return assistantQuery(id).formatFollowUpAnswer?.(evidence,prompt,options)||null;},
   permitsInitialRead(id,scope){return scope.permitsInitialRead?.(assistantQuery(id))??true;},
+  reportContext(e,prompt,language){
+   const owner=assistantQuery(e.capability);
+   if(owner.kind!=='READ'||owner.moduleInterface.source!==e.source||owner.moduleInterface.evidence_version!==e.version)return null;
+   return owner.reportContext?.(e,prompt,language);
+  },
   sourceLabel(id){return assistantQuery(id)?.label;},
   formatPartial(id,evidence,prompt){return assistantQuery(id).formatEvidence?.(evidence,prompt)||null;},
   format(id,evidence,prompt,options){return assistantQuery(id).format?.(evidence,prompt,options)||null;},

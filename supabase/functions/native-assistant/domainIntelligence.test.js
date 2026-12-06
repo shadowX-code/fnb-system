@@ -129,3 +129,16 @@ test('owner correction uses bound coordinates without granting access or changin
  const purchase=assistantQuery('read_purchase_records');
  assert.deepEqual(purchase.boundArguments({mode:'summary',sort:'amount_desc'},'Investigate cost risks.'),{mode:'list'});
 });
+
+test('report conclusions keep the financial result and distinguish a monthly total from transaction evidence',async()=>{
+ const {reportConclusion}=await import('./investigationEvidence.js');
+ const business={reportContext:(e,p,l)=>assistantQuery(e.capability).reportContext(e,p,l)};
+ const financials=Object.fromEntries(Object.entries({revenue:300,purchase_based_cogs:100,opex:500,net_profit:-300}).map(([key,amount])=>[key,{amount,presence:'present'}]));
+ const report={capability:'read_operational_financials',requested_scope:{measure:'financials'},report:{financials,outlet:{name:'Outlet',id:'a'},period:{year:2026,month:1},financial_completeness:'complete'}};
+ const opex={capability:'read_operating_expenses',requested_scope:{month:'2026-01-01'},total_amount:500,recorded_months:1,missing_months:[],outlet:{name:'Outlet'}};
+ const result=reportConclusion('Next check · None, all done.',[report,opex],business,'Trace the supporting expense records.');
+ assert.equal(result.gap,true);assert.match(result.reply,/Management EBITDA.*300\.00/);assert.match(result.reply,/monthly totals only/);
+ assert.doesNotMatch(result.reply,/all done/);assert.match(result.reply,/\[2\]/);
+ report.report.financials.opex.presence='missing';
+ assert.equal(reportConclusion('Partial',[report],business,'What happened?').reply,'Partial');
+});

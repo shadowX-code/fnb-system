@@ -105,6 +105,22 @@ export const reportRead=readContract({
     value:report.financials[key].amount,
    })));
  },
+ reportContext(e,prompt,language){
+  if(!e.report?.outlet?.id||e.comparison_report||e.requested_scope?.measure!=='financials')return null;
+  const report=e.report,values=report.financials;
+  if(report.financial_completeness!=='complete'||!Object.keys(financialMeasures).every(key=>
+   values?.[key]?.presence==='present'&&Number.isFinite(values[key].amount)))return null;
+  const money=new Intl.NumberFormat('en-MY',{style:'currency',currency:'MYR'});
+  const revenue=values.revenue.amount,cost=values.purchase_based_cogs.amount,expenses=values.opex.amount,profit=values.net_profit.amount;
+  if(Math.abs(revenue-cost-expenses-profit)>=.01)return {gap:true,text:'The reported financial components do not reconcile. Verify the source before drawing conclusions.'};
+  const scope=report.outlet.name+' · '+reportMonth(report);
+  if(language!=='en')return {text:this.formatEvidence(e,prompt)};
+  const focus=expenses>cost?'operating expense entries against invoices and the period of recognition':
+   'purchase entries against supplier records and month-end stock';
+  const check=profit<0?'Check '+focus+' before attributing the loss.':'Compare equivalent closed periods before inferring a trend.';
+  return {text:scope+' · Management EBITDA '+money.format(profit)+' on revenue of '+money.format(revenue)+
+   ', after '+money.format(cost)+' in purchase-based costs and '+money.format(expenses)+' in recorded operating expenses. '+check};
+ },
  comparisonHighlights(entries){
   const reports=entries.filter(e=>e.report?.outlet?.id&&!e.comparison_report&&e.requested_scope?.measure==='financials').map(e=>e.report);
   if(reports.length!==2||reports[0].outlet.id===reports[1].outlet.id||
