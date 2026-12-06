@@ -144,9 +144,9 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   const record=investigationRecord(attempts,confirmed,reason,runtime,running);
   if(record)await onInvestigation?.(record);
  };
- const prioritize=reply=>{
+ const prioritize=(reply,ownerSummary=false)=>{
   if(!seed?.population_summaries?.length||businessReplyLanguage(claim.prompt)!=='en')return reply;
-  if(resources&&investigation.record().findings?.length&&investigation.record().stop==='sufficient'&&
+  if(!ownerSummary&&resources&&investigation.record().findings?.length&&investigation.record().stop==='sufficient'&&
      !investigation.record().unknowns?.length&&!openChecks().length&&!stopReason)return reply;
   const checks=business.reviewPriorities?.(confirmed)||[];
   const combined=['Checks to prioritize from the sources reviewed (observed exceptions first, impact unverified)',...checks,reply].join('\n');
@@ -539,8 +539,10 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     scopeContext&&empirical&&incompleteCoverage?'incomplete_coverage':stopReason||(partialGoal?'incomplete_goal':!confirmed.length&&attempts.length?'source_unavailable':null);
    if(!missingMetric&&reason&&confirmed.length&&scopeContext&&(incompleteMetric||missingOutlets.length||unrecovered||analytical&&empty||empirical&&incompleteCoverage||stopReason==='investigation_limit'))
     reply=partial(reason,missingOutlets);
+   let ownerSummary=false;
    if(reason!=='investigation_limit'&&confirmed.some(e=>business.authoritativeSummary?.(e,claim.prompt))&&
       confirmed.every(e=>business.formatPartial?.(e.capability,e,claim.prompt))&&!unrecovered&&!empty&&!incompleteCoverage&&!missingOutlets.length){
+    ownerSummary=true;
     reply=confirmed.map((e,i)=>business.formatPartial(e.capability,e,claim.prompt)+' ['+(i+1)+']').join('\n');
    }
    if(discoveryMiss)reply=partial('unresolved_evidence',missingOutlets);
@@ -555,7 +557,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    if(outstanding.length)reply=partial('missing_support',missingOutlets);
    const unlinked=investigation&&business.requiresQualification?.(confirmed);
    if(unlinked)reply=partial('unlinked_evidence',missingOutlets);
-   if(!unlinked&&!outstanding.length)reply=prioritize(reply);
+   if(!unlinked&&!outstanding.length)reply=prioritize(reply,ownerSummary);
    const review=investigation&&(depth==='report'||continuation)?reportConclusion(reply,confirmed,business,claim.prompt):null;
    if(review&&!review.reply.includes(key))reply=review.reply;
    await metadata(reason||(unlinked?'unlinked_evidence':review?.gap?'incomplete_coverage':null));

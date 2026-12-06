@@ -17,6 +17,7 @@ export const peoplePlatformReads=[
    if(Number.isSafeInteger(n)&&n>0&&a&&!a.workplace&&!a.title&&!a.status)return {exception:false,
     text:'Match open requisitions ('+n+') to workplace staffing targets and scheduled shifts. An opening alone does not establish a shortage.'};
   },
+  groupLimitation:'Requisitions are not seats or confirmed hires. Check staffing targets and scheduled shifts before inferring a shortage.',
   records:d=>d.openings,
   decorate:(_data,_args,matched)=>({
    requisition_status:{open:matched.filter(r=>r.status==='open').length,draft:matched.filter(r=>r.status==='draft').length,

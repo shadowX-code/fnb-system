@@ -535,6 +535,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
      delete evidence.returned;
      delete evidence.pageable;
      evidence.projection='grouped_counts';
+     if(operation.groupLimitation)evidence.grouping.interpretation=operation.groupLimitation;
     }
     const scopeProof=evidenceAccess&&operation.kind==='READ'&&!evidence.no_evidence&&!evidence.not_business_evidence
      ?await evidenceAccess.fingerprint():null;

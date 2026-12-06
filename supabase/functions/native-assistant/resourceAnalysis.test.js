@@ -37,6 +37,7 @@ test('ranking applies filters before grouping, preserves proof and suppresses in
  assert.equal(e.grouping.matched,26);
  assert.equal((await b.execute(id,{...args,mode:'summary'},null,opts)).grouping.matched,26);
  assert.equal(e.grouping.top[0].count,21);
+ assert.match(b.formatPartial(id,e,opts.prompt),/staffing targets/);
  assert.equal(e.access_scope_proof,'verified');
  assert.ok(!JSON.stringify(e).includes('redacted'));
  assert.equal((await b.execute(id,{...args,status:'draft'},null,opts)).grouping.matched,5);

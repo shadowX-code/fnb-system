@@ -70,7 +70,7 @@ export function formatGroups(e){
   ...categoryFilters(a),g.axes.join(' × ').replaceAll('_',' ')].filter(Boolean).join(' · ');
  if(g.status!=='verified')return label+' — '+g.reason;
  return label+' — '+g.matched+' matching records. '+g.top.map(r=>r.values.map(v=>v??'Unclassified').join(' / ')+' · '+r.count).join(', ')+
-  (g.more_groups?' (first 10 of '+g.groups+(g.tie_at_cutoff?', tied at cutoff':'')+')':'');
+  (g.more_groups?' (first 10 of '+g.groups+(g.tie_at_cutoff?', tied at cutoff':'')+')':'')+(g.interpretation?' '+g.interpretation:'');
 }
 
 // Compare exact populations only. Counts and independently defined measures

@@ -25,4 +25,5 @@ export const cleaningRequirementRead=recordPageRead({scope:'Factory shared regis
  fields:['id','task_name','status','version_no','effective_from','effective_until','cleaning_method','recurrence_type','updated_at'],
  filters:{name:'task_name',status:'status',recurrence:'recurrence_type'},
  filterValues:{status:['active','inactive'],recurrence:['daily','weekly']},
+ groupLimitation:'A requirement cannot establish completed or missed cleaning. Check dated execution records against the applicable schedule.',
  description:'Filter by exact task name, status or recurrence type. Each row retains its effective dates and version. A configured requirement does not demonstrate performed cleaning or compliance.'});
