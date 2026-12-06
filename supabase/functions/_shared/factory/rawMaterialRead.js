@@ -16,6 +16,13 @@ export const rawMaterialRead=readContract({
  properties:{...stockQueryFields,page:{...page,type:'integer',description:'Use 1 except in list mode.'},query:{type:'string',maxLength:80,description:'Name or code search. Use an empty string for exact SKU detail.'},
   sku:{...sku,type:'string',nullable:true,description:'Exact material code alone in detail mode. Use null for name search.'},uom:{...uom,type:'string',nullable:true},
   status:{type:'string',enum:['all','active','archived']},availability:{type:'string',enum:['all','low','out_of_stock']}},
+ followUpArguments(e,text){
+  // Re-read one verified identity only. Never substitute a list hit, a new code or a different domain.
+  if(!/\b(?:same|that|this) (?:raw )?(?:material|item|sku)\b/iu.test(text)||/\b(?:[a-z]+\d[\w.-]*|\d+|other|instead|different|except|another|compare|versus)\b/iu.test(text))return;
+  const a=e.requested_scope;
+  if(a.mode!=='detail'||!a.sku||e.rows?.length!==1||stockSku(e.rows[0].material_code)!==stockSku(a.sku))return;
+  return {mode:'detail',sku:a.sku,query:'',page:1,sort:'name'};
+ },
  boundArguments(a,prompt){
   const codes=[...new Set(Array.from(prompt.matchAll(/\bSKU\s*[:#-]?\s*([\p{L}\d][\p{L}\d._-]*[\p{L}\d]|\d)\b/giu),m=>stockSku(m[1])))];
   // Identify a code only when the same mixed letter/number token is

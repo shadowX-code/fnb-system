@@ -21,7 +21,7 @@ function Group({row,collapsed,toggle,ready,history}){
   <small className="flex flex-wrap justify-end gap-x-4 gap-y-1 max-sm:w-full max-sm:justify-start">
    <span>{row.count} {row.count===1?'module':'modules'}</span>
    {ready&&<><span>{s.covered} enabled</span><span>{s.measured} semantic</span>
-    <span>{history?s.live:'—'} live checks</span><span>{s.gaps} gaps</span></>}
+    <span>{history?s.live:'—'} {history&&s.live===1?'live check':'live checks'}</span><span>{s.gaps} {s.gaps===1?'gap':'gaps'}</span></>}
   </small>
  </button>;
 }
@@ -45,7 +45,7 @@ export default function NativeAssistantCapabilities({data,canEdit,busy,onFeature
   {label:'Business modules',value:s.modules,icon:Layers,helper:available?s.reads+' registered READs':'Registry only'},
   {label:'Enabled modules',value:available?s.covered:'—',icon:Network,helper:available?s.enabledReads+' READ policies enabled':'Policy unavailable'},
   {label:'Semantic coverage',value:ready?s.measured:'—',icon:BookOpen,helper:ready?s.linked+' linked modules':'Definitions unavailable'},
-  {label:'Live verification',value:history?s.live:'—',icon:Activity,helper:history?s.tested+' modules tested · 30 days':'History unavailable'},
+  {label:'Live verification',value:history?s.live:'—',icon:Activity,helper:history?s.tested+(s.tested===1?' module':' modules')+' tested · 30 days':'History unavailable'},
   {label:'Material gaps',value:available?s.gaps:'—',icon:TriangleAlert,tone:'warning',helper:'No enabled READ · applicable'},
  ];
  const shown=(r,value)=>!r.known?'Unknown':value||empty;
@@ -68,7 +68,7 @@ export default function NativeAssistantCapabilities({data,canEdit,busy,onFeature
   <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
    <h3 className="text-sm font-semibold">AI access policies</h3>
    {available&&<div className="flex flex-wrap items-center gap-x-3 text-xs text-text-secondary">
-    <p>{s.allowedReads} READs authorized for you</p>
+    <p>{s.allowedReads} {s.allowedReads===1?'READ':'READs'} authorized for you</p>
     <p aria-label="Registered capability coverage">{s.enabledReads} enabled READ · {readyActions} of {actions.length} ACTION policies ready</p>
     {actionOwners.map(row=><button key={row.id} type="button" className="min-h-10 font-medium text-primary-ink underline underline-offset-4" onClick={()=>setSelected(row.id)}>{row.label} actions</button>)}
    </div>}

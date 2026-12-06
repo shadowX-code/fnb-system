@@ -12,7 +12,7 @@ export default function AssistantCoverageDetails({row,runtime,onSelect}){
  return <>
   <section aria-label="Intelligence coverage" className="space-y-2 text-sm">
    <h3 className="font-semibold">Intelligence coverage</h3>
-   <p className="text-text-secondary">{row.enabled.length} of {row.reads.length} READs enabled · {row.authorized.length} authorized for you · {accessLabels[row.access]}</p>
+   <p className="text-text-secondary">{row.enabled.length} of {row.reads.length} {row.reads.length===1?'READ':'READs'} enabled · {row.authorized.length} authorized for you · {accessLabels[row.access]}</p>
    {labels.length>0&&<p className="text-text-secondary">{labels.join(' · ')}</p>}
    {!!row.related.length&&<div className="flex flex-wrap items-center gap-x-3">
     <span className="text-xs font-medium">Related modules</span>

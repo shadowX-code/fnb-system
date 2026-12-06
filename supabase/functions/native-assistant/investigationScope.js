@@ -111,7 +111,8 @@ function previousScope(history,prompt){
    const metric=e.resolved_scope?.measure||e.requested_scope?.measure;
    return metric?[{metric}]:[];
   }),row=>row.metric);
-  return {outlets:outlet,brands,organizations,periods,owner:owner.length===1?owner[0].capability:null,
+  const single=entries.length===1&&outcomeFor(entries[0])==='SUCCESS'?entries[0]:null;
+  return {single,outlets:outlet,brands,organizations,periods,owner:owner.length===1?owner[0].capability:null,
    measure:measures.length===1&&owner.length===1?measures[0].metric:null,periodUnresolved:!periods.length&&entries.some(evidencePeriod)};
  }
  return null;
@@ -346,6 +347,8 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    }
    if(!preset&&scope?.owner===operation.id&&scope.measure&&properties.measure&&
     !operation.explicitMeasure?.(text)&&!whole(text,String(result.measure||'').replaceAll('_',' ')))result.measure=scope.measure;
+   if(adaptive&&!preset&&follow&&!scopeChange.test(text)&&scope?.single?.capability===operation.id&&operation.followUpArguments)
+    Object.assign(result,operation.followUpArguments(scope.single,text));
    if(adaptive&&!preset&&operation.boundArguments)Object.assign(result,operation.boundArguments(result,text,resolved));
    if(properties.measure&&result.measure!=null)resolved.measure=result.measure;
    return {args:result,resolved};

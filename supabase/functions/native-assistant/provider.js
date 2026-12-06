@@ -187,6 +187,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   const guidance=investigationInstructions+memoryContext(claim.memory)+
    (depth==='report'?' Write a management report. Lead with executive summary, then KPIs, trends, drivers, risks, limitations and recommendations where supported.':'')+
    (followUp?' Preserve verified scope unless explicitly changed.':'')+
+   (availablePopulation.length?' Select distinct feasible domains before ranking. Prefer demonstrated exceptions to counts. State which sources limit coverage.':'')+
    (continuation?' Resume the outstanding goal. Prioritize unresolved checks. Verify any earlier fact again before citing it.':'')+
    (confirmed.length?' Prioritize supporting records for the largest verified contribution. Stop repeating checks that already have a result.':'')+
    (allowTools?' Decisions left: '+(limits.steps-attempts.length)+'.':' Conclude now. Qualify unfinished checks.');
@@ -515,6 +516,14 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     reply=confirmed.map((e,i)=>business.formatPartial(e.capability,e,claim.prompt)+' ['+(i+1)+']').join('\n');
    }
    if(discoveryMiss)reply=partial('unresolved_evidence',missingOutlets);
+   if(investigation&&attempts.some(a=>a.operation==='find_business_queries'&&a.status==='unavailable')&&
+      (!confirmed.length||reason&&reason!=='investigation_limit')){
+    const notice={en:'I couldn’t verify the requested information from an authorized source. The value remains unknown.',
+     zh:'未找到可用于核实其余请求的授权来源。这并不表示结果为零。',
+     ms:'Tiada sumber yang dibenarkan untuk menyemak baki permintaan. Ini tidak bermaksud nilainya sifar.'}[businessReplyLanguage(claim.prompt)];
+    const qualified=confirmed.length?[partial(reason,missingOutlets),notice].join('\n'):notice;
+    if(qualified.length<=3000)reply=qualified;
+   }
    if(outstanding.length)reply=partial('missing_support',missingOutlets);
    const unlinked=investigation&&business.requiresQualification?.(confirmed);
    if(unlinked)reply=partial('unlinked_evidence',missingOutlets);

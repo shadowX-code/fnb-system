@@ -314,3 +314,20 @@ test('month aliases resolve from verified wording and reject an invented month',
  assert.equal((await bind('Feedback at Friends Corner in September 2026')).args.period,'2026-09-01');
  await assert.rejects(bind('Feedback at Friends Corner'),{code:'period_scope_required'});
 });
+
+test('same-item follow-up re-reads a single verified SKU without carrying observations past revocation or a correction',async()=>{
+ const op=assistantQuery('read_factory_raw_catalogue');
+ const evidence={capability:op.id,source:op.source,mode:'detail',rows:[{material_code:'C1'}],
+  requested_scope:{mode:'detail',sku:'C1'},total_matching:1};
+ const bind=async(prompt,turns)=>{
+  const scope=createInvestigationScope(prompt,{history:async()=>({turns})});
+  return (await scope.bind(op,{mode:'summary',sku:null},prompt,{adaptive:true})).args;
+ };
+ const prompt='Check that same material against payroll.';
+ const turns=[{state:'completed',evidence}];
+ assert.equal((await bind(prompt,turns)).sku,'C1');
+ assert.equal((await bind('For that same material, switch to SKU C2.',turns)).sku,'C2');
+ assert.equal((await bind(prompt,[...turns,{scope_withheld:true}])).sku,null);
+ assert.equal((await bind(prompt,[{evidence:{items:[evidence,evidence]}}])).sku,null);
+ assert.equal((await bind('Show the stock totals',turns)).sku,null);
+});
