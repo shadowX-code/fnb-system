@@ -1,6 +1,6 @@
 // Common outcomes and scope selection over the existing domain dispatcher.
 const forbidden=new Set(['business_read_denied','factory_read_denied','action_not_authorized','capability_disconnected','realtime_not_authorized']);
-const clarification=new Set(['entity_ambiguous','entity_scope_required','asset_outlet_required','knowledge_scope_required','inventory_detail_ambiguous']);
+const clarification=new Set(['period_scope_required','entity_ambiguous','entity_scope_required','asset_outlet_required','knowledge_scope_required','inventory_detail_ambiguous']);
 const unmatched=new Set(['entity_unresolved','asset_outlet_unresolved','knowledge_scope_unresolved']);
 const unsupported=new Set(['tool_not_allowed','tool_arguments_invalid']);
 export function failureOutcome(code){
@@ -28,7 +28,7 @@ export const outletContinuation=prompt=>/\b(?:same outlet|that outlet|this outle
 
 // An evidence-backed analysis may require more than the formatted result of one
 // resolved read. Keep synthesis and read-only discovery available for these turns.
-export const asksForAnalysis=prompt=>/\b(?:why|explain the (?:change|increase|decrease)|analy[sz]e|recommend(?:ations?)?|suggest(?:ions?)?|underperform(?:ed|ing)?|root cause|what (?:should|could|can) we|next (?:check|step)|mengapa|kenapa|cadang(?:an|kan)?|langkah seterusnya|punca)\b|为什么|為什麼|原因|分析|建议|建議|下一步|怎[么麼]改善/iu.test(prompt||'');
+export const asksForAnalysis=prompt=>/\b(?:why|explain the (?:change|increase|decrease)|analy[sz]e|cost drivers?|(?:underlying|main|largest|biggest) drivers?|investigat\w*|driv(?:e|er|ing) .{0,25}\b(?:gap|change)|recommend(?:ations?)?|suggest(?:ions?)?|underperform(?:ed|ing)?|root cause|what (?:should|could|can) we|next (?:check|step)|mengapa|kenapa|cadang(?:an|kan)?|langkah seterusnya|punca)\b|为什么|為什麼|原因|分析|建议|建議|下一步|怎[么麼]改善/iu.test(prompt||'');
 
 export const affirmedOutlet=prompt=>/^(?:yes\b|correct\b|that's right\b|betul\b|ya\b|对[，,。]?|對[，,。]?|是的|没错|沒錯)/iu.test(String(prompt||'').trim())&&
  /\b(?:its|there|that outlet|this outlet|at that branch)\b|(?:他|它|那家|这家|這家)(?:在|的)|(?:该|該)(?:店|餐[厅廳]|门店|門店)/iu.test(prompt);
@@ -160,7 +160,9 @@ export function businessFailureReply(status,prompt='',code){
  const language=businessReplyLanguage(prompt);
  const chinese=language==='zh',malay=language==='ms';
  if(code==='capability_disconnected')return chinese?'这项查询的 AI 访问已关闭。':malay?'Akses AI untuk pertanyaan ini dimatikan.':'AI access for this query is disabled.';
- if(code==='entity_unresolved')return chinese?'我无法确认您指的门店或品项。请确认名称。':malay?'Sila sahkan nama cawangan atau item.':'I couldn’t confirm the outlet or item. Please confirm the name.';
+ if(code==='period_scope_required')return chinese?'请确认您要查询的月份或日期范围。':malay?'Bulan atau julat tarikh yang mana?':'Which month or date range should I check?';
+ if(code==='tool_arguments_invalid')return chinese?'所选筛选条件不适用于此数据。':malay?'Penapis ini tidak sah untuk sumber ini.':'These filters are not valid for this source.';
+ if(code==='entity_unresolved'||code==='asset_outlet_unresolved'||code==='knowledge_scope_unresolved')return chinese?'我无法确认您指的门店或品项。请确认名称。':malay?'Sila sahkan nama cawangan atau item.':'I couldn’t confirm the outlet or item. Please confirm the name.';
  if(code==='discovery_unresolved')return chinese?'我还无法核实应该查询哪个来源。':malay?'Saya belum dapat mengesahkan sumber yang sesuai.':'I couldn’t verify which source to query.';
  return ({
   UNAUTHORIZED:chinese?'当前无法查看这项数据。请检查您的访问权限。':malay?'Akses semasa tidak membenarkan semakan ini.':'Your current access does not allow this read.',

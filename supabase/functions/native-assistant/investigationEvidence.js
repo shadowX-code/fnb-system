@@ -1,0 +1,60 @@
+import {businessFailureReply,businessReplyLanguage,outcomeFor,sourceLimitation,sourcedResultSummary} from './businessQuery.js';
+
+export function evidenceStatus(evidence){
+ if(evidence.already_read)return 'reused';
+ if(evidence.error){
+  if(evidence.error==='capability_disconnected'||evidence.error==='discovery_unresolved')return 'unavailable';
+  if(/(?:_unresolved|_scope_required|entity_ambiguous)$/.test(evidence.error))return 'unresolved_scope';
+  if(evidence.error==='tool_arguments_invalid')return 'invalid_filter';
+  return outcomeFor(evidence)==='UNAUTHORIZED'?'denied':'query_failed';
+ }
+ const outcome=outcomeFor(evidence);
+ if(evidence.discovery_only)return evidence.total_operations?'discovered':'unavailable';
+ if(outcome==='NO_MATCH')return 'no_match';
+ if(outcome==='AMBIGUOUS')return 'unresolved_scope';
+ if(outcome!=='SUCCESS')return outcome==='UNAUTHORIZED'?'denied':'unavailable';
+ const measures=Object.values(evidence.report?.financials||{});
+ if(evidence.closing_stock?.status==='unavailable'||measures.length&&measures.every(value=>value?.presence==='missing'))return 'missing_data';
+ if(evidence.closing_stock?.status==='partial'||evidence.period_complete===false||measures.some(value=>value?.presence==='missing'||value?.presence==='partial'))return 'partial_coverage';
+ if(evidence.aggregate_complete===true&&(evidence.total_matching??evidence.total_count)===0)return 'verified_zero';
+ if(Array.isArray(evidence.rows)&&!evidence.rows.length&&!Number.isSafeInteger(evidence.total_matching))return 'empty_projection';
+ return 'verified';
+}
+
+const claimLabel={
+ en:{partial:'Partial result. I verified the evidence below, but could not complete the investigation.',none:'I couldn’t verify this part of the investigation.'},
+ zh:{partial:'以下是已核实的部分结果，其余问题尚未完成核实。',none:'这部分仍未核实。'},
+ ms:{partial:'Ini hasil yang dapat disahkan. Siasatan belum lengkap.',none:'Bahagian ini belum dapat disahkan.'},
+};
+
+export function partialInvestigationReply({confirmed,attempts,prompt,business,reason,missingOutlets=[]}){
+ const language=businessReplyLanguage(prompt);
+ const summary=confirmed.slice(0,4).map(item=>{
+  const status=evidenceStatus(item);
+  const formatted=business.formatPartial?.(item.capability,item,prompt)||business.format?.(item.capability,item,prompt)||business.format?.(item.capability,item,'');
+  const missing=status==='missing_data'&&{en:'No value was available for the requested scope.',zh:'此范围内没有可核实的数值。',ms:'Nilai untuk skop ini tiada.'}[language];
+  const empty=status==='no_match'&&businessFailureReply('NO_MATCH',prompt);
+  const detail=sourceLimitation(item,prompt)||formatted||missing||empty||sourcedResultSummary(item,prompt);
+  return detail?.length>520?detail.slice(0,517)+'…':detail;
+ }).filter(Boolean);
+ const lastError=[...attempts].reverse().find(a=>a.code&&a.operation!=='find_business_queries');
+ const why=lastError&&businessFailureReply(lastError.outcome,prompt,lastError.code);
+ const missingMeasure=business.answerLimitation?.(prompt);
+ const note=reason==='unverified_empty'&&{
+  en:'A result with no matching records only applies to the filters that were checked. It does not establish that there is no issue.',
+  zh:'没有匹配记录仅适用于已核查的筛选条件，不能证明没有问题。',
+  ms:'Tiada rekod sepadan hanya terpakai kepada penapis yang disemak. Ini tidak mengesahkan bahawa tiada masalah.',
+ }[language];
+ const outlets=missingOutlets.length&&{en:'No verified result for: ',zh:'尚未核实的门店：',ms:'Tiada hasil yang disahkan untuk: '}[language]+missingOutlets.join(', ')+'.';
+ return [summary.length?claimLabel[language].partial:claimLabel[language].none,...summary,missingMeasure,note,outlets,why].filter(Boolean).join('\n');
+}
+
+export function investigationRecord(attempts,confirmed,reason){
+ if(!attempts.length&&!reason)return null;
+ return {version:1,status:reason?(confirmed.length?'partial':'unavailable'):'complete',
+  ...(reason?{reason}:{}),scope_blocked:!confirmed.length&&attempts.some(a=>
+   ['unresolved_scope','invalid_filter','denied'].includes(a.status)),
+  steps:attempts.slice(0,5).map(({operation,status,code,outcome,validation})=>({
+   operation,status,outcome,...code?{code}:{},...(validation?.field?{field:validation.field}:{}),
+  }))};
+}

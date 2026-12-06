@@ -51,7 +51,9 @@ export function createAssistantBridge({getWindow,userId,call=assistantCall,stora
     turn=await call('turn_status',{session_id:a.session_id,turn_id:a.turn_id},a.controller.signal);
    }
    if(!alive||generation!==mine)return;
-   if(turn.state==='completed'&&typeof turn.reply==='string'){titleChanged(turn.thread_title);post('result',{request_id:a.request_id,reply:turn.reply.slice(0,3000),evidence:turn.evidence||null,tool_state:turn.tool_state||null,created_at:turn.created_at,finished_at:turn.finished_at,usage:{input_tokens:turn.input_tokens,output_tokens:turn.output_tokens,model:turn.model,context:turn.context_usage}});}
+   if(turn.scope_withheld){error({code:'evidence_scope_changed',message:'This reply is unavailable under your current access.'},a.request_id);return;}
+   const displayEvidence=turn.evidence?.items?.length===0?null:turn.evidence;
+   if(turn.state==='completed'&&typeof turn.reply==='string'){titleChanged(turn.thread_title);post('result',{request_id:a.request_id,reply:turn.reply.slice(0,3000),evidence:displayEvidence||null,tool_state:turn.tool_state||null,created_at:turn.created_at,finished_at:turn.finished_at,usage:{input_tokens:turn.input_tokens,output_tokens:turn.output_tokens,model:turn.model,context:turn.context_usage}});}
    else error({code:turn.error_code||'request_timeout',message:turn.state==='cancelled'?'Response cancelled.':'This request did not complete. Retry with a new request.'},a.request_id);
   }catch(cause){if(alive&&generation===mine)error(cause,a.request_id);}
   finally{if(active===a)active=null;}

@@ -1,0 +1,242 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {dispatch} from './handler.js';
+import {assistantQuery,createBusinessDispatcher} from './business.js';
+import {createInvestigationScope} from './investigationScope.js';
+import {evidenceStatus} from './investigationEvidence.js';
+import {createEvidenceAccess} from './retainedEvidence.js';
+
+const jymt={id:'7cecf344-647f-48f6-8919-15f930960005',name:'JYMT Kopitiam',code:'JYMT',is_active:true};
+const friends={id:'e804c48d-6343-4bf8-99d7-9893c473948f',name:'Friends Corner',code:'FC',is_active:true};
+const unknown='01a2d468-3e62-4e4c-9b72-8fbfcb3e3837';
+const org1='066a29ab-a36e-4f30-a312-c00c5a55bc5a',org2='684360cb-ad7b-4be2-ad4b-d329db4c57ca';
+const brand1={id:'a63894ba-bd64-4ca3-a3f9-f1a1ad6f1788',name:'Jade Kitchens',organization_id:org1};
+const brand2={id:'ea0da86b-31d2-45ca-b528-add5b36e19ff',name:'Corner Foods',organization_id:org2};
+const finance=assistantQuery('read_operational_financials');
+const purchasing=assistantQuery('read_purchase_comparison');
+const movements=assistantQuery('read_factory_raw_movements');
+const access={admin:true,permissions:{[finance.permission]:true,[purchasing.permission]:true,[movements.permission]:true,...Object.fromEntries(purchasing.retainedPermissions.map(permission=>[permission,true]))}};
+const config={enabled:true,provider:'openai',credential_ref:'native-assistant-openai',model:'gpt-4o-mini',
+ capability_connections:{[finance.id]:true,[purchasing.id]:true,[movements.id]:true}};
+const env={NATIVE_ASSISTANT_APPROVED_USE:'native-assistant-phase1a',NATIVE_ASSISTANT_APPROVAL_REFERENCE:'fixture',
+ NATIVE_ASSISTANT_OPENAI_API_KEY:'fixture-key',NATIVE_ASSISTANT_MODELS:config.model};
+const id='81000000-0000-4000-8000-000000000001';
+const financeArgs={year:2023,month:9,outlet_id:unknown,compare_year:null,compare_month:null,measure:'financials'};
+const annual={
+ capability:purchasing.id,source:purchasing.source,version:purchasing.version,outlet:jymt,year:2026,
+ requested_scope:{outlet_id:jymt.id,mode:'supplier_year',month:'2026-01-01'},aggregate_complete:true,period_complete:false,
+ recorded_total:1000,monthly_totals:[{month:1,amount:1000},{month:2,amount:null}],currency:'MYR',
+};
+const prior=(evidence=annual)=>({turns:[{state:'completed',tool_state:'completed',prompt:'Monthly purchases at JYMT Kopitiam',evidence}]});
+
+const query=result=>({select(){return this;},order(){return this;},limit(){return this;},eq(){return this;},ilike(){return this;},range(){return this;},
+ abortSignal:async()=>result});
+const present=amount=>({amount,presence:amount===null?'missing':'present'});
+function financeReport(args){
+ const {p_outlet_id,p_year,p_month}=args,outlet=p_outlet_id===jymt.id?jymt:friends;
+ const january=p_year===2026&&p_month===1;
+ const values=january?(outlet===jymt?[2000,1000,10000,-9000]:[43000,5859,0,37141]):[null,outlet===friends?900:null,null,null];
+ return {outlet:{...outlet,scope:'outlet',outlet_count:1},period:{year:p_year,month:p_month},financials:Object.fromEntries(
+  ['revenue','purchase_based_cogs','opex','net_profit'].map((key,i)=>[key,present(values[i])])),
+  closing_stock:null,closing_stock_evidence:null,financial_completeness:january?'complete':'incomplete'};
+}
+function callerFixture({outlets=[jymt,friends],brands=[brand1,brand2],permissions=access.permissions,failFinance=false,movementCount=1}={}){
+ const calls=[];
+ const caller={
+  from(name){
+   if(name==='outlets')return query({data:outlets});
+   assert.equal(name,'purchase_records');
+   return query({count:1,data:[{id,year:2026,month:1,outlet_id:jymt.id,amount:1000,supplier_id:brand1.id,supplier:{name:'Aroma Jati'}}]});
+  },
+  rpc(name,args){
+   calls.push([name,args]);
+   if(name==='current_user_has_permission')return query({data:permissions[args.permission_code]===true});
+   if(name==='current_user_can_access_outlet')return query({data:outlets.some(row=>row.id===args.target_outlet_id)});
+   if(name==='marketing_brand_context'||name==='marketing_context')
+    return query({data:{brands,organizations:[{id:org1,name:'Jade Organization'},{id:org2,name:'Corner Organization'}]}});
+   if(name==='reporting_monthly_scope_financials')
+    return query(failFinance&&args.p_outlet_id===friends.id?{error:{code:'57014'}}:{data:financeReport(args)});
+   if(name===movements.rpc)return query({count:movementCount});
+   assert.fail(name);
+  },
+ };
+ return {caller,calls};
+}
+function call(operation,args,index){
+ return {type:'function_call',name:operation,arguments:JSON.stringify(args),call_id:'tool_'+index};
+}
+const message=text=>({type:'message',content:[{type:'output_text',text}]});
+function providerReply(...output){
+ return new Response(JSON.stringify({status:'completed',output,usage:{input_tokens:10,output_tokens:5}}));
+}
+async function conversation(prompt,replies,{history=prior(),fixture=callerFixture(),permissions=access.permissions}={}){
+ let saved;
+ const payloads=[];
+ const tools=[];
+ const result=await dispatch({action:'respond',session_id:id,turn_id:id},{
+  caller:fixture.caller,protectEvidence:true,access:{...access,permissions},get:key=>env[key],
+  rpc:async(action,payload)=>{
+   if(action==='claim')return {state:'running',lease_id:id,model:config.model,kind:'turn',prompt};
+   if(action==='status')return {config};
+   if(action==='history')return history;
+   if(action==='tool_record'){saved=payload.evidence;return {};}
+   if(action==='finish')return {state:'completed',...payload,evidence:saved};
+   return {};
+  },
+  transport:async(url,{body})=>{
+   assert.match(url,/api\.openai\.com/);
+   const request=JSON.parse(body);
+   tools.push(request.tools?.map(tool=>tool.name)||[]);
+   const previous=request.input.at(-1);
+   if(previous?.type==='function_call_output')payloads.push(JSON.parse(previous.output));
+   const response=replies.shift();
+   assert(response,'Unexpected provider call');
+   return response();
+  },
+ });
+ return {result,tools,payloads,reads:fixture.calls.filter(([name])=>name==='reporting_monthly_scope_financials').map(([,args])=>args)};
+}
+
+test('audit COGS follow-up binds the verified JYMT month and preserves both authorized reads on incomplete synthesis',async()=>{
+ const prompt='For the highest-cost month you found at that outlet, investigate inventory-adjusted COGS. Check Purchase, Sales, prior and current Closing Stock.';
+ const {result,reads,tools}=await conversation(prompt,[
+  ()=>providerReply(call(finance.id,financeArgs,1)),
+  ()=>providerReply(call(finance.id,{...financeArgs,measure:'closing_stock'},2)),
+  ()=>new Response(JSON.stringify({status:'incomplete',output:[],incomplete_details:{reason:'max_output_tokens'}})),
+ ]);
+ assert(tools[0].includes(finance.id));
+ assert.deepEqual(reads.map(a=>[a.p_outlet_id,a.p_year,a.p_month]),[[jymt.id,2026,1],[jymt.id,2026,1],[jymt.id,2025,12]]);
+ assert.equal(result.evidence.items.length,2);
+ assert.deepEqual(result.evidence.items.map(read=>read.resolved_scope.outlet.id),[jymt.id,jymt.id]);
+ assert.equal(result.evidence.investigation.reason,'provider_reply_incomplete');
+ assert.deepEqual(result.evidence.investigation.steps.map(step=>step.status),['verified','missing_data']);
+ assert.match(result.reply,/Partial result/);
+ assert.match(result.reply,/2,000\.00/);
+ assert.match(result.reply,/Published closing valuation unavailable/);
+ assert.match(result.reply,/Inventory-adjusted COGS and its ratio are unavailable/);
+ assert.equal(result.input_tokens,null);
+ assert(!JSON.stringify(result.evidence).includes(unknown));
+});
+
+test('profitability wording discovers Finance and validates both named scopes and explicit June even when one read fails',async()=>{
+ const prompt='Compare JYMT Kopitiam and Friends Corner profitability in June 2026. Explain the underlying drivers of the margin gap.';
+ const fixture=callerFixture({failFinance:true});
+ const {result,reads,tools}=await conversation(prompt,[
+  ()=>providerReply(call(finance.id,{...financeArgs,outlet_id:jymt.id},1)),
+  ()=>providerReply(call(finance.id,{...financeArgs,outlet_id:friends.id},2)),
+  ()=>providerReply(message('Both outlets are profitable.')),
+ ],{fixture});
+ assert(tools[0].includes(finance.id));
+ assert.deepEqual(reads.map(a=>[a.p_outlet_id,a.p_year,a.p_month]),[[jymt.id,2026,6],[friends.id,2026,6]]);
+ assert.equal(result.evidence.investigation.status,'partial');
+ assert.equal(result.evidence.investigation.steps[1].code,'business_read_unavailable');
+ assert.match(result.reply,/Friends Corner/);
+ assert.match(result.reply,/Revenue unavailable/);
+ assert.doesNotMatch(result.reply,/Both outlets are profitable/);
+});
+
+test('paraphrased follow-ups preserve verified scope, explicit changes win, and an unknown correction never falls back',async()=>{
+ const fixture=callerFixture();
+ for(const [prompt,outlet,month] of [
+  ['Could you dig deeper into the month you found there?',jymt,1],
+  ['What about February at Friends Corner?',friends,2],
+  ['For the same branch, use February 2026 instead.',jymt,2],
+ ]){
+  const scope=createInvestigationScope(prompt,{...fixture,history:async()=>prior()});
+  const bound=await scope.bind(finance,financeArgs);
+  assert.equal(bound.args.outlet_id,outlet.id,prompt);
+  assert.equal(bound.args.month,month,prompt);
+  assert.equal(bound.args.year,2026,prompt);
+ }
+ const prompt='Switch to Unlisted Branch at that same period.';
+ const scope=createInvestigationScope(prompt,{...fixture,history:async()=>prior()});
+ await assert.rejects(scope.bind(finance,{...financeArgs,outlet_name:'Unlisted Branch'}),{code:'entity_scope_required'});
+ const ambiguous=createInvestigationScope('Check that month at that outlet.',{...fixture,history:async()=>prior({
+  ...annual,monthly_totals:[{month:1,amount:1000},{month:2,amount:1000}],
+ })});
+ await assert.rejects(ambiguous.bind(finance,financeArgs),{code:'period_scope_required'});
+});
+
+test('canonical brand controls organization including cross-organization follow-up changes',async()=>{
+ const fixture=callerFixture();
+ const op=assistantQuery('read_marketing_overview');
+ const priorBrand={capability:op.id,requested_scope:{brand_id:brand1.id,organization_id:org1}};
+ const context=prompt=>createInvestigationScope(prompt,{...fixture,history:async()=>prior(priorBrand)});
+ const offered={brand_id:unknown,organization_id:unknown,brand_name:null};
+ for(const [prompt,brand] of [['Dig deeper for that brand.',brand1],['What about Corner Foods instead?',brand2]]){
+  const result=await context(prompt).bind(op,offered);
+  assert.equal(result.args.brand_id,brand.id);
+  assert.equal(result.args.organization_id,brand.organization_id);
+ }
+ await assert.rejects(context('Switch to the Unknown Brand.').bind(op,{...offered,brand_name:'Unknown Brand'}),{code:'entity_unresolved'});
+});
+
+test('retained evidence is withheld for denied source permissions and stale outlet or Brand visibility',async()=>{
+ const fixture=callerFixture();
+ const owner=createEvidenceAccess({...fixture,access,lookup:assistantQuery,loadConfig:async()=>config});
+ const proof=await owner.fingerprint();
+ const turn={state:'completed',reply:'Privileged aggregate',evidence:{...annual,access_scope_proof:proof}};
+ assert.equal((await owner.redact(turn)).reply,turn.reply);
+ const policies=[
+  {fixture:callerFixture({outlets:[friends]}),access},
+  {fixture:callerFixture({brands:[brand2]}),access},
+  {fixture,access:{...access,permissions:{...access.permissions,[purchasing.permission]:false}}},
+ ];
+ for(const policy of policies){
+  const {turns}=await dispatch({action:'history',session_id:id},{
+   protectEvidence:true,caller:policy.fixture.caller,access:policy.access,
+   rpc:async action=>action==='history'?{turns:[turn]}:{config},
+  });
+  assert.equal(turns[0].evidence,null);
+  assert.equal(turns[0].reply,null);
+  assert.equal(turns[0].scope_withheld,true);
+  const scope=createInvestigationScope('Investigate the same outlet and month.',{
+   caller:policy.fixture.caller,history:async()=>({turns}),
+  });
+  assert.equal(await scope.describe(),null);
+ }
+});
+
+test('Factory maps received to the posted type and rejects unknown filters upstream of the ledger',async()=>{
+ const fixture=callerFixture();
+ const business=createBusinessDispatcher({...fixture,access,config});
+ const read=params=>business.execute(movements.id,{mode:'summary',sku:'C1',movement_type:params},undefined,{correctArguments:true,withOutcome:true});
+ const posted=await read('received');
+ assert.equal(posted.total_matching,1);
+ assert.equal(fixture.calls.find(([name])=>name===movements.rpc)[1].p_movement_type,'Receiving');
+ const invalid=await read('teleported');
+ assert.equal(evidenceStatus(invalid),'invalid_filter');
+ assert.equal(fixture.calls.filter(([name])=>name===movements.rpc).length,1);
+ assert.equal(evidenceStatus({...posted,total_matching:0}),'verified_zero');
+ assert.equal(evidenceStatus({error:'entity_unresolved'}),'unresolved_scope');
+ assert.equal(evidenceStatus({error:'capability_disconnected'}),'unavailable');
+ assert.equal(evidenceStatus({error:'business_read_unavailable'}),'query_failed');
+ assert.equal(evidenceStatus({rows:[]}), 'empty_projection');
+});
+
+test('audit purchase question uses the bounded authorized year without discarding a supported driver',async()=>{
+ const {result,tools}=await conversation('Analyze JYMT Kopitiam monthly purchases in 2026 and explain the main cost drivers.',[
+  ()=>providerReply(call(purchasing.id,{outlet_id:unknown,outlet_name:null,month:'2023-07-01',
+   mode:'supplier_year',supplier_name:null,page:1},1)),
+  ()=>providerReply(message('Aroma Jati accounts for the RM1,000 recorded in January 2026. It is the only recorded purchase, so a monthly trend is unavailable.')),
+ ],{history:{turns:[]}});
+ assert(tools[0].includes(purchasing.id));
+ assert.equal(result.evidence.requested_scope.month,'2026-01-01');
+ assert.equal(result.evidence.resolved_scope.outlet.id,jymt.id);
+ assert.equal(result.evidence.investigation.steps[0].status,'partial_coverage');
+ assert.match(result.reply,/Aroma Jati/);
+});
+
+test('a Factory zero ledger count never supports a model claim that there was no inventory problem',async()=>{
+ const prompt='Investigate the current Factory inventory issue for C1. Check for receiving movements.';
+ const args={mode:'summary',from:null,to:null,page:1,sku:'C1',item_name:null,batch:null,reference:null,movement_type:'received'};
+ const {result}=await conversation(prompt,[
+  ()=>providerReply(call(movements.id,args,1)),
+  ()=>providerReply(message('There is no inventory problem and there were no recent receipts.')),
+ ],{history:{turns:[]},fixture:callerFixture({movementCount:0})});
+ assert.equal(result.evidence.requested_scope.movement_type,'Receiving');
+ assert.equal(result.evidence.investigation.reason,'unverified_empty');
+ assert.equal(result.evidence.investigation.steps[0].status,'verified_zero');
+ assert.match(result.reply,/only applies to the filters that were checked/);
+ assert.doesNotMatch(result.reply,/no recent receipts/);
+});

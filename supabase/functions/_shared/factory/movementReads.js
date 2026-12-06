@@ -3,6 +3,10 @@ import { packagingTypeLabel } from './packagingUnit.js';
 import { exactName } from '../assistant/entityResolution.js';
 
 const optionalText = { type: 'string', maxLength: 120, nullable: true };
+// Canonical raw movement event names emitted by receiving, production, count and transfer authorities.
+const rawMovementTypes = ['Receiving','Production Usage','Stock Check Adjustment','Transfer In','Transfer Out'];
+const rawMovementAliases = new Map(rawMovementTypes.map(type=>[type.toLowerCase(),type]));
+rawMovementAliases.set('received','Receiving');
 const ledgerFields = ['id', 'movement_date', 'created_at', 'movement_type', 'reference_no',
   'reference_type', 'reference_id', 'batch_no', 'quantity', 'uom', 'balance_after'];
 
@@ -26,20 +30,25 @@ function movementRead({ raw, id, module_id, label, rpc }) {
     id, module_id, label, version: 2, permission: module_id + '.view', source: raw ? '/factory/raw-materials/movements' : '/factory/warehouse/product-movements',
     scope: 'Factory shared warehouse. Posted movements under the current human account.',
     discoveryPhrases: raw
-      ? ['raw material history', 'raw ingredient movements', '原料出入库', 'pergerakan bahan mentah']
+      ? ['raw material history', 'raw ingredient movements', 'raw material movement', 'raw warehouse ledger', '原料出入库', 'pergerakan bahan mentah']
       : ['finished goods history', 'finished product movements', '成品出入库', 'pergerakan produk siap'],
     description: 'Read dated ' + label + ' in Factory. Count matching ledger events or list them with signed quantities, recorded units and historical balance after posting. ' +
       'Use exact product/material code, displayed item name, batch number, business reference or movement type when supplied. ' +
-      (raw ? 'Dates are optional and must be supplied together.' : 'Supply both dates for a period of up to 31 days between endpoints.') +
+      (raw ? 'Dates are optional and must be supplied together. Raw movement types are '+rawMovementTypes.join(', ')+'.' : 'Supply both dates for a period of up to 31 days between endpoints.') +
       ' Use quantity_unit for quantity and historical balance: Finished Goods counts packages and raw materials retain their recorded UOM. No outlet filter. Page totals count events; never sum unlike units or infer a current stock balance from a past movement.',
     properties: { page, mode: { type: 'string', enum: ['list', 'summary'] }, from: argumentDates, to: argumentDates,
       sku: optionalText, item_name: optionalText, batch: optionalText, reference: optionalText, movement_type: optionalText },
     normalizeArguments(args) {
       if (!args || typeof args !== 'object' || Array.isArray(args)) return args;
+      const movement = args.movement_type;
+      const canonical = raw && typeof movement === 'string' ? rawMovementAliases.get(movement.trim().toLowerCase()) : null;
       return { page: 1, mode: 'list', ...(raw ? { from: null, to: null } : {}),
-        sku: null, item_name: null, batch: null, reference: null, movement_type: null, ...args };
+        sku: null, item_name: null, batch: null, reference: null, movement_type: null, ...args,
+        ...(canonical ? { movement_type: canonical } : {}) };
     },
     check(args) {
+      if (raw && args.movement_type !== null && !rawMovementTypes.includes(args.movement_type))
+        invalidArgument('unsupported_value', 'movement_type');
       if (args.mode === 'summary' && args.page !== 1) invalidArgument('unsupported_value', 'page');
       if (Boolean(args.from) !== Boolean(args.to)) invalidArgument('paired_dates_required', args.from ? 'to' : 'from');
       if (args.from && (args.from > args.to || !raw && Date.parse(args.to)-Date.parse(args.from) > 31 * 86400000))

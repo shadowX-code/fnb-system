@@ -8,7 +8,7 @@ function invocation(tool,args){
 }
 export function createQueryRecovery(){
  const translations=new Map();
- const denied=new Map();
+ const rejected=new Map();
  const failedSearches=new Set();
  const key=(id,args)=>JSON.stringify([id,Object.entries(args||{}).sort(([a],[b])=>a.localeCompare(b))]);
  return {
@@ -19,7 +19,7 @@ export function createQueryRecovery(){
      instruction:'The current source could not be verified. No records were checked. Ask a clarification or report the unresolved discovery.'};
    const {operation,args}=invocation(tool,params);
    if(!operation||!args)return null;
-   const previous=denied.get(key(operation,args));
+   const previous=rejected.get(key(operation,args));
    if(previous)return previous;
    const translation=translations.get(operation);
    if(!translation)return null;
@@ -35,9 +35,11 @@ export function createQueryRecovery(){
    const {operation,args}=invocation(tool,params);
    if(!operation||!args||!result)return;
    if(result.query_outcome==='UNAUTHORIZED'){
-    denied.set(key(operation,args),{operation,error:result.error||'business_read_denied',query_outcome:'UNAUTHORIZED',
+    rejected.set(key(operation,args),{operation,error:result.error||'business_read_denied',query_outcome:'UNAUTHORIZED',
      no_evidence:true,not_business_evidence:true,instruction:'This request is denied. Report the limitation and do not repeat this read.'});
    }
+   if(result.error==='tool_arguments_invalid'&&result.validation)
+    rejected.set(key(operation,args),result);
    if(result.resolution_required==='cross_language_name'&&Array.isArray(result.candidates)&&!translations.has(operation)){
     const choices=new Set(result.candidates.slice(0,20).flatMap(c=>[c.name,c.code]).filter(value=>typeof value==='string'&&value.length>0));
     translations.set(operation,{choices,scope:{outlet_id:[args.outlet_id,result.outlet?.id],

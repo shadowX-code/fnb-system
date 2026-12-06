@@ -11,6 +11,16 @@ const argsFor=(outlet,year,month)=>({p_outlet_id:outlet,p_year:year,p_month:mont
 const financialMeasures={revenue:'Operational revenue',purchase_based_cogs:'Purchase-based cost of goods',
  opex:'Reported operating expenses',net_profit:'Operational management EBITDA'};
 const reportMonth=report=>report.period.year+'-'+String(report.period.month).padStart(2,'0');
+const unsupportedActualCost=/\b(?:inventory[- ]adjusted|stock[- ]adjusted|actual)\s+(?:cogs|cost of (?:goods sold|sales))\b|实际.{0,6}(?:销货成本|銷貨成本)|库存调整.{0,6}成本|kos jualan sebenar/iu;
+export function operationalCostLimitation(prompt=''){
+ if(!unsupportedActualCost.test(prompt))return null;
+ if(/\p{Script=Han}/u.test(prompt))return '现有报表提供采购口径成本与已发布的期末库存估值。库存调整后的销货成本和比率尚无可验证的指标来源。';
+ if(/\b(?:kos|belian|cawangan)\b/iu.test(prompt))return 'Laporan ini menyediakan kos berasaskan belian dan nilai stok penutup yang diterbitkan. Kos jualan terlaras stok dan rasionya belum mempunyai sumber metrik yang disahkan.';
+ return 'Inventory-adjusted COGS and its ratio are unavailable from this reporting measure. The available figures use recorded purchases, and published stock valuations have separate coverage.';
+}
+const closingRequest=prompt=>/\b(?:published closing stock|closing stock valuation|month[- ]end stock valuation)\b|月末库存估值|月末庫存估值|nilai stok penutup/iu.test(prompt)&&
+ !/\b(?:sales|purchases?|cogs|revenue|profitability|ebitda|opex)\b|营收|營收|采购|採購/iu.test(prompt);
+
 
 function publishedClosing(report){
  const entry=report.closing_stock_evidence;
@@ -71,11 +81,19 @@ export const reportRead=readContract({
  id:'read_operational_financials',module_id:'finance_overview',version:3,
  related_module_ids:['finance_statements','finance_analysis','finance_costs','dashboard','outlet-pnl','sp-dashboard'],
  label:'Operational monthly financials',permission:'reports.view',scope:'Canonical Reporting authorized outlets, MYR',source:'/finance/overview',
- discoveryPhrases:['monthly financials','operational revenue','monthly revenue','operational cost trend','monthly purchase-based COGS and OPEX','trend kos operasi','运营成本趋势','營運成本趨勢','published closing stock value','month-end stock valuation','nilai stok penutup','月末库存估值','hasil bulanan','laporan kewangan bulanan','月度营收','月度營收','月度财务','月度財務'],
- queryIntent:costTrendIntent,
+ discoveryPhrases:['monthly financials','operational financials','operational revenue','outlet profitability','compare profitability','margin gap','operational EBITDA','management EBITDA','management profit','inventory-adjusted COGS','closing stock','closing stock valuation','published closing stock','monthly revenue','operational cost trend','monthly purchase-based COGS and OPEX','trend kos operasi','运营成本趋势','營運成本趨勢','published closing stock value','month-end stock valuation','nilai stok penutup','月末库存估值','hasil bulanan','laporan kewangan bulanan','月度营收','月度營收','月度财务','月度財務'],
+ queryIntent:prompt=>closingRequest(prompt)?'closing_stock':costTrendIntent(prompt),
  ownsMeasureList:ownsCostMeasureList,
- scopeTextArguments:(args,prompt,intent)=>Object.hasOwn(costWindows,intent)&&args&&typeof args==='object'&&!Array.isArray(args)?{...args,measure:intent}:args,
- description:'Read monthly operational revenue, purchase-based costs, recorded operating expenses and management EBITDA. A current month and an earlier comparison month at one outlet also return its Finance performance zone, cost movements and reconciled EBITDA driver contributions when supported. Driver arithmetic does not establish business causation. Set both compare_year and compare_month for a different period at one named outlet, or set both to null for a single report. Use a null outlet only for a single monthly report over the authorized Reporting scope. Preserve unavailable or incomplete values. No statutory or cash metrics.',
+ explicitMeasure:prompt=>closingRequest(prompt)||costTrendIntent(prompt)||
+  /\b(?:cogs|profitability|operational financials|revenue|ebitda|opex|purchase ratio)\b/iu.test(prompt),
+ relativeComparison(args,prompt,scope){
+  if(args.measure!=='closing_stock'||!/(?:prior|previous)\s+and\s+current|opening\s+and\s+closing|上月.{0,5}本月/iu.test(prompt))return null;
+  const previous=new Date(Date.UTC(scope.year,scope.month-2,1));
+  return {year:previous.getUTCFullYear(),month:previous.getUTCMonth()+1};
+ },
+ scopeTextArguments:(args,prompt,intent)=>(Object.hasOwn(costWindows,intent)||intent==='closing_stock'||closingRequest(prompt))&&
+  args&&typeof args==='object'&&!Array.isArray(args)?{...args,measure:closingRequest(prompt)?'closing_stock':intent}:args,
+ description:'Read monthly operational revenue, purchase-based costs, recorded operating expenses and management EBITDA. A current month and an earlier comparison month at one outlet also return its Finance performance zone, cost movements and reconciled EBITDA driver contributions when supported. Driver arithmetic does not establish business causation. Set both compare_year and compare_month for a different period at one named outlet, or set both to null for a single report. Use a null outlet only for a single monthly report over the authorized Reporting scope. Preserve unavailable or incomplete values. This is purchase-based COGS. The published closing stock mode supplies separate inventory evidence; inventory-adjusted COGS is not a reported measure. No statutory or cash metrics.',
  properties:{outlet_id:{...uuid,nullable:true},year,month,compare_year:{...year,nullable:true},compare_month:{...month,nullable:true},
   measure:{type:'string',enum:['financials','closing_stock',...Object.keys(costWindows)],description:'Use cost_trend_6m or cost_trend_12m for one named outlet and consecutive calendar months ending at year/month. Returns purchase-based COGS and recorded OPEX in MYR; missing values and unclassified labour stay unavailable. Set both comparisons to null. Use closing_stock for published valuation and item coverage; otherwise financials.'}},
  normalizeArguments:args=>args&&typeof args==='object'&&!Array.isArray(args)
@@ -118,6 +136,22 @@ export const reportRead=readContract({
   return {report,comparison_report,analysis:compareOperationalReports(report,comparison_report)};
  },
  project:data=>({...data,limitations:'Operational reporting only. Preserve missing/partial source indicators. A comparison needs recorded values from both periods; missing data is not zero.'}),
+ formatEvidence(e,prompt=''){
+  if(!e.report)return null;
+  const zh=/\p{Script=Han}/u.test(prompt),ms=!zh&&/\b(?:kos|bulan|cawangan)\b/iu.test(prompt);
+  const labels=zh?['营收','采购口径成本','已记录运营费用','管理口径 EBITDA']:
+   ms?['Hasil','Kos berasaskan belian','Belanja operasi direkod','EBITDA pengurusan']:
+   ['Revenue','Purchase-based cost','Recorded operating expenses','Management EBITDA'];
+  const missing=zh?'无可用数据':ms?'tiada data':'unavailable';
+  const money=new Intl.NumberFormat('en-MY',{style:'currency',currency:'MYR',minimumFractionDigits:2});
+  return [e.comparison_report,e.report].filter(Boolean).map(report=>{
+   const values=Object.keys(financialMeasures).map((key,index)=>{
+    const value=report.financials?.[key];
+    return labels[index]+' '+(value?.presence==='present'&&Number.isFinite(value.amount)?money.format(value.amount):missing);
+   });
+   return report.outlet.name+' · '+reportMonth(report)+' — '+values.join(', ')+'.';
+  }).join('\n');
+ },
  format(e,prompt='',options={}){
   if(e.cost_trend)return formatCostTrend(e.cost_trend,prompt,options);
   if(!e.closing_stock)return null;

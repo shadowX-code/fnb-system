@@ -1,0 +1,266 @@
+import {AssistantError} from '../_shared/assistantError.js';
+import {entityKey,namedOutlets,outletDirectory,readBrandContext} from '../_shared/assistant/entityResolution.js';
+import {malaysiaPeriod} from '../_shared/restaurant/assistantBusinessPeriod.js';
+import {correctedOutletWording,outcomeFor} from './businessQuery.js';
+
+const reference=/\b(?:same|that|those|there|previous|follow[- ]?up|you (?:found|reported|mentioned)|dig (?:deeper|into)|drill (?:down|into)|break (?:it|that) down|what (?:drove|about)|compar\w* (?:with|against|to)|go (?:deeper|further)|yang sama|tadi)\b|刚才|剛才|上述|同一|这个|這個|那个|那個|那家/iu;
+export const isScopeFollowUp=prompt=>reference.test(prompt||'');
+const allOutlets=/\b(?:all|every|across)\s+(?:authorized\s+|my\s+|the\s+)*(?:outlets|branches)\b|所有门店|所有門店|semua cawangan/iu;
+const relative=/\b(?:this|current|last|previous) (?:calendar )?(?:month|year)\b|\bbulan (?:ini|lepas)\b|\btahun (?:ini|lepas)\b|本月|上[个個]?月|[这這][个個]?月|今年|去年|本年|上年/giu;
+const monthNames='january|januari|jan|february|februari|feb|march|mac|mar|april|apr|may|mei|june|jun|july|julai|jul|august|ogos|aug|september|sept|sep|october|oktober|oct|november|nov|december|disember|dec';
+const months=Object.fromEntries(['jan januari','feb februari','mar mac','apr','may mei','jun','jul','aug ogo','sep','oct okt','nov','dec dis'].flatMap((names,i)=>names.split(' ').map(name=>[name,i+1])));
+const dateParts=(year,month,day)=>[year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
+const period=(year,month)=>month?{year,month,from:dateParts(year,month,1),to:dateParts(year,month,new Date(Date.UTC(year,month,0)).getUTCDate())}:{year,from:dateParts(year,1,1),to:dateParts(year,12,31)};
+const unique=(items,key)=>[...new Map(items.map(item=>[key(item),item])).values()];
+const scopeChange=/\b(?:switch to|change (?:the |my )?(?:outlet|brand|organization|period)|i meant|instead|different (?:outlet|brand|month|period))\b|更正|改[为為]|换成|換成|maksud saya/iu;
+const whole=(utterance,value)=>Boolean(value&&(' '+entityKey(utterance)+' ').includes(' '+entityKey(value)+' '));
+const unsupportedWindow=/\b(?:q[1-4]|quarter|weeks?|year to date|ytd)\b|季度|suku/iu;
+const comparison=/\b(?:compar\w*|versus|vs|between|prior\s+and|current\s+and|bandingkan)\b|对比|對比|比较|比較/iu;
+
+// Convert date wording to business calendar coordinates. A lone month name
+// uses an anchored year only when that year came from a verified read.
+function explicitPeriods(text,anchor,now){
+ const candidates=[];
+ const add=(index,value)=>candidates.push({index,...value});
+ const full=/\b(20\d\d)-(0[1-9]|1[0-2])(?:-(0[1-9]|[12]\d|3[01]))?\b|\b(20\d\d)\s*年\s*(1[0-2]|0?[1-9])\s*月/gu;
+ const named=new RegExp('\\b('+monthNames+')\\.?\\s+(20\\d\\d)\\b','giu');
+ for(const m of text.matchAll(full)){
+  const year=Number(m[1]||m[4]),month=Number(m[2]||m[5]),value=period(year,month);
+  add(m.index,m[3]?{...value,date:dateParts(year,month,Number(m[3]))}:value);
+ }
+ for(const m of text.matchAll(named))add(m.index,period(Number(m[2]),months[m[1].toLowerCase().slice(0,3)]));
+ for(const m of text.matchAll(relative)){
+  const year=/year|tahun|年/iu.test(m[0]),prior=/last|previous|lepas|上|去/iu.test(m[0]);
+  const window=malaysiaPeriod(year?(prior?'previous_year':'year'):(prior?'previous_month':'month'),now);
+  add(m.index,{...window,...year?{}:{month:Number(window.from.slice(5,7))}});
+ }
+ if(!candidates.length)for(const m of text.matchAll(/\b20\d\d\b/gu))add(m.index,period(Number(m[0])));
+ if(anchor?.year){
+  const namedOnly=new RegExp('\\b('+monthNames+')\\b(?!\\.?\\s+20\\d\\d)','giu');
+  for(const m of text.matchAll(namedOnly))if(m[0].toLowerCase()!=='may'||/\bin\s*$/iu.test(text.slice(0,m.index)))
+   add(m.index,period(anchor.year,months[m[1].toLowerCase().slice(0,3)]));
+ }
+ return unique(candidates.sort((a,b)=>a.index-b.index),row=>row.date||row.from);
+}
+
+function evidencePeriod(evidence){
+ const s=evidence.resolved_scope||evidence.requested_scope||{};
+ if(s.period?.from&&s.period?.to)return s.period;
+ const raw=evidence.report?.period||evidence.closing_stock?.period||s;
+ if(Number.isInteger(raw.year)&&Number.isInteger(raw.month))return period(raw.year,raw.month);
+ if(typeof raw.month==='string'&&/^20\d\d-\d\d-01$/u.test(raw.month)){
+  const year=Number(raw.month.slice(0,4));
+  const yearWide=raw.mode?.endsWith('_year')||raw.mode==='supplier_totals';
+  return period(year,yearWide?null:Number(raw.month.slice(5,7)));
+ }
+ if(raw.from&&raw.to)return {from:raw.from,to:raw.to,year:Number(raw.from.slice(0,4))};
+ if(Number.isInteger(raw.year))return period(raw.year);
+ return null;
+}
+
+function referencedMonth(prompt,evidence,base){
+ if(!base||base.month||!base.year||!Array.isArray(evidence.monthly_totals)||
+  !/\b(?:same|that|highest[- ]cost|highest|largest|top|you found)\b.{0,24}\bmonth\b|\bmonth\b.{0,24}\byou found\b|那[个個]?月|最高.{0,8}月/iu.test(prompt))return base;
+ if(evidence.aggregate_complete!==true)return null;
+ const months=evidence.monthly_totals.filter(row=>Number.isInteger(row.month)&&Number.isFinite(row.amount));
+ if(months.length===1)return period(base.year,months[0].month);
+ if(/\b(?:highest|largest|top)\b|最高/iu.test(prompt)){
+  const highest=months.filter(row=>row.amount===Math.max(...months.map(r=>r.amount)));
+  if(highest.length===1)return period(base.year,highest[0].month);
+ }
+ return null;
+}
+
+function previousScope(history,prompt){
+ const turns=history?.turns||[];
+ for(const turn of turns.slice(-8).toReversed()){
+  if(turn.scope_withheld||turn.evidence?.investigation?.scope_blocked)return null;
+  if(scopeChange.test(turn.prompt||'')&&(turn.state!=='completed'||turn.tool_state==='failed'||!turn.evidence))return null;
+  const entries=(turn.evidence?.items||[turn.evidence]).filter(e=>e?.capability&&e.requested_scope&&
+   !e.no_evidence&&!e.not_business_evidence&&!e.error&&['SUCCESS','MISSING_DATA','NO_MATCH'].includes(outcomeFor(e)));
+  if(!entries.length)continue;
+  const outlet=unique(entries.flatMap(e=>{
+   const row=e.resolved_scope?.outlet||e.outlet||e.report?.outlet||e.closing_stock?.outlet||e.cost_trend?.outlet;
+   return row?.id?[row]:[];
+  }),row=>row.id);
+  const brands=unique(entries.flatMap(e=>{
+   const s=e.resolved_scope||e.requested_scope;
+   const row=s.brand||e.knowledge?.scope||s;
+   const id=row.brand_id||row.id;
+   const org=row.organization_id||s.organization_id;
+   return id&&org?[{id,organization_id:org}]:[];
+  }),row=>row.id);
+  const organizations=unique(entries.flatMap(e=>{
+   const id=e.resolved_scope?.organization_id||e.requested_scope.organization_id||e.knowledge?.scope?.organization_id;
+   return id?[{id}]:[];
+  }),row=>row.id);
+  const periods=unique(entries.flatMap(e=>{
+   const value=referencedMonth(prompt,e,evidencePeriod(e));return value?[value]:[];
+  }),row=>row.from+'|'+row.to);
+  const owner=unique(entries,row=>row.capability);
+  const measures=unique(entries.flatMap(e=>{
+   const metric=e.resolved_scope?.measure||e.requested_scope?.measure;
+   return metric?[{metric}]:[];
+  }),row=>row.metric);
+  return {outlets:outlet,brands,organizations,periods,owner:owner.length===1?owner[0].capability:null,
+   measure:measures.length===1&&owner.length===1?measures[0].metric:null,periodUnresolved:!periods.length&&entries.some(evidencePeriod)};
+ }
+ return null;
+}
+
+function namedBrands(rows,text){
+ return rows.filter(row=>whole(text,row.name)||whole(text,row.code)||whole(text,row.id));
+}
+const supports=(properties,key)=>Object.hasOwn(properties,key);
+const needsPeriod=(props,args)=>['from','to','year','month'].some(key=>props[key]&&
+ (!Array.isArray(props[key].type)||!props[key].type.includes('null')||args[key]!=null));
+
+// A turn only proposes scope. The operation must still pass its own current
+// human authorization and source validation on every read.
+export function createInvestigationScope(prompt,{history,caller,signal,now=new Date()}){
+ const wording=correctedOutletWording(prompt);
+ const follow=isScopeFollowUp(wording);
+ let saved,outlets,brands;
+ const prior=()=>saved??=Promise.resolve(history?.()).then(snapshot=>previousScope(snapshot,wording));
+ const outletRows=()=>outlets??=outletDirectory(caller,signal);
+ const brandContext=()=>brands??=readBrandContext(caller,signal,{organizationNames:true});
+ const describe=async()=>{
+  const scope=await prior();
+  if(!scope)return null;
+  const {outlets,brands,organizations,periods,owner,measure}=scope;
+  return {outlets:outlets.map(({name,code})=>({name,code})),brands:brands.length,organizations:organizations.length,
+   periods:periods.map(({from,to})=>({from,to})),owner,measure};
+ };
+ return {
+  describe,
+  async missingOutlets(evidence){
+   if(!outlets||!evidence.length)return [];
+   const requested=namedOutlets(await outlets,wording);
+   if(requested.length<2)return [];
+   const covered=new Set(evidence.flatMap(item=>[
+    item.resolved_scope?.outlet?.id,item.report?.outlet?.id,item.outlet?.id,
+    ...(item.by_outlet||[]).map(row=>row.outlet?.id),
+   ]).filter(Boolean));
+   return covered.size?requested.filter(row=>!covered.has(row.id)).map(row=>row.name):[];
+  },
+  async bind(operation,args,text=wording,{preset=false,hasPlan=false,currentEvidence=[]}={}){
+   const properties=operation.tool.parameters.properties;
+   const result={...args};
+   const current=currentEvidence.length?previousScope({turns:[{evidence:{items:currentEvidence}}]},text):null;
+   const scope=current?.owner&&!(await prior())?current:await prior();
+   const onePeriod=scope?.periods.length===1?scope.periods[0]:null;
+   let resolved={};
+   if(properties.outlet_id&&!preset){
+    const directory=await outletRows();
+    const named=namedOutlets(directory,text);
+    const priorOutlets=scope?.outlets.filter(prev=>directory.some(row=>row.id===prev.id))||[];
+    const proposed=directory.find(row=>row.id===result.outlet_id||
+     result.outlet_name&&[row.name,row.code].some(value=>entityKey(value)===entityKey(result.outlet_name)));
+    const chosen=named.length===1?named[0]:named.find(row=>row.id===proposed?.id)||
+     (!named.length&&proposed&&whole(text,proposed.id)?proposed:null);
+    if(!proposed&&result.outlet_name&&whole(text,result.outlet_name)&&named.length)
+     throw new AssistantError('entity_unresolved',409);
+    const sameOutlet=/\b(?:same|that|this) (?:outlet|branch)\b|同一家|同一门店|同一門店|cawangan yang sama/iu.test(text);
+    const changed=!sameOutlet&&(scopeChange.test(text)||correctedOutletWording(prompt)!==String(prompt||'').trim())||
+     result.outlet_name&&whole(text,result.outlet_name)||result.outlet_id&&whole(text,result.outlet_id);
+    if(allOutlets.test(text)&&!named.length){
+     if(!properties.outlet_id.type.includes('null'))throw new AssistantError('entity_scope_required',409);
+     result.outlet_id=null;
+     if(supports(properties,'outlet_name'))result.outlet_name=null;
+     else delete result.outlet_name;
+     if(supports(properties,'outlet_scope')){result.outlet_scope='each_outlet';result.outlet_names=[];}
+    }else if(chosen||!named.length&&!changed&&priorOutlets.length===1){
+     const outlet=chosen||priorOutlets[0];
+     result.outlet_id=outlet.id;
+     if(supports(properties,'outlet_name'))result.outlet_name=null;
+     else delete result.outlet_name;
+     resolved.outlet=outlet;
+    }else if(named.length||scope?.outlets.length&&!allOutlets.test(text)){
+     throw new AssistantError('entity_scope_required',409);
+    }else if(result.outlet_id||result.outlet_name){
+     // An exact current utterance name still goes through the owning resolver.
+     if(!result.outlet_name||!whole(text,result.outlet_name))throw new AssistantError('entity_unresolved',409);
+    }else if(!allOutlets.test(text)&&!(hasPlan&&result.outlet_scope==='each_outlet')&&operation.kind==='READ'){
+     throw new AssistantError('entity_scope_required',409);
+    }
+   }
+   if((properties.brand_id||properties.organization_id)&&!preset){
+    const directory=await brandContext();
+    const named=namedBrands(directory.brands,text);
+    const explicitOrg=directory.organizations.find(row=>whole(text,row.id)||whole(text,row.name));
+    const matchingBrand=named.find(row=>row.id===result.brand_id)||named.find(row=>entityKey(row.name)===entityKey(result.brand_name));
+    const explicitBrand=result.brand_name&&whole(text,result.brand_name)||result.brand_id&&whole(text,result.brand_id);
+    const brand=named.length===1?named[0]:matchingBrand||
+     (!named.length&&!explicitOrg&&!explicitBrand&&!scopeChange.test(text)&&scope?.brands.length===1?directory.brands.find(row=>row.id===scope.brands[0].id):null);
+    if(properties.brand_id){
+     if(!brand||explicitOrg&&brand.organization_id!==explicitOrg.id)throw new AssistantError(named.length>1?'entity_ambiguous':'entity_unresolved',409);
+     result.brand_id=brand.id;
+     if(supports(properties,'brand_name'))result.brand_name=null;
+     else delete result.brand_name;
+     resolved.brand={id:brand.id,name:brand.name,organization_id:brand.organization_id};
+    }
+    if(properties.organization_id){
+     const organization=explicitOrg?.id||brand?.organization_id||
+      (!scopeChange.test(text)&&scope?.organizations.length===1&&directory.organizations.some(row=>row.id===scope.organizations[0].id)?scope.organizations[0].id:null);
+     if(!organization)throw new AssistantError('entity_scope_required',409);
+     result.organization_id=organization;
+     resolved.organization_id=organization;
+    }
+   }
+   const explicit=!preset?explicitPeriods(text,onePeriod,now):[];
+   if(!preset&&(needsPeriod(properties,result)||explicit.length&&['year','month','from','to'].some(key=>properties[key])||
+    properties.from&&properties.to&&follow&&onePeriod)){
+    if(unsupportedWindow.test(text)&&!explicit.some(row=>row.date))throw new AssistantError('period_scope_required',409);
+    const explicitMonths=explicit.filter(row=>row.month);
+    const dateRange=explicit.filter(row=>row.date);
+    const monthly=properties.month&&(properties.month.type==='number'||Array.isArray(properties.month.type)&&properties.month.type.includes('number'));
+    const inferredCurrentYear=!follow&&!explicit.length&&result.mode?.endsWith('_year')&&
+     /\b(?:current|latest|most recent|monthly|by month|each month)\b|按月|逐月|bulanan/iu.test(text);
+    const available=explicit.length?explicit:inferredCurrentYear?[malaysiaPeriod('year',now)]:scope?.periods||[];
+    const selected=available.length===1?available[0]:null;
+    if(properties.from&&properties.to&&dateRange.length&&dateRange.length<=2){
+     if(dateRange.length===1&&/\b(?:from|since|until|through|before|after)\s+20\d\d-/iu.test(text))
+      throw new AssistantError('period_scope_required',409);
+     result.from=dateRange[0].date;
+     result.to=dateRange.at(-1).date;
+     resolved.period={from:result.from,to:result.to,year:Number(result.from.slice(0,4))};
+    }else if(monthly&&explicitMonths.length===2&&properties.compare_month){
+     const [before,after]=explicitMonths.toSorted((a,b)=>a.from.localeCompare(b.from));
+     result.year=after.year;result.month=after.month;result.compare_year=before.year;result.compare_month=before.month;
+     resolved={...resolved,period:after,comparison_period:before};
+    }else if(available.length>1&&!selected){
+     throw new AssistantError('period_scope_required',409);
+    }else if(selected){
+     if(properties.year)result.year=selected.year;
+     if(monthly){
+      if(!selected.month)throw new AssistantError('period_scope_required',409);
+      result.month=selected.month;
+      if(properties.compare_month){
+       const comparison=operation.relativeComparison?.(result,text,selected);
+       result.compare_month=comparison?.month??null;
+       result.compare_year=comparison?.year??null;
+       if(comparison)resolved.comparison_period=period(comparison.year,comparison.month);
+      }
+     }else if(properties.month){
+      if(!selected.month&&!String(result.mode||'').endsWith('_year')&&result.mode!=='supplier_totals')
+       throw new AssistantError('period_scope_required',409);
+      if(selected.month&&!comparison.test(text)&&result.mode?.endsWith('_year')&&properties.mode?.enum?.includes('supplier_month'))
+       result.mode='supplier_month';
+      result.month=selected.month?selected.from:dateParts(selected.year,1,1);
+     }
+     if(properties.from&&properties.to){result.from=selected.from;result.to=selected.to;}
+     resolved.period=selected;
+    }else if(follow||scope?.periodUnresolved||/\b(?:recent|latest|most recent)\b/iu.test(text)){
+     if(follow||result.from||result.to||result.year||result.month)throw new AssistantError('period_scope_required',409);
+    }else if(properties.outlet_id||properties.brand_id){
+     // Date coordinates invented by the provider are not business context.
+     throw new AssistantError('period_scope_required',409);
+    }
+   }
+   if(!preset&&scope?.owner===operation.id&&scope.measure&&properties.measure&&
+    !operation.explicitMeasure?.(text)&&!whole(text,String(result.measure||'').replaceAll('_',' ')))result.measure=scope.measure;
+   if(properties.measure&&result.measure!=null)resolved.measure=result.measure;
+   return {args:result,resolved};
+  },
+ };
+}

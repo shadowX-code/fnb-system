@@ -85,10 +85,14 @@ function matchOutlet(rows,value){
  return prefixes[0]||normalizedEntity(rows,value,['name','code']);
 }
 
-export async function resolveBrand(caller,name,signal){
- const {data,error}=await caller.rpc('marketing_brand_context').abortSignal(signal);
+export async function readBrandContext(caller,signal,{organizationNames=false}={}){
+ const {data,error}=await caller.rpc(organizationNames?'marketing_context':'marketing_brand_context').abortSignal(signal);
  if(error||!Array.isArray(data?.brands))throw new AssistantError(error?.code==='42501'?'business_read_denied':'business_read_unavailable',error?.code==='42501'?403:503);
- return normalizedEntity(data.brands,name,['name','code']);
+ return {...data,organizations:Array.isArray(data.organizations)?data.organizations:[]};
+}
+
+export async function resolveBrand(caller,name,signal){
+ return normalizedEntity((await readBrandContext(caller,signal)).brands,name,['name','code']);
 }
 
 export function namedOutlets(rows,prompt){

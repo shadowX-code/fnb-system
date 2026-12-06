@@ -20,7 +20,7 @@ export function businessResultForAnswer(evidence, prompt=''){
  if(!evidence||!evidence.capability||evidence.discovery_only||evidence.not_business_evidence||
     evidence.no_evidence||evidence.error||evidence.knowledge||evidence.resolution_required||
     !evidence.capability.startsWith('read_')||asksForMechanics.test(prompt))return evidence;
- const {completeness,scope,count_scope,match_scope,limitations,answer_hint,...facts}=evidence;
+ const {access_scope_proof,completeness,scope,count_scope,match_scope,limitations,answer_hint,...facts}=evidence;
  const hint=presentationText(answer_hint,prompt);
  const coverage={
   ...typeof evidence.aggregate_complete==='boolean'?{total_verified:evidence.aggregate_complete}:{},

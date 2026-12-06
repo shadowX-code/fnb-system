@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-12-06 — Native Assistant context and evidence reliability
+
+Staging Native Assistant binds verified scope across follow-ups, preserves authorized reads after incomplete synthesis, and distinguishes exact empty results from scope, query and coverage failures. Current permission and outlet/Brand visibility govern retained evidence. [Native Assistant authority](docs/architecture/trusted-authorities.md#bound-context-and-retained-evidence)
+
 ## 2026-12-04 — System-managed Production machine credentials
 
 Authorized automation can provision and rotate eligible internal machine credentials in approved stores. External provider credentials and recovery-critical keys retain owner custody. The Idamans operational email scheduler uses the new credential class. [Production custody](FEEDX_CODEX_CONTEXT.md#production-secret-custody) · [Transactional Email](docs/contracts/transactional-email.md#production-idamans-operational-worker)

@@ -5,8 +5,9 @@ import {buildAlerts,getSalesBreakdown,getMonthlyPurchaseEfficiency,getPurchaseTo
 import {followRecordedPurchases,formatSupplierPurchases,formatSupplierRanking,loadSupplierPurchases,prepareRecordedPurchases,purchaseAnswerAmounts,purchaseOutlet,purchaseOutletFields,purchasePageSize,supplierFilter,supplierPurchaseIntent,supplierPurchaseMetrics,validatePurchaseScope} from './supplierPurchases.js';
 import {buildDataHealth} from './dataHealth.js';
 // Fixed, human-RLS domain sources; no caller-selected tables, filters or columns.
+const analyticsPermissions=['sales_input.view','purchase_input.view','sales_channels.view','suppliers.view','tax_settings.view','operating_expenses.view'];
 async function requireAnalyticsAccess(caller,signal){
- for(const permission of ['sales_input.view','purchase_input.view','sales_channels.view','suppliers.view','tax_settings.view','operating_expenses.view'])await permitted(caller,permission,signal);
+ for(const permission of analyticsPermissions)await permitted(caller,permission,signal);
 }
 async function snapshot(c,a,signal){
  await requireAnalyticsAccess(c,signal);
@@ -44,7 +45,7 @@ function purchasePeriod(store,filters){
 }
 const purchaseComparisonRead=readContract({
  id:'read_purchase_comparison',module_id:'purchase-comparison',version:2,label:'Restaurant purchase comparison and monthly supplier purchases',
- permission:'purchase_comparison.view',source:'/restaurant/purchases/comparison',
+ permission:'purchase_comparison.view',retainedPermissions:analyticsPermissions,source:'/restaurant/purchases/comparison',
  scope:'One authorized Restaurant outlet and reporting year, with the original Sales Input, Purchase Input, Sales Channels, Suppliers, Tax Settings and Operating Expenses permission checks.',
  discoveryPhrases:['purchase comparison','monthly supplier purchases','annual supplier purchases','purchases by month','每月供应商采购','每個月的採購','采购对比','pembelian bulanan','belian mengikut bulan'],
  queryIntent:prompt=>supplierPurchaseIntent(prompt)==='supplier_year'?'recorded_purchases_by_month':null,
@@ -83,6 +84,6 @@ export const restaurantGapReads=[
   ['read_restaurant_alerts','alerts','alerts.view','Operational alert evidence',({store,filters})=>({source_record_count:store.salesRecords.length+store.purchaseRecords.length,...rowsEvidence(buildAlerts({...store,...filters}),['id','alert_type','severity','priority','title','description','current_value','comparison_value','percentage_change','confidence_score','created_at']),limitations:'Shared page calculation; planned special-month annotations have no persistent authority and are excluded. Two-year source window; not complete all-time risk assessment.'})],
   ['read_restaurant_data_health','data-health','data_health.view','Operational source checks',({store,filters})=>{const d=buildDataHealth(store,filters);return {warnings:d.warnings,sales_score:d.salesScore,purchase_score:d.purchaseScore,overall_score:d.overallScore,status:d.monthStatus,channel_count:d.uniqueSalesChannelCount,limitations:'Source completeness only, not financial closure. Special-month annotations excluded.'};}],
   ['read_sales_comparison','sales-comparison','sales_comparison.view','Monthly sales comparison',({store,filters})=>({months:Array.from({length:12},(_,i)=>({month:i+1,current:salesPeriod(store,filters.outletId,i+1,filters.year),previous_year:salesPeriod(store,filters.outletId,i+1,filters.year-1)})),limitations:'Canonical gross/net and deduction calculations. Missing monthly rows are not proof of zero business activity; no forecast.'})],
- ].map(([id,module_id,permission,label,project])=>readContract({interface:{queryKinds:id.includes('comparison')?['summary','period_comparison']:['summary'],authority:'shared Restaurant analytics and completeRows',aggregates:'complete_filtered_scope',pagination:'Complete count-checked fixed sources, bounded at5000 each; missing months remain unavailable.'},id,module_id,permission,label,source:'/sales-purchase',scope:information,description:label+'. '+information,properties:{outlet_id:uuid,month},outletScope:true,query:(c,a)=>({abortSignal:async signal=>({data:await snapshot(c,a,signal),error:null})}),project})),
+ ].map(([id,module_id,permission,label,project])=>readContract({interface:{queryKinds:id.includes('comparison')?['summary','period_comparison']:['summary'],authority:'shared Restaurant analytics and completeRows',aggregates:'complete_filtered_scope',pagination:'Complete count-checked fixed sources, bounded at5000 each; missing months remain unavailable.'},id,module_id,permission,retainedPermissions:analyticsPermissions,label,source:'/sales-purchase',scope:information,description:label+'. '+information,properties:{outlet_id:uuid,month},outletScope:true,query:(c,a)=>({abortSignal:async signal=>({data:await snapshot(c,a,signal),error:null})}),project})),
  purchaseComparisonRead,
 ];

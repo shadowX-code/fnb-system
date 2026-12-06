@@ -1,3 +1,4 @@
+import {createEvidenceAccess,evidenceItems} from './retainedEvidence.js';
 import {normalizeVoiceMetering} from '../_shared/assistant/voiceMetering.js';
 import {priceVoiceMetering} from './voicePricing.js';
 import {modulePolicyMembers} from './business.js';
@@ -76,7 +77,7 @@ function voiceToolFailure(error, identity, stage) {
   error instanceof AssistantError ? error.status : 503, {...identity, stage,query_outcome:failureOutcome(error.code)});
 }
 
-export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,readFactory,reserveRealtime,endVoice,registry,voiceHistory,issueVoiceTicket,traceVoice=()=>{},access={factory:false}}){
+export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,readFactory,reserveRealtime,endVoice,registry,voiceHistory,issueVoiceTicket,traceVoice=()=>{},access={factory:false},protectEvidence=false}){
  const isTool = body?.action === 'realtime_tool';
  const tool = isTool ? voiceToolOperation(body) : undefined;
  const identity = isTool ? businessToolIdentity(tool, body.arguments) : {};
@@ -94,6 +95,18 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
   throw failure;
  }
  const {action,connection_protocol,await_transcript,...args}=body;
+ const loadConfig=async()=>(await rpc('status',{})).config;
+ const evidenceAccess=protectEvidence?createEvidenceAccess({caller,access,lookup:id=>{
+  try{return assistantQuery(id);}catch{return null;}
+ },loadConfig,signal}):null;
+ const guardedTurn=async promise=>evidenceAccess?evidenceAccess.redact(await promise):promise;
+ const guardedHistory=async params=>{
+  const snapshot=await rpc('history',params);
+  return evidenceAccess?evidenceAccess.history(snapshot):snapshot;
+ };
+ if(action==='history')return guardedHistory(args);
+ if(action==='turn_status')return guardedTurn(rpc(action,args));
+
  if(action.startsWith('action_')){const {data,error}=await caller.rpc('native_assistant_action',{p_step:action.slice(7),p_payload:args}).abortSignal(signal);if(error)throw new AssistantError('action_not_authorized',403);return data;}
  if(action==='voice_usage_report'&&args.metering!==undefined){
   const priced=priceVoiceMetering(normalizeVoiceMetering(args.metering),realtimeModel,realtimeTranscriptionModel);
@@ -109,7 +122,7 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
  }
  const configResponse=await rpc(['configuration','configure','test','capability_connection','capability_test'].includes(action)?'configuration':'status',{});
  const config=configResponse.config;
- const business=createBusinessDispatcher({caller,readFactory,config,access,sessionId:args.session_id,loadConfig:async()=>(await rpc('status',{})).config});
+ const business=createBusinessDispatcher({caller,readFactory,config,access,sessionId:args.session_id,loadConfig,evidenceAccess});
  const evaluator=!!config.enabled;
  const realtime={openai:!!(evaluator&&realtimeReady(get)),grok:!!(evaluator&&grokReady(get))};
  const managed=registry&&(['configuration','status'].includes(action)||action.startsWith('realtime_'))?await registry('runtime',{}):null;
@@ -134,10 +147,10 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
    return {};
   }
   if(action==='realtime_turn'){
-   const saved=await voiceHistory(args);
+   const saved=await guardedTurn(voiceHistory(args));
    if(args.provider!=='openai'||args.step!=='input'||!saved?.voice_input_available)return saved;
    const history=async()=>{
-    const snapshot=await rpc('history',{session_id:args.session_id});
+    const snapshot=await guardedHistory({session_id:args.session_id});
     return {...snapshot,turns:(snapshot.turns||[]).filter(row=>row.seq<saved.seq)};
    };
    try{
@@ -160,7 +173,7 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
     // Use the same private conversation authority as Text. The SDK submits
     // its transcript separately, so a missing transcript never confirms scope.
     let snapshot;
-    const history=()=>snapshot??=rpc('history',{session_id:args.session_id});
+    const history=()=>snapshot??=guardedHistory({session_id:args.session_id});
     const turn=args.provider==='openai'&&args.turn_id?(await history())?.turns?.find(row=>row.request_id===args.turn_id):null;
     const priorHistory=async()=>{
      const snapshot=await history();
@@ -169,7 +182,7 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
     if(turn&&!turn.voice_input_available&&tool!=='find_business_queries')throw new AssistantError('entity_scope_required',409);
     const transcript=turn?.voice_input_available?turn.prompt:undefined;
     const execution={correctArguments:args.provider==='openai',prompt:transcript,history:priorHistory,withOutcome:true,
-     currentEvidence:turn?.evidence?.capability==='business_evidence'?turn.evidence.items:turn?.evidence?[turn.evidence]:[]};
+     currentEvidence:evidenceItems(turn?.evidence),scopeContext:transcript&&business.turnScope?.(transcript,priorHistory,signal)};
     let evidence=await business.execute(tool,args.arguments,signal,execution);
     let executed=identity.operation,plannedWording;
     // A discovery call for an exactly scoped, server-prepared READ can deliver
@@ -292,17 +305,23 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
  if(action==='respond'){
   if(!runtime.ready)throw new AssistantError(runtime.blocker||'assistant_disabled',503);
   const claim=await rpc('claim',args);
-  if(claim.state!=='running'||!claim.lease_id)return claim;
+  if(claim.state!=='running'||!claim.lease_id)return guardedTurn(claim);
   try{
    const [snapshot,{memory}]=await Promise.all([rpc('context_snapshot',{session_id:args.session_id}),rpc('memory_get',{})]);
    const query=explicitRecallQuery(claim.prompt);
    const recalled=query?await rpc('history_recall',{query,exclude_session_id:args.session_id}):{sources:[]};
    const assembled=assembleContext(snapshot,recalled.sources);
    if(assembled.summary&&JSON.stringify(assembled.summary)!==JSON.stringify(snapshot.summary))await rpc('context_summary',{session_id:args.session_id,...assembled.summary});
-   const evidenceItems=[];
+   const reads=[];
+   const saveEvidence=(tool_state,record,investigation)=>{
+    if(record&&!reads.includes(record))reads.push(record);
+    const combined=reads.length===1?{...reads[0],...investigation?{investigation}:{}}:
+     reads.length||investigation?{capability:'business_evidence',items:reads,...investigation?{investigation}:{}}:undefined;
+    return rpc('tool_record',{...args,lease_id:claim.lease_id,tool_state,...combined?{evidence:combined}:{}});
+   };
    const result=await generateText({...claim,memory,assembled},connection(config,get).key,{
     transport,signal,business,history:async()=>{
-     const history=await rpc('history',{session_id:args.session_id});
+     const history=await guardedHistory({session_id:args.session_id});
      const current=(history.turns||[]).find(row=>row.id===args.turn_id);
      return current?{...history,turns:history.turns.filter(row=>row.seq<current.seq)}:history;
     },
@@ -310,14 +329,11 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
      traceVoice('text_tool',{session_id:args.session_id,turn_id:args.turn_id,tool,
       operation:businessToolIdentity(tool,params).operation,arguments_shape:businessToolArgumentShape(tool,params),outcome,match_count,validation});
     },
-    onTool(tool_state,evidence){
-     if(evidence&&!evidenceItems.includes(evidence))evidenceItems.push(evidence);
-     const combined=evidenceItems.length===1?evidenceItems[0]:evidenceItems.length?{capability:'business_evidence',items:evidenceItems}:undefined;
-     return rpc('tool_record',{...args,lease_id:claim.lease_id,tool_state,...combined?{evidence:combined}:{}});
-    },
+    onTool:saveEvidence,
+    onInvestigation:evidenceAccess?investigation=>saveEvidence(reads.length?'completed':'failed',null,investigation):undefined,
    });
    if(signal?.aborted)throw new AssistantError('cancelled',409);
-   return await rpc('finish',{...args,lease_id:claim.lease_id,...result,context_usage:{...assembled.stats,...estimatedTextCost(claim.model,result)}});
+   return await guardedTurn(rpc('finish',{...args,lease_id:claim.lease_id,...result,context_usage:{...assembled.stats,...estimatedTextCost(claim.model,result)}}));
   }catch(error){const code=error instanceof AssistantError?error.code:'provider_unavailable';try{await rpc('finish',{...args,lease_id:claim.lease_id,error_code:code});}catch{}throw error;}
  }
  return rpc(action,args);

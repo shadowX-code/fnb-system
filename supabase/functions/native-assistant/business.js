@@ -1,3 +1,4 @@
+import {createInvestigationScope} from './investigationScope.js';
 import {resumeScopedTask} from './taskResume.js';
 import {queryDiscoveryTools,isQueryEnvelope,queryEnvelopeArguments,discoverQueries,excludeCompetingQueries,identifyReadOwner} from '../_shared/assistant/queryDiscovery.js';
 import {employeeDirectoryRead,resolveDirectoryEmployee} from '../_shared/people/employeeDirectoryRead.js';
@@ -18,7 +19,7 @@ import {peoplePlatformReads} from '../_shared/people/platformReads.js';
 import {financePlatformReads} from '../_shared/finance/platformReads.js';
 import {draftAction,captionAction} from '../_shared/marketing/draftAction.js';
 import {plannerRead} from '../_shared/marketing/plannerRead.js';
-import {reportRead} from '../_shared/finance/reportRead.js';
+import {operationalCostLimitation,reportRead} from '../_shared/finance/reportRead.js';
 import {leaveRead} from '../_shared/crew/leaveRead.js';
 import {employmentRead} from '../_shared/people/employmentRead.js';
 import {cleaningRead} from '../_shared/factory/cleaningRead.js';
@@ -97,7 +98,7 @@ const domainOf=operation=>{
  const root=operation.moduleInterface?.source?.split('/')[1];
  return ['operations','sales-purchase','inventory'].includes(root)?'restaurant':root||null;
 };
-export function createBusinessDispatcher({caller,config,access,readFactory,loadConfig,sessionId}={}){
+export function createBusinessDispatcher({caller,config,access,readFactory,loadConfig,sessionId,evidenceAccess}={}){
  const capabilities=businessCapabilities(config||{},access||{});
  const withGuide=(base,current)=>guideAvailable(current,access||{})?[...base,{id:systemGuidance.id,availability:'connected'}]:base;
  const indexed=withGuide(capabilities,config||{});
@@ -256,9 +257,11 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   preferredVoiceTools:operations.filter(operation=>operation.prepareArguments&&planFor(operation)?.tool).map(queryTool),
   analyze:evidences=>operationalAnalysis(evidences,assistantQuery),
   groundedRecommendation,
+  ...(evidenceAccess?{answerLimitation:operationalCostLimitation}:{}),
   validAnswerAmounts:(reply,evidences)=>verifiedAnswerAmounts(reply,evidences,assistantQuery),
   planGoal,
   planTurn,
+  turnScope:evidenceAccess?(prompt,history,signal)=>createInvestigationScope(prompt,{history,caller,signal}):undefined,
   measureOwner(prompt){
    const id=identifyReadOwner(queryOperations,prompt.slice(0,240));
    return id?planFor(assistantQuery(id)):null;
@@ -300,7 +303,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    const ranked=matches.length===1?matches[0]:[...matches.map(rows=>rows[0]).filter(Boolean),...matches.flat()];
    return [...new Set([...(asksWorkflow(prompt)&&guideAvailable(config||{},access||{})?[systemGuidance.id]:[]),...ranked.map(item=>item.operation)])].slice(0,2).map(id=>queryTool(assistantQuery(id)));
   },
-  async execute(id,args,signal,{correctArguments=false,excluded,prompt,history,withOutcome=false,turnPlan,currentEvidence=[]}={}){
+  async execute(id,args,signal,{correctArguments=false,excluded,prompt,history,withOutcome=false,turnPlan,currentEvidence=[],scopeContext}={}){
    if(pageRequest(prompt)){
     turnPlan=turnPlan??await planTurn(prompt,history,signal);
     if(turnPlan?.pagination_reply)return {query_outcome:turnPlan.query_outcome,answer_hint:turnPlan.pagination_reply,no_evidence:true,not_business_evidence:true};
@@ -321,8 +324,14 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
      const transcriptResult=!plan&&knownSearch&&parsed.page===1?discoveryRows(candidates,available,{search:knownSearch,page:1}):null;
      const toolResult=discoveryRows(candidates,available,plan?{search:plan.operation,page:1}:parsed);
      const useTranscript=transcriptResult&&(transcriptResult.preferred_operation||!toolResult.operations.length&&transcriptResult.operations.length);
+     const hint=!requestedUnavailable&&!useTranscript&&!toolResult.operations.length?await scopeContext?.describe():null;
+     const previous=hint?.owner&&parsed.page===1?discoveryRows(candidates,available,{search:hint.owner,page:1}):null;
+     // A prior owner may help the model search again. It is never a preferred
+     // execution for a newly requested measure with no matching declaration.
+     const contextual=previous?.operations.length?{...previous,preferred_operation:null,next_step:{kind:'select_match'},
+      instruction:'The prior source can verify its declared facts only. If it cannot answer the new ask, refine discovery or report the missing evidence.'}:null;
      const result=requestedUnavailable?unavailableDiscovery(plan,available,prompt):
-      useTranscript?{...transcriptResult,search_origin:'user_turn'}:{...toolResult,search_origin:plan?'planned_owner':'tool_search'};
+      useTranscript?{...transcriptResult,search_origin:'user_turn'}:contextual?{...contextual,search_origin:'prior_scope'}:{...toolResult,search_origin:plan?'planned_owner':'tool_search'};
      return withOutcome?{...result,query_outcome:outcomeFor(result)}:result;
     }
     id=parsed.operation;args=parsed.args;
@@ -346,6 +355,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    }
    if(operation.kind==='READ'&&typeof prompt==='string'&&operation.scopeTextArguments)args=operation.scopeTextArguments(args,prompt,plan?.intent);
    const domain=domainOf(operation);
+   let resolvedScope;
    try{
     if(args===undefined)invalidArgument('invalid_json');
     if(operation.kind==='READ'&&args&&typeof args==='object'&&!Array.isArray(args)){
@@ -355,7 +365,15 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
      if(Object.keys(args).some(key=>!Object.hasOwn(accepted,key)))invalidArgument('unexpected_field');
      if(plan?.textPage&&operation===finishedGoodsRead)args={...args,...plan.textPage.args};
      if(plan?.page||plan?.followUp)args=plan.page?.args||plan.followUp;
-     if(properties.outlet_id&&!plan?.page&&!plan?.followUp){
+     if(scopeContext){
+      await permitted(caller,operation.permission,signal);
+      const scoped=await scopeContext.bind(operation,args,correctedOutletWording(prompt),{
+       preset:Boolean(plan?.page||plan?.followUp||plan?.textPage||plan?.resumeArguments),hasPlan:Boolean(plan),currentEvidence,
+      });
+      args=scoped.args;
+      resolvedScope=scoped.resolved;
+     }
+     if(properties.outlet_id&&!plan?.page&&!plan?.followUp&&(!scopeContext||plan?.resumeArguments)){
       if(args.outlet_name!=null&&(typeof args.outlet_name!=='string'||!args.outlet_name.trim()||args.outlet_name.length>120))
        invalidArgument('unsupported_value','outlet_name');
       // Only an independently identified single-domain turn can bind a name from the whole utterance.
@@ -424,8 +442,11 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
     const evidence=await (readFactory&&id===finishedGoodsRead.id?readFactory(args,signal):operation.kind==='GUIDANCE'?operation.execute(caller,args,signal,sessionId,query=>workflowKnowledge(query,operations,
      op=>capabilityConnected(current,op.id)&&op.authorized(access||{})&&(op.knowledge?.additional_permissions||[]).every(p=>access?.permissions?.[p]===true),caller,signal,{prompt,history})):operation.execute(caller,args,signal,sessionId));
     if(operation.kind==='READ')verifyReadEvidence(operation.moduleInterface,id,evidence,normalized);
+    const scopeProof=evidenceAccess&&operation.kind==='READ'&&!evidence.no_evidence&&!evidence.not_business_evidence
+     ?await evidenceAccess.fingerprint():null;
     return withOutcome&&operation.kind!=='ACTION'?{...evidence,...operation.kind==='READ'&&!evidence.requested_scope?{requested_scope:normalized}:{},
-     query_outcome:outcomeFor(evidence),query_domain:domain}:evidence;
+     ...(Object.keys(resolvedScope||{}).length?{resolved_scope:resolvedScope}:{}),
+     ...(scopeProof?{access_scope_proof:scopeProof}:{}),query_outcome:outcomeFor(evidence),query_domain:domain}:evidence;
    }catch(error){
     if(error.code==='business_result_limit'&&['single_record_exceeds_evidence_limit','metadata_exceeds_evidence_limit'].includes(error.diagnostic?.reason))
      return {error:'business_result_limit',reason:error.diagnostic.reason,not_business_evidence:true,no_evidence:true,
@@ -440,13 +461,14 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    }
   },
   formatFollowUpAnswer(id,evidence,prompt,options){return assistantQuery(id).formatFollowUpAnswer?.(evidence,prompt,options)||null;},
+  formatPartial(id,evidence,prompt){return assistantQuery(id).formatEvidence?.(evidence,prompt)||null;},
   format(id,evidence,prompt,options){return assistantQuery(id).format?.(evidence,prompt,options)||null;},
   completeTextPage(evidence,plan){return plan?.textPage?finishedGoodsRead.completeTextPage(evidence,plan.textPage):null;},
  };
 }
 
 export async function businessAccess(caller){
- const unique=[...new Set(operations.map(o=>o.permission))];
+ const unique=[...new Set(operations.flatMap(o=>[o.permission,...o.retainedPermissions||[],...o.knowledge?.additional_permissions||[]]))];
  const {data,error}=await caller.rpc('native_assistant_permissions',{p_codes:unique});
  if(error||!data||typeof data!=='object'||Array.isArray(data))throw new AssistantError('admin_required',403);
  const permissions=Object.fromEntries(unique.map(permission=>[permission,data[permission]===true]));
