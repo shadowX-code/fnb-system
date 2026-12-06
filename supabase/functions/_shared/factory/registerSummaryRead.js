@@ -12,6 +12,10 @@ function registerSummaryRead({summaryRpc='factory_listing_summary',listing,summa
   properties:{...base.properties,mode:{type:'string',enum:['summary','count','list',...(jobDetail?['material_evidence']:[])]}},
   normalizeArguments:a=>base.normalizeArguments(a&&typeof a==='object'&&!Array.isArray(a)?{mode:'summary',...a}:a),
   ...(jobDetail?{formatEvidence:formatJobMaterialEvidence,
+   boundArguments(a){
+    const status=a.status?.trim().toLowerCase()==='all'?null:a.status;
+    return {status:status??null,...a.mode==='summary'&&(status||a.reference||a.sku||a.product||a.from||a.to)?{mode:'list'}:{}};
+   },
    independentReference:(args,prompt)=>args.mode==='material_evidence'&&args.reference&&prompt.toUpperCase().includes(args.reference.toUpperCase()),
    scopeTextArguments(args,prompt){
     const references=[...new Set(prompt.toUpperCase().match(/\bJO\d{6}-\d{3,}\b/gu)||[])];
@@ -73,4 +77,4 @@ export const jobRegisterRead=registerSummaryRead({id:'read_factory_job_summary',
  fields:['id','job_order_no','product_name','product_code','status','planned_date','due_date','manufacturing_date','batch_no','priority','finished_good_id','production_sop_id','sop_version','completed_production_id'],dateField:'planned_date',
  filters:{reference:'job_order_no',product:'product_name',sku:'product_code',status:'status'},order:[{key:'planned_date',descending:true,nullsFirst:false},{key:'id',descending:true}],
  discoveryPhrases:['production jobs','job materials','historical recipe','production usage','job BOM','historical job','job reference','material usage'],
- description:'Read the job number, product, planned and manufacturing dates and status. The date range filters the planned date. Use material_evidence with an exact job reference on page 1 for matching pinned SOP and BOM versions, ingredient quantities and linked completed production usage where each authority is available. No operators, assignments, remarks or release commands.'});
+ description:'Read the job number, product, planned and manufacturing dates and status. SKU filters the finished product only. Never use a raw ingredient SKU to infer job demand. The date range filters the planned date. Use material_evidence with an exact job reference on page 1 for matching pinned SOP and BOM versions, ingredient quantities and linked completed production usage where each authority is available. No operators, assignments, remarks or release commands.'});

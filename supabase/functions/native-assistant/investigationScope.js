@@ -258,7 +258,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    }
    if(adaptive&&properties.operational_date&&!preset){
     const exact=explicit.filter(value=>value.date);
-    const today=!explicit.length&&!unsupportedWindow.test(text)&&/\b(?:today|current|upcoming|hari ini|semasa)\b|今天|当前|即将/iu.test(text)?new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(now):null;
+    const today=!explicit.length&&!unsupportedWindow.test(text)&&/\b(?:today|current|upcoming|next (?:production )?run|hari ini|semasa)\b|今天|当前|即将/iu.test(text)?new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(now):null;
     const date=exact.length===1?exact[0].date:today;
     if(!date)throw new AssistantError('period_scope_required',409);
     result.operational_date=date;

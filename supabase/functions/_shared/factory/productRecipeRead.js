@@ -91,6 +91,9 @@ async function load(caller,a,signal){
 export const recipeVersionRead=readContract({
  id:'read_factory_recipe_versions',module_id:'factory_product_recipes',version:3,label:'Factory recipe versions and current product standards',
  queryIntent:prompt=>requestedRecipeComparison(prompt)?'current_standards_and_recorded_versions':null,
+ boundArguments(a){
+  return norm(a.status)==='all'?{status:null}:{};
+ },
  format:formatRecipeComparison,
  formatEvidence(e,prompt){
   const exact=formatRecipeComparison(e,prompt);
@@ -99,7 +102,7 @@ export const recipeVersionRead=readContract({
   const {total,by_status:s}=e.current_products;
   const scope=e.requested_scope;
   const filter=scope.status?' · '+e.total_matching+' matching '+scope.status+' '+(scope.measure==='versions'?'versions':'current standards'):'';
-  return [scope.product_name,total+' current product standards before status filtering',
+  return [scope.product_name,total+' current product standard'+(total===1?'':'s')+' before status filtering',
    s.active+' active',s.draft+' draft',s.archived+' archived'].filter(Boolean).join(' · ')+filter+'. Recipe status does not certify quality release or job readiness.';
  },
  source:'/factory/master-data/product-recipes',permission:'factory_product_recipes.view',scope:'Factory Product Recipes / BOM register under current human permission and row access.',

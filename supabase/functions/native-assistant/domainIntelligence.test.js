@@ -153,3 +153,13 @@ test('job pipeline and grouped recipe or stock counts cannot certify production 
  assert.doesNotMatch(text,/6 active/);
  assert.match(raw.formatEvidence({mode:'summary',total_scoped_materials:7,low_stock_count:1,out_of_stock_count:1}),/1 low stock.*1 out of stock.*cannot establish/);
 });
+
+test('production vocabulary exposes ingredient evidence and keeps filtered registers separate from dashboards',()=>{
+ const result=search('Could ingredient availability constrain the next run?');
+ assert(result.operations.some(r=>r.operation==='read_factory_raw_catalogue'));
+ const recipes=assistantQuery('read_factory_recipe_versions');
+ assert.deepEqual(recipes.boundArguments({status:'all'}),{status:null});
+ assert.deepEqual(recipes.boundArguments({status:'draft'}),{});
+ const jobs=assistantQuery('read_factory_job_summary');
+ assert.deepEqual(jobs.boundArguments({mode:'summary',status:'all',from:'2026-09-01',to:'2026-09-30'}),{status:null,mode:'list'});
+});
