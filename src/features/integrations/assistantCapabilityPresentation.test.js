@@ -5,10 +5,10 @@ import {reconcileBusinessModules} from './businessModuleProjection.js';
 import {capabilityInventory,filterCapabilityInventory,capabilityTableRows} from './assistantCapabilityPresentation.js';
 const operations=businessCapabilities({capability_connections:{read_factory_finished_goods:true}},{factory:true});
 it('accounts for all registry entries without counting aliases or external authorities as business modules',()=>{
- const r=reconcileBusinessModules();expect(r.entries).toHaveLength(moduleRegistry.length);expect(r.counts).toEqual({business:131,alias:12,permission:8,external:138,technical:0});
- expect(new Set(r.entries.map(e=>e.module.id)).size).toBe(moduleRegistry.length);expect(new Set(r.business.map(m=>m.id)).size).toBe(131);
+ const r=reconcileBusinessModules();expect(r.entries).toHaveLength(moduleRegistry.length);expect(r.counts).toEqual({business:137,alias:12,permission:8,external:138,technical:0});
+ expect(new Set(r.entries.map(e=>e.module.id)).size).toBe(moduleRegistry.length);expect(new Set(r.business.map(m=>m.id)).size).toBe(137);
  expect(r.unmappedExternal).toEqual(['factory_agent_mesti_review','factory_mesti_inspection']);
- const rows=capabilityInventory(operations);expect(rows).toHaveLength(131);expect(new Set(rows.flatMap(r=>r.operations).map(o=>o.id)).size).toBe(112);
+ const rows=capabilityInventory(operations);expect(rows).toHaveLength(137);expect(new Set(rows.flatMap(r=>r.operations).map(o=>o.id)).size).toBe(112);
  expect(rows.filter(r=>/^(factory|hr|restaurant)_agent_/.test(r.id)).map(r=>r.id)).toEqual(['factory_agent_programme']);
  expect(rows.find(r=>r.id==='factory_agent_programme')).toMatchObject({status:'unsupported',operations:[]});
  expect(rows.find(r=>r.id==='space_station')).toMatchObject({workspace:'space_station',status:'unsupported',operations:[]});
@@ -23,7 +23,7 @@ it('filters and collapses normalized inventory; external operations cannot becom
  const rows=capabilityInventory([...operations,{id:'external',module_id:'factory_agent_finished_goods',availability:'connected'}]);
  expect(filterCapabilityInventory(rows,{status:'connected'}).map(r=>r.id)).toEqual(['factory_finished_goods']);
  expect(filterCapabilityInventory(rows,{workspace:'platform',query:'AI Integrations'}).map(r=>r.id)).toEqual(['external_agents']);
- expect(capabilityTableRows(rows).filter(r=>!r.group)).toHaveLength(131);
+ expect(capabilityTableRows(rows).filter(r=>!r.group)).toHaveLength(137);
  expect(capabilityTableRows(rows,new Set(['workspace:factory'])).some(r=>r.id==='factory_finished_goods')).toBe(false);
 });
 

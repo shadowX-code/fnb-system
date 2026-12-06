@@ -1,54 +1,88 @@
-import {coverageLabels} from './assistantCoverageReview.js';
-import {businessWorkspaceLabels as workspaceLabels} from './businessModuleProjection.js';
 import {useMemo,useState} from 'react';
-import {ChevronRight} from 'lucide-react';
+import {ChevronRight,Layers,BookOpen,Activity,Network,TriangleAlert} from 'lucide-react';
+import {businessWorkspaceLabels as workspaceLabels} from './businessModuleProjection.js';
 import Badge from '../../components/ui/Badge.jsx';
+import AdminSummaryGrid from '../../components/ui/AdminSummaryGrid.jsx';
 import AssistantCapabilityDetail from './AssistantCapabilityDetail.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
 import AdminFilterToolbar from '../../components/layout/AdminFilterToolbar.jsx';
 import AdminSearchField from '../../components/forms/AdminSearchField.jsx';
 import SelectField from '../../components/forms/SelectField.jsx';
 import {capabilityInventory,filterCapabilityInventory,capabilityTableRows,capabilityStatuses} from './assistantCapabilityPresentation.js';
+import {governingRows,summarize,verificationLabels,gapLabels,accessLabels} from './assistantGovernance.js';
 
-const tone=status=>status==='connected'?'success':status==='partial'?'warning':'neutral';
+const defaultFilters={query:'',workspace:'all',domain:'all',status:'all',gap:'all',live:'all',access:'all'};
+const options=labels=>[{value:'all',label:'All'},...Object.entries(labels).map(([value,label])=>({value,label}))];
+const empty=<span className="text-text-secondary" aria-label="Not available">—</span>;
+function Group({row,collapsed,toggle,ready,history}){
+ const s=summarize(row.members);
+ return <button type="button" className="flex-wrap" aria-expanded={!collapsed} onClick={toggle}>
+  <ChevronRight size={15} aria-hidden="true" className={collapsed?'':'rotate-90'}/>{row.label}
+  <small className="flex flex-wrap justify-end gap-x-4 gap-y-1 max-sm:w-full max-sm:justify-start">
+   <span>{row.count} {row.count===1?'module':'modules'}</span>
+   {ready&&<><span>{s.covered} enabled</span><span>{s.measured} semantic</span>
+    <span>{history?s.live:'—'} live checks</span><span>{s.gaps} gaps</span></>}
+  </small>
+ </button>;
+}
 export default function NativeAssistantCapabilities({data,canEdit,busy,onFeature}){
- const [query,setQuery]=useState(''),[workspace,setWorkspace]=useState('all'),[domain,setDomain]=useState('all'),[status,setStatus]=useState('all'),[selected,setSelected]=useState(null),[collapsed,setCollapsed]=useState(()=>new Set(Object.keys(workspaceLabels).filter(key=>key!=='factory').map(key=>`workspace:${key}`)));
- const inventory=useMemo(()=>capabilityInventory(data.runtime.capabilities,data.runtime.guidance_sources),[data.runtime.capabilities,data.runtime.guidance_sources]);
- const filtered=filterCapabilityInventory(inventory,{query,workspace,domain,status}),rows=capabilityTableRows(filtered,collapsed);
- const domains=[...new Map(inventory.filter(row=>workspace==='all'||row.workspace===workspace).map(row=>[row.domainKey,{value:row.domainKey,label:`${row.workspaceLabel} / ${row.domain}`}])).values()];
+ const [filters,setFilters]=useState(defaultFilters),[selected,setSelected]=useState(null);
+ const [collapsed,setCollapsed]=useState(()=>new Set(Object.keys(workspaceLabels).filter(key=>key!=='factory').map(key=>'workspace:'+key)));
+ const {capabilities,guidance_sources,coverage}=data.runtime;
+ const available=Array.isArray(capabilities),ready=available&&!!coverage?.details,history=ready&&coverage.historyAvailable;
+ const inventory=useMemo(()=>governingRows(capabilityInventory(capabilities||[],guidance_sources),coverage,available),[capabilities,guidance_sources,coverage,available]);
+ const filtered=filterCapabilityInventory(inventory,filters),rows=capabilityTableRows(filtered,collapsed),s=summarize(inventory);
+ const domains=Object.fromEntries(inventory.filter(row=>filters.workspace==='all'||row.workspace===filters.workspace).map(row=>[row.domainKey,row.workspaceLabel+' / '+row.domain]));
  const actionOwners=inventory.filter(row=>row.operations.some(o=>o.kind==='ACTION'&&o.module_id===row.id));
- const registered=inventory.flatMap(row=>row.operations.filter(operation=>operation.module_id===row.id));
- const enabledReads=registered.filter(o=>o.kind==='READ'&&o.connection_enabled===true).length;
- const actions=registered.filter(o=>o.kind==='ACTION');
- const readyActions=actions.filter(o=>o.connection_enabled===true&&o.ai_execution_enabled===true).length;
- const clear=()=>{setQuery('');setWorkspace('all');setDomain('all');setStatus('all');};
- const activeFilters=[...(query?[{key:'query',label:'Search',value:query,onRemove:()=>setQuery('')}]:[]),...(workspace!=='all'?[{key:'workspace',label:'Workspace',value:workspaceLabels[workspace],onRemove:()=>{setWorkspace('all');setDomain('all');}}]:[]),...(domain!=='all'?[{key:'domain',label:'Domain',value:domains.find(item=>item.value===domain)?.label,onRemove:()=>setDomain('all')}]:[]),...(status!=='all'?[{key:'status',label:'AI access',value:capabilityStatuses[status],onRemove:()=>setStatus('all')}]:[])];
+ const actions=actionOwners.flatMap(row=>row.operations.filter(o=>o.kind==='ACTION'));
+ const readyActions=actions.filter(o=>o.connection_enabled&&o.ai_execution_enabled).length;
+ const fields=[['workspace','Workspace',workspaceLabels],['domain','Domain',domains],['status','AI access',capabilityStatuses],
+  ['gap','Coverage gap',gapLabels],['live','Live verification',verificationLabels],['access','Your access',accessLabels]];
+ const change=(key,value)=>{if(value!==defaultFilters[key])setCollapsed(new Set());setFilters(prev=>({...prev,[key]:value,...key==='workspace'?{domain:'all'}:{}}));};
+ const activeFilters=[['query','Search',{}],...fields].flatMap(([key,label,labels])=>filters[key]!==defaultFilters[key]?
+  [{key,label,value:labels[filters[key]]||filters[key],onRemove:()=>change(key,defaultFilters[key])}]:[]);
+ const cards=[
+  {label:'Business modules',value:s.modules,icon:Layers,helper:available?s.reads+' registered READs':'Registry only'},
+  {label:'Enabled modules',value:available?s.covered:'—',icon:Network,helper:available?s.enabledReads+' READ policies enabled':'Policy unavailable'},
+  {label:'Semantic coverage',value:ready?s.measured:'—',icon:BookOpen,helper:ready?s.linked+' linked modules':'Definitions unavailable'},
+  {label:'Live verification',value:history?s.live:'—',icon:Activity,helper:history?s.tested+' modules tested · 30 days':'History unavailable'},
+  {label:'Material gaps',value:available?s.gaps:'—',icon:TriangleAlert,tone:'warning',helper:'No enabled READ · applicable'},
+ ];
+ const shown=(r,value)=>!r.known?'Unknown':value||empty;
  const columns=[
-  {key:'label',header:'Module',render:row=><span className="block pl-6 font-medium max-sm:pl-0">{row.label}<small className="block text-xs font-normal text-text-secondary">{coverageLabels[row.coverage.classification]} READ coverage{row.sources.length>0&&' · Knowledge'}</small></span>},
-  {key:'read',header:'READ',width:100,className:'max-[700px]:!w-auto',render:row=>{
-   const total=row.operations.filter(operation=>operation.kind==='READ').length;
-   if(!total)return <span aria-label="Not supported" className="text-text-secondary">—</span>;
-   if(!row.sharedReadCount)return total;
-   const direct=total-row.sharedReadCount;
-   return <span className="text-xs">{direct>0&&`${direct} direct · `}{row.sharedReadCount} shared</span>;
-  }},
-  {key:'action',header:'ACTION',width:80,render:row=>row.operations.filter(operation=>operation.kind==='ACTION').length||<span aria-label="Not supported" className="text-text-secondary">—</span>},
-  {key:'status',header:'AI access',width:190,className:'max-[700px]:!w-auto',render:row=><Badge tone={tone(row.status)} className="whitespace-normal">{row.statusLabel}</Badge>},
-  {key:'manage',header:'Manage',width:95,render:row=><button className="btn-secondary min-h-10" type="button" aria-label={`Manage ${row.label}`} onClick={()=>setSelected(row.id)}>Manage</button>},
+  {key:'label',header:'Module',render:r=><span className="block min-w-0 whitespace-normal pl-4 font-medium max-sm:pl-0">{r.label}</span>},
+  {key:'read',header:'READ',render:r=>r.reads.length?<span title="Enabled / registered">{r.enabled.length}/{r.reads.length}{r.sharedReadCount>0&&<small className="block text-text-secondary">Shared</small>}</span>:empty},
+  {key:'knowledge',header:'Knowledge',render:r=>shown(r,r.docs?'Source':r.guide?'Guide':null)},
+  {key:'semantics',header:'Semantics',render:r=>shown(r,r.measured?'Defined':null)},
+  {key:'analysis',header:'Analysis',render:r=>shown(r,r.analysis?'Defined':r.enabled.length?'Basic':null)},
+  {key:'linked',header:'Cross-domain',render:r=>shown(r,r.related.length||null)},
+  {key:'action',header:'ACTION',render:r=>r.operations.filter(o=>o.kind==='ACTION').length||empty},
+  {key:'status',header:'AI access',render:r=><><Badge tone={r.status==='connected'?'success':r.status==='partial'?'warning':'neutral'}>{!available?'Unknown':r.gaps.includes('excluded')?'N/A':capabilityStatuses[r.status]}</Badge>
+   {r.enabled.length>0&&<small className="block text-text-secondary">{accessLabels[r.access]}</small>}</>},
+  {key:'live',header:'Live verification',render:r=>!r.authorized.length?empty:<Badge tone={r.live==='checked'?'info':['limited','failed'].includes(r.live)?'warning':'neutral'}>{verificationLabels[r.live]}</Badge>},
+  {key:'manage',header:'Manage',render:r=><button className="btn-secondary min-h-10" type="button" aria-label={'Manage '+r.label} onClick={()=>setSelected(r.id)}>Manage</button>},
  ];
  const selectedRow=inventory.find(row=>row.id===selected);
  return <section className="space-y-3" aria-label="AI Capabilities">
+  <AdminSummaryGrid items={cards} variant="compact" mobileColumns={2} ariaLabel="Platform intelligence coverage"/>
   <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
    <h3 className="text-sm font-semibold">AI access policies</h3>
-   {Array.isArray(data.runtime.capabilities)&&<div className="flex flex-wrap items-center gap-x-3 text-xs">
-    <p className="text-text-secondary" aria-label="Registered capability coverage">{enabledReads} enabled READ · {readyActions} of {actions.length} ACTION policies ready</p>
+   {available&&<div className="flex flex-wrap items-center gap-x-3 text-xs text-text-secondary">
+    <p>{s.allowedReads} READs authorized for you</p>
+    <p aria-label="Registered capability coverage">{s.enabledReads} enabled READ · {readyActions} of {actions.length} ACTION policies ready</p>
     {actionOwners.map(row=><button key={row.id} type="button" className="min-h-10 font-medium text-primary-ink underline underline-offset-4" onClick={()=>setSelected(row.id)}>{row.label} actions</button>)}
    </div>}
   </div>
-  <AdminFilterToolbar compact denseFields presentation="inline" search={<AdminSearchField label="Search modules" value={query} onChange={setQuery} placeholder="Module, domain or capability"/>} filters={<><SelectField label="Workspace" value={workspace} onChange={value=>{setWorkspace(value);setDomain('all');}} options={[{value:'all',label:'All'},...Object.entries(workspaceLabels).map(([value,label])=>({value,label}))]}/><SelectField label="Domain" value={domain} onChange={setDomain} options={[{value:'all',label:'All'},...domains]}/><SelectField label="AI access" value={status} onChange={setStatus} options={[{value:'all',label:'All'},...Object.entries(capabilityStatuses).map(([value,label])=>({value,label}))]}/></>} activeFilters={activeFilters} onClear={clear}/>
-  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary"><p role="status">{filtered.length} of {inventory.length} business modules · {new Set(inventory.map(row=>row.workspace)).size} ownership groups · {new Set(inventory.map(row=>row.domainKey)).size} domains</p><div className="flex gap-3"><button type="button" className="min-h-10 hover:text-primary-ink focus-visible:outline" onClick={()=>setCollapsed(new Set())}>Expand all</button><button type="button" className="min-h-10 hover:text-primary-ink focus-visible:outline" onClick={()=>setCollapsed(new Set(inventory.map(row=>`workspace:${row.workspace}`)))}>Collapse all</button></div></div>
-  {!Array.isArray(data.runtime.capabilities)&&<p role="status" className="text-sm text-text-secondary">AI access policies are unavailable. Refresh before changing access.</p>}
-  {!filtered.length?<p className="py-6 text-sm text-text-secondary">No modules match these filters.</p>:<DataTable columns={columns} rows={rows} getRowKey={row=>row.id} density="compact" minWidth={600} mobileLayout="compact" getRowClassName={()=>'bg-surface'} renderGroupRow={row=>row.group?{level:row.group,content:<button type="button" aria-expanded={!collapsed.has(row.id)} onClick={()=>setCollapsed(previous=>{const next=new Set(previous);next.has(row.id)?next.delete(row.id):next.add(row.id);return next;})}><ChevronRight size={15} aria-hidden="true" className={collapsed.has(row.id)?'':'rotate-90'}/>{row.label}<small>{row.count} modules</small></button>}:null}/>}
+  <AdminFilterToolbar compact denseFields presentation="inline" search={<AdminSearchField label="Search modules" value={filters.query} onChange={v=>change('query',v)} placeholder="Module, domain or capability"/>}
+   filters={<>{fields.map(([key,label,labels])=><SelectField key={key} label={label} value={filters[key]} onChange={v=>change(key,v)} options={options(labels)}/>)}</>}
+   activeFilters={activeFilters} onClear={()=>setFilters(defaultFilters)}/>
+  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
+   <p role="status">{filtered.length} of {s.modules} business modules · READ shows enabled / registered · Live checks cover your reads, not answer accuracy.</p>
+   <div className="flex gap-3"><button type="button" className="min-h-10 hover:text-primary-ink focus-visible:outline" onClick={()=>setCollapsed(new Set())}>Expand all</button>
+   <button type="button" className="min-h-10 hover:text-primary-ink focus-visible:outline" onClick={()=>setCollapsed(new Set(inventory.map(row=>'workspace:'+row.workspace)))}>Collapse all</button></div>
+  </div>
+  {!available&&<p role="status" className="text-sm text-text-secondary">AI access policies are unavailable. Refresh before changing access.</p>}
+  {!filtered.length?<p className="py-6 text-sm text-text-secondary">No modules match these filters.</p>:<DataTable columns={columns} rows={rows} getRowKey={row=>row.id} density="compact" minWidth={1140} mobileLayout="stack" getRowClassName={()=>'bg-surface'} renderGroupRow={row=>row.group?{level:row.group,content:<Group row={row} ready={ready} history={history} collapsed={collapsed.has(row.id)} toggle={()=>setCollapsed(previous=>{const next=new Set(previous);next.has(row.id)?next.delete(row.id):next.add(row.id);return next;})}/>}:null}/>}
   {selectedRow&&<AssistantCapabilityDetail key={selectedRow.id} row={selectedRow} onSelect={setSelected} data={data} canEdit={canEdit} busy={busy} onFeature={onFeature} onClose={()=>setSelected(null)}/>}
  </section>;
 }

@@ -450,3 +450,13 @@ Extend the existing owner READ, its projection, discoverable terms, semantics an
 Review the module mapping and canonical guidance, update the interface alignment snapshot after review, and test authorized use, denial, stale scope, insufficient coverage and live analysis independently. Coverage evidence separates data, documents, metric meaning, supported analysis and live answer quality. An enabled or shared route alone establishes none of the latter.
 
 Owners can opt into `populationSummary` when a current scoped summary is safe without an inferred outlet, Brand or date. Only connected, authorized summaries enter the company-wide selection. Named day ranges bind both endpoints. A current-only mode can decline a period filter via `acceptsPeriod`, keeping a dated check separate. A populated summary with zero projected detail rows is not an empty query.
+
+### Native Assistant coverage and scheduled evidence
+
+AI Integrations → Native Assistant → AI Capabilities joins the business module projection to the existing READ/ACTION registry. Only the owner changes policy. Shared consumers contribute to module counts but a contract contributes once to each aggregate. Enabled, authorized, measured, linked and observed are independent. A material access gap means an applicable module has no enabled READ. Guidance, metric, analysis and relationship filters expose narrower gaps. A declared relationship describes a possible check, never proof that records share a key or that the caller can read them.
+
+Configuration alone loads domain definitions and the caller's latest metered checks. The settings RPC restricts results to the caller's most recent 250 completed metered turns with evidence in 30 days. The edge function removes observations for unavailable operations. The latest eligible operation check determines the module badge. Returned evidence, including verified zero, does not establish complete analysis, accuracy, or universal access. No prompts, identities, result values or other users' traces belong in this view.
+
+Population reviews can rank owner-declared checks on observed exceptions ahead of possible exposure. Reference positions stay bound to the current evidence. Missing inputs never supply an exception. Cash event windows, team review eligibility and skill requirements remain separate from balances, performance and personal certification.
+
+The optional monthly-review save setting `schedule_first` defers only the initial refresh to the normal scheduler. Default immediate delivery, authorization, deduplication, follow-up and pause behavior are unchanged.

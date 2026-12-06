@@ -1,3 +1,4 @@
+import {governanceCoverage} from './coverage.js';
 import {reportFreshness,reportExportAllowed} from './reportFreshness.js';
 import {createEvidenceAccess,evidenceItems} from './retainedEvidence.js';
 import {normalizeVoiceMetering} from '../_shared/assistant/voiceMetering.js';
@@ -285,7 +286,7 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
    throw error;
   }
  }
- if(action==='configuration')return {...configResponse,runtime};
+ if(action==='configuration')return {...configResponse,runtime:{...runtime,coverage:await governanceCoverage(business.capabilities,caller,signal)}};
  if(action==='status'){const usage=voiceUsage?await voiceUsage('get',{}):null;return {runtime:{...runtime,voice_policy:usage?{state:usage.state,enabled:usage.policy.enabled,maximum_seconds:usage.policy.max_seconds,daily_limit:usage.policy.per_user_daily_sessions,reset_condition:usage.reset_condition}:null}};}
  if(action==='capability_connection'){if(!configResponse.can_edit)throw new AssistantError('settings_edit_required',403);return rpc('capability_connection',args);}
  if(action==='capability_test'){

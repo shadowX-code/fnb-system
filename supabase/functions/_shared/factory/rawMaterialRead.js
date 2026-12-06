@@ -39,6 +39,13 @@ export const rawMaterialRead=readContract({
   // Null from an optional model field and an omitted search both mean no text filter.
   return {mode:a.sku?'detail':'list',page:1,sku:null,status:'all',availability:'all',sort:'name',uom:null,...a,query:a.query??''};
  },
+ reviewSignal(e){
+  const a=e.requested_scope;
+  if(!a||a.query||a.uom||a.sku||a.status==='archived'||a.availability&&a.availability!=='all')return;
+  if(![e.low_stock_count,e.out_of_stock_count].every(n=>Number.isSafeInteger(n)&&n>=0))return;
+  if(e.out_of_stock_count||e.low_stock_count)return {exception:true,
+   text:'Check '+(a.status==='active'?'active':'visible')+' materials flagged out of stock ('+e.out_of_stock_count+') or low ('+e.low_stock_count+'). Confirm active SKUs, receipts and pinned job requirements before changing production.'};
+ },
  formatEvidence(evidence,prompt=''){
   if(evidence.mode==='summary'||evidence.mode==='list'){
    const a=evidence.requested_scope||{};

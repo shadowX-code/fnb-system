@@ -518,6 +518,12 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    if(outstanding.length)reply=partial('missing_support',missingOutlets);
    const unlinked=investigation&&business.requiresQualification?.(confirmed);
    if(unlinked)reply=partial('unlinked_evidence',missingOutlets);
+   if(seed?.population_summaries?.length&&businessReplyLanguage(claim.prompt)==='en'&&!unlinked&&!outstanding.length){
+    const checks=business.reviewPriorities?.(confirmed)||[];
+    const heading='Checks to prioritize from the sources reviewed (observed exceptions first, impact unverified)';
+    const combined=[heading,...checks,reply].join('\n');
+    if(checks.length&&combined.length<=3000)reply=combined;
+   }
    const review=investigation&&(depth==='report'||continuation)?reportConclusion(reply,confirmed,business,claim.prompt):null;
    if(review&&!review.reply.includes(key))reply=review.reply;
    await metadata(reason||(unlinked?'unlinked_evidence':review?.gap?'incomplete_coverage':null));

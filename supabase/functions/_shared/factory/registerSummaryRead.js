@@ -12,6 +12,11 @@ function registerSummaryRead({summaryRpc='factory_listing_summary',listing,summa
   properties:{...base.properties,mode:{type:'string',enum:['summary','count','list',...(jobDetail?['material_evidence','open_materials']:[])]}},
   normalizeArguments:a=>base.normalizeArguments(a&&typeof a==='object'&&!Array.isArray(a)?{mode:'summary',...a}:a),
   ...(jobDetail?{formatEvidence:formatJobMaterialEvidence,
+   reviewSignal(e){
+    const n=e.summary?.in_progress;
+    if(e.requested_scope?.mode==='summary'&&Number.isSafeInteger(n)&&n>0)return {exception:false,
+     text:'Review jobs in progress ('+n+') against planned dates and saved material versions before attributing delays.'};
+   },
    boundArguments(a){
     const family=a.status?.trim().toLowerCase();
     const status=['all','open'].includes(family)?null:a.status;

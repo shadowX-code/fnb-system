@@ -101,7 +101,7 @@ function ReviewScope({ auth, outletId }) {
       {watch?.enabled && <button className="btn-secondary" type="button" disabled={busy} onClick={() => run("save", { enabled: false, revision: watch.revision, purchase_limit: watch.purchase_limit, revenue_drop: watch.revenue_drop })}>Pause reviews</button>}
     </form>}
     <div className="flex flex-wrap items-center gap-3 text-xs text-text-secondary">
-      {watch && <span>{watch.enabled ? "Active" : "Paused"} · Last check {formatDateTime(watch.last_checked)}{watch.last_outcome !== "checked" && " · Check unavailable. The latest snapshot may be out of date."}</span>}
+      {watch && <span>{watch.enabled ? "Active" : "Paused"} · Last check {formatDateTime(watch.last_checked)}{!watch.last_checked ? " · Awaiting first scheduled check" : watch.last_outcome !== "checked" && " · Check unavailable. The latest snapshot may be out of date."}</span>}
       <button className="btn-ghost" type="button" onClick={() => run("list")} disabled={busy}>Refresh history</button>
     </div>
     {data?.reviews.length > 0 && <p className="text-xs text-text-secondary">Latest 24 snapshots, newest first. Earlier versions reflect the evidence and thresholds at the time.</p>}

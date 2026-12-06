@@ -263,6 +263,17 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    return [...owners].flatMap(op=>op.supportingChecks(items.filter(e=>e.capability===op.id),items));
   },
   groundedRecommendation,
+  reviewPriorities(items){
+   // Only owner-projected observations can suggest checks. Never compare unlike counts.
+   const signals=new Map();
+   items.forEach((item,i)=>{
+    const owner=assistantQuery(item.capability);
+    const signal=owner.reviewSignal?.(item);
+    if(signal&&!signals.has(owner.id))signals.set(owner.id,{...signal,index:i+1});
+   });
+   return [...signals.values()].sort((a,b)=>Number(b.exception)-Number(a.exception)).slice(0,3)
+    .map(({text,index},i)=>(i+1)+'. '+text+' ['+index+']');
+  },
   investigationIndex(){
    // Brief owner vocabulary for broad questions. No hidden paths or schemas.
    return queryOperations.filter(op=>op.kind==='READ'&&indexed.some(c=>c.id===op.id&&c.availability==='connected'))
@@ -271,7 +282,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   investigationSources(prompt){
    const reads=queryOperations.filter(op=>op.kind==='READ'||op===systemGuidance);
    const found=discoveryRows(reads,indexed,{search:prompt.trim().slice(0,240),page:1});
-   if(!/\b(?:company[- ]wide|across (?:the |our )?(?:business|company|departments)|entire business|whole company)\b|全公司/iu.test(prompt))return found;
+   if(!/\b(?:(?:company|business|organisation|organization|enterprise)[- ]wide|across (?:all |the |our )?(?:business|company|departments|organisation|organization|teams|functions)|(?:entire|whole) (?:business|company|organisation|organization))\b|全公司/iu.test(prompt))return found;
    // Authorized owners declare a population summary that needs no inferred
    // outlet, Brand or date. The model still chooses the actual checks.
    const summaries=reads.filter(op=>op.populationSummary).flatMap(op=>

@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import {getPermissionDefinitions} from '../../../config/modules.ts';
+import AssistantCoverageDetails from './AssistantCoverageDetails.jsx';
 import Drawer from '../../components/ui/Drawer.jsx';
 import Badge from '../../components/ui/Badge.jsx';
 import {coverageLabels} from './assistantCoverageReview.js';
@@ -77,6 +78,7 @@ export default function AssistantCapabilityDetail({row,data,canEdit,busy,onFeatu
      <p className="text-xs text-text-secondary">{source.type==='system_guidance'?'Version follows the deployed Assistant guide.':'Publication and access are checked at the source on each query. Coverage depends on the selected scope.'}</p>
     </article>)}</div>
    </section>}
+   {row.reads&&<AssistantCoverageDetails row={row} runtime={data.runtime} onSelect={onSelect}/>}
    {linkedReads('Related Data',related,'policy at')}
    {!!actions.length&&<section aria-label="AI Actions" className={sectionClass}>
     <h3 className="text-sm font-semibold text-text-primary">AI Actions</h3>

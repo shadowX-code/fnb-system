@@ -36,19 +36,19 @@ export function capabilityInventory(capabilities = [],guidance = []) {
   };
  }).sort((a,b) => Object.keys(workspaceLabels).indexOf(a.workspace)-Object.keys(workspaceLabels).indexOf(b.workspace)||(moduleSectionOrder.includes(a.domain)?moduleSectionOrder.indexOf(a.domain):999)-(moduleSectionOrder.includes(b.domain)?moduleSectionOrder.indexOf(b.domain):999)||a.label.localeCompare(b.label));
 }
-export function filterCapabilityInventory(rows,{query='',workspace='all',domain='all',status='all'}={}){
+export function filterCapabilityInventory(rows,{query='',workspace='all',domain='all',status='all',gap='all',live='all',access='all'}={}){
  const term=query.trim().toLocaleLowerCase();
- return rows.filter(row=>(workspace==='all'||row.workspace===workspace)&&(domain==='all'||row.domainKey===domain)&&(status==='all'||row.status===status)&&(!term||[row.label,row.id,row.workspaceLabel,row.domain,...row.operations.map(operation=>operation.label),...row.sources.map(source=>source.authority)].join(' ').toLocaleLowerCase().includes(term)));
+ return rows.filter(row=>(workspace==='all'||row.workspace===workspace)&&(domain==='all'||row.domainKey===domain)&&(status==='all'||row.status===status)&&(gap==='all'||row.gaps?.includes(gap))&&(live==='all'||row.authorized?.length>0&&row.live===live)&&(access==='all'||row.access===access)&&(!term||[row.label,row.id,row.workspaceLabel,row.domain,...row.operations.map(operation=>operation.label),...row.sources.map(source=>source.authority)].join(' ').toLocaleLowerCase().includes(term)));
 }
 export function capabilityTableRows(inventory,collapsed=new Set()){
  const result=[];
  for(const workspace of new Set(inventory.map(row=>row.workspace))){
   const modules=inventory.filter(row=>row.workspace===workspace),id=`workspace:${workspace}`;
-  result.push({id,group:'workspace',label:modules[0].workspaceLabel,count:modules.length});
+  result.push({id,group:'workspace',label:modules[0].workspaceLabel,count:modules.length,members:modules});
   if(collapsed.has(id))continue;
   for(const domainKey of new Set(modules.map(row=>row.domainKey))){
    const children=modules.filter(row=>row.domainKey===domainKey),key=`domain:${domainKey}`;
-   result.push({id:key,group:'domain',label:children[0].domain,count:children.length});
+   result.push({id:key,group:'domain',label:children[0].domain,count:children.length,members:children});
    if(!collapsed.has(key))result.push(...children);
   }
  }

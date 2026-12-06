@@ -12,6 +12,11 @@ export const peoplePlatformReads=[
     {operation:'read_employee_compliance',role:'Compliance readiness',join:'Compare only active employees at the same authorized outlet. No applicant attribution.'}],
    limitations:'Do not predict a hiring outcome, identify applicants or infer uncovered shifts from openings alone.',
   }},
+  reviewSignal(e){
+   const n=e.requisition_status?.open,a=e.requested_scope;
+   if(Number.isSafeInteger(n)&&n>0&&a&&!a.workplace&&!a.title&&!a.status)return {exception:false,
+    text:'Match open requisitions ('+n+') to workplace staffing targets and scheduled shifts. An opening alone does not establish a shortage.'};
+  },
   records:d=>d.openings,
   decorate:(_data,_args,matched)=>({
    requisition_status:{open:matched.filter(r=>r.status==='open').length,draft:matched.filter(r=>r.status==='draft').length,
