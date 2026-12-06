@@ -1,3 +1,4 @@
+import {purchaseRecordLabels} from './purchaseRecordLabels.js';
 import {AssistantError} from '../assistantError.js';
 import {normalizedEntity,resolveOutlet} from '../assistant/entityResolution.js';
 import {invalidArgument,page,permittedOutlet,uuid} from '../assistant/readContract.js';
@@ -67,7 +68,7 @@ const money=value=>Number(value.toFixed(2));
 // A single exact-count statement prevents a truncated list from turning into a total.
 export async function loadSupplierPurchases(caller,a,outlet,yearWide,signal){
  const year=Number(a.month.slice(0,4)),month=Number(a.month.slice(5,7));
- let query=caller.from('purchase_records').select('id,outlet_id,year,month,supplier_id,amount,supplier:suppliers(name)',{count:'exact'})
+ let query=caller.from('purchase_records').select('id,outlet_id,year,month,supplier_id,category_id,amount,supplier:suppliers(name,category),category:purchase_categories(name)',{count:'exact'})
   .eq('outlet_id',outlet.id).eq('year',year);
  if(!yearWide)query=query.eq('month',month);
  const {data,count,error}=await query.order('id').limit(1000).abortSignal(signal);
@@ -89,6 +90,18 @@ export async function loadSupplierPurchases(caller,a,outlet,yearWide,signal){
  }
  const months=yearWide?Array.from({length:12},(_,index)=>index+1):[month];
  const records=a.supplier_name?selected.flatMap(group=>group.records):data;
+ // Use the Purchase Input display labels so historical fallback labels agree
+ // with the page. Do not treat a missing or RLS-hidden label as a named category.
+ const categories=new Map();
+ for(const row of records){
+  const label=purchaseRecordLabels(row).category_name.trim()||null;
+  if(!categories.has(label))categories.set(label,[]);
+  categories.get(label).push(row);
+ }
+ const category_breakdown=[...categories].map(([category_name,entries])=>({
+  category_name,entry_count:entries.length,amount:money(sumAmount(entries)),
+  supplier_fallback_count:entries.filter(r=>!r.category?.name&&r.supplier?.category).length,
+ })).sort((a,b)=>b.amount-a.amount||String(a.category_name||'').localeCompare(b.category_name||'')).slice(0,10);
  const monthly_totals=months.map(m=>{
   const entry_count=records.filter(row=>row.month===m).length;
   return {month:m,entry_count,amount:entry_count?money(getPurchaseTotal(records,outlet.id,m,year)):null};
@@ -99,16 +112,16 @@ export async function loadSupplierPurchases(caller,a,outlet,yearWide,signal){
  // The input statement's stable ID order also resolves identical amount/name ties.
  const pageSize=purchasePageSize(a),offset=(a.page-1)*pageSize,rows=supplierRows.slice(offset,offset+pageSize);
  const missing_months=monthly_totals.filter(m=>m.amount===null).map(m=>m.month);
- return {outlet,year,currency:'MYR',monthly_totals,recorded_total:records.length?money(sumAmount(records)):null,
+ return {outlet,year,currency:'MYR',category_breakdown,category_count:categories.size,category_truncated:categories.size>category_breakdown.length,monthly_totals,recorded_total:records.length?money(sumAmount(records)):null,
   match_status:records.length?'matched':'not_found',match_scope:'Recorded purchase entries in this outlet and period; no conclusion about supplier master existence.',
   entry_count:records.length,missing_months,period_complete:!missing_months.length,aggregate_complete:true,
   total_matching:supplierRows.length,page:a.page,page_size:pageSize,pageable:true,rows,returned_count:rows.length,truncated:offset+pageSize<supplierRows.length,
-  count_scope:'Monthly and period totals use all matching saved purchase entries, independent of sales entries. Months without purchase entries are unavailable. Supplier rows show recorded purchase amounts; total_matching includes an unassigned group if present. A supplier is not a purchase category; category totals are unavailable in this projection.'};
+  count_scope:'Monthly and period totals use all matching saved purchase entries, independent of sales entries. Months without purchase entries are unavailable. Supplier rows show recorded purchase amounts; total_matching includes an unassigned group if present. Category amounts group the same entries separately by display label, including supplier fallbacks and unknown labels. Top ten shown. Do not add supplier and category totals. No unit price or quantity is recorded.'};
 }
 // Return only literal monetary fields that the owning read actually observed.
 // Numeric Postgres decimals on an entry may also arrive as strings.
 export function purchaseAnswerAmounts(evidence){
- const amounts=[evidence.recorded_total,...(evidence.monthly_totals||[]).map(row=>row.amount),
+ const amounts=[evidence.recorded_total,...(evidence.category_breakdown||[]).map(row=>row.amount),...(evidence.monthly_totals||[]).map(row=>row.amount),
   ...(evidence.rows||[]).map(row=>row.amount)];
  for(const month of evidence.months||[]){
   if(month.purchase_record_count>0)amounts.push(month.recorded_purchase_amount);
@@ -123,7 +136,7 @@ export function purchaseAnswerAmounts(evidence){
 }
 
 function annualCategoryLimitation(e,prompt=''){
- if(e.requested_scope?.mode!=='supplier_year'||!/(?:\bcategor(?:y|ies)\b|\bkategori\b|分类|分類|类别|類別)/iu.test(prompt))return null;
+ if(e.category_breakdown?.some(row=>row.category_name)||e.requested_scope?.mode!=='supplier_year'||!/(?:\bcategor(?:y|ies)\b|\bkategori\b|分类|分類|类别|類別)/iu.test(prompt))return null;
  const name=e.outlet?.name||e.requested_scope.outlet_name;
  const amount=e.recorded_total==null?null:'RM '+new Intl.NumberFormat('en-MY',{minimumFractionDigits:2,maximumFractionDigits:2}).format(e.recorded_total);
  const periods=12-e.missing_months.length;
@@ -232,9 +245,14 @@ export function formatSupplierPurchases(e,prompt='',{medium='text'}={}){
  if(!entered.length)return zh?`${subject} ${period} 没有采购记录。`:ms?`Tiada pembelian direkodkan untuk ${subject} pada ${period}.`:`No purchases were recorded for ${subject} in ${period}.`;
  const total=money(e.recorded_total);
  const main=zh?`${subject} ${period}${annual?' 年全年':''}已记录的采购额为 ${total}。`:ms?`Jumlah pembelian yang direkodkan untuk ${subject} pada ${period} ialah ${total}.`:`${subject} recorded ${annual?'an annual total of ':''}${total} in purchases in ${period}.`;
- if(!annual)return main;
+ const detail=medium!=='voice'&&/categor|drivers?|spend mix|analy[sz]|investigat|purchasing performance|kategori|analisis|分析|类别|類別/iu.test(prompt);
+ const categories=detail?e.category_breakdown?.slice(0,3).map(row=>(row.category_name||(zh?'类别未知':ms?'Kategori tidak diketahui':'Unlabelled'))+' '+money(row.amount)):[];
+ const categoryText=categories?.length?[(zh?'按类别':ms?'Mengikut kategori':'By category')+' · '+categories.join(', '),
+  (e.category_count>categories.length?(zh?'仅显示前三项。':ms?'Tiga teratas sahaja.':'Top three shown. '):'')+
+  (zh?'采购记录未列单价和数量。':ms?'Harga seunit dan kuantiti tidak direkodkan.':'Unit price and quantity are unavailable in these entries.')].join(' '):'';
+ if(!annual)return [main,categoryText].filter(Boolean).join('\n');
  const list=medium!=='voice'||/\b(?:monthly|month.by.month|by month|every month|each month|bulanan|setiap bulan)\b|每个?月|每個月|按月|逐月/iu.test(prompt);
- const parts=[main];
+ const parts=[main,categoryText].filter(Boolean);
  if(medium==='voice'&&/analy[sz]e|analisis|分析/iu.test(prompt))parts.push(zh?'共 '+e.entry_count+' 条采购记录。':ms?e.entry_count+' rekod pembelian.':e.entry_count+' purchase entries.');
  if(list||/breakdown|pecahan|明细|明細|analy[sz]e|analisis|分析/iu.test(prompt))parts.push(entered.map(row=>label(row.month)+' '+money(row.amount)).join(zh?'，':', ')+(zh?'。':'.'));
  if(missing.length){
@@ -249,6 +267,7 @@ export function formatSupplierPurchases(e,prompt='',{medium='text'}={}){
 }
 
 export const supplierPurchaseMetrics={
+ category_purchases_myr:{field:'category_breakdown[].amount',unit:'MYR',definition:'Recorded purchases grouped by displayed category label, including fallback or unknown labels. Top ten across the complete matching scope.'},
  recorded_purchases_myr:{field:'recorded_total',unit:'MYR',definition:'Sum of all recorded purchase entries for the selected outlet and period, optionally narrowed to one named supplier.'},
  monthly_purchases_myr:{field:'monthly_totals[].amount',unit:'MYR',definition:'Recorded purchase total for the calendar month. No purchase entries gives null, while a saved zero amount remains zero.'},
  supplier_purchases_myr:{field:'rows[].amount',unit:'MYR',definition:'Recorded amount by supplier across the selected period. Multiple categories for a supplier contribute once each.'},

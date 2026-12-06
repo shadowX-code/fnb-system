@@ -21,8 +21,9 @@ export async function printA4Table(elements, orientation) {
   const popup = window.open("", "_blank");
   if (!popup) throw new Error("Allow pop-ups to open the print preview.");
   const { width, height } = a4Dimensions(orientation);
-  popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Finished Goods</title><style>' + A4_TABLE_STYLES + '@page{size:' + width + 'mm ' + height + 'mm;margin:0}</style></head><body>' + elements.map(e => e.outerHTML).join("") + '</body></html>');
+  popup.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Print preview</title><style>' + A4_TABLE_STYLES + '@page{size:' + width + 'mm ' + height + 'mm;margin:0}</style></head><body>' + elements.map(e => e.outerHTML).join("") + '</body></html>');
   popup.document.close();
+  popup.document.title = elements[0]?.querySelector("h3")?.textContent || "Print preview";
   await popup.document.fonts?.ready;
   popup.focus(); popup.print();
 }

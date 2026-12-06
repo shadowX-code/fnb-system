@@ -1,8 +1,10 @@
 import "../components/layout/workspace.css";
+import { navigateAdminRoute } from "../app/routeOwnership.js";
 import SystemNavigationChip from "../components/layout/SystemNavigationChip.jsx";
 import { ASSISTANT_STAGING_ALLOWED } from "../features/ai-assistant/assistantEnvironment.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeftRight, BarChart3, Bell, Bot, Boxes, Building2, CalendarDays, Check, ChevronsDownUp, ChevronsUpDown, ChevronDown, ClipboardCheck, ClipboardList, Clock3, Download, Eye, EyeOff, Factory, FileText, FlaskConical, Gauge, KeyRound, LogOut, Link2, Mail, Menu, MessageSquareText, Monitor, Moon, Orbit, PackageCheck, PackagePlus, PieChart, RefreshCw, Settings, Shield, ShieldCheck, ShoppingCart, Sparkles, Sun, Truck, UserRound, Users, Wallet, Warehouse, X } from "lucide-react";
+import { monthlyReview, reviewChanged, reviewNotifications } from "../features/reports/services/monthlyReviews.js";
 import useNotificationSound from '../components/notifications/useNotificationSound.js';
 import {NotificationSoundSettings} from '../components/notifications/NotificationSoundControls.jsx';
 import useConversationReplyCount from "../features/marketing/useConversationReplyCount.js";
@@ -236,6 +238,7 @@ function buildNotificationItems(store, auth, context = {}, readIds = new Set()) 
     .sort((a, b) => b.change - a.change)[0];
 
   const candidates = [
+    ...(context.reviewOwner === auth?.user?.id ? reviewNotifications(context.reviews || []) : []),
     ...alerts.slice(0, 6).map((alert) => ({
       id: `alert-${alert.id}`,
       type: alert.priority || "info",
@@ -981,6 +984,24 @@ export default function AppShell({ presentation = "standard", activeRoute, activ
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationTab, setNotificationTab] = useState("All");
   const [notificationContext, setNotificationContext] = useState({});
+  const [reviewInbox, setReviewInbox] = useState({});
+  useEffect(() => {
+    setReviewInbox({});
+    if (!ASSISTANT_STAGING_ALLOWED || !auth?.user?.id || !auth.session || auth.loading || auth.contextLoading || !hasPermission(auth, "reports.view")) return;
+    let request = 0;
+    const refresh = async () => {
+      const current = ++request;
+      try {
+        const reviews = await monthlyReview("inbox");
+        if (current === request) setReviewInbox({ reviews, reviewOwner: auth.user.id });
+      } catch {
+        if (current === request) setReviewInbox({});
+      }
+    };
+    refresh();
+    window.addEventListener(reviewChanged, refresh);
+    return () => { request++; window.removeEventListener(reviewChanged, refresh); };
+  }, [auth?.user?.id, auth?.session, auth?.loading, auth?.contextLoading, auth?.permissions, notificationsOpen]);
   const [notificationReadIds, setNotificationReadIds] = useState(() => new Set());
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [sidebarProfileOpen, setSidebarProfileOpen] = useState(false);
@@ -1017,8 +1038,8 @@ export default function AppShell({ presentation = "standard", activeRoute, activ
   const notificationUserKey = auth?.profile?.id || auth?.user?.id || "anonymous";
   const notificationStorageKey = `feedx.notifications.read.${notificationUserKey}`;
   const notificationItems = useMemo(
-    () => buildNotificationItems(store, auth, notificationContext, notificationReadIds),
-    [auth, notificationContext, notificationReadIds, store],
+    () => buildNotificationItems(store, auth, { ...notificationContext, ...reviewInbox }, notificationReadIds),
+    [auth, notificationContext, reviewInbox, notificationReadIds, store],
   );
   const inboxNotificationsEnabled=workspace === "marketing" && sections.some(section=>section.items.some(item=>item.id==="marketing_inbox"));
   const notificationSounds=useNotificationSound(notificationUserKey);
@@ -1214,6 +1235,10 @@ export default function AppShell({ presentation = "standard", activeRoute, activ
   function handleNotificationAction(item) {
     markNotificationRead(item.id);
     setNotificationsOpen(false);
+    if (item.actionRoute === "reports" && item.id.startsWith("review-") && item.outletId) {
+      navigateAdminRoute("reports", {}, { reviewOutlet: item.outletId });
+      return;
+    }
     if (item.actionRoute) onNavigate(item.actionRoute);
   }
 

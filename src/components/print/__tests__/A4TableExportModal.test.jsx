@@ -30,3 +30,14 @@ it("selects only matching selected products and prints the same preview pages",a
  await waitFor(()=>expect(calls.print).toHaveBeenCalled());
  expect(calls.print.mock.calls[0][0].reduce((n,p)=>n+p.querySelectorAll("tbody tr").length,0)).toBe(2);
 });
+it('keeps the evidence layout fixed and stops export when access changes after preview',async()=>{
+ const beforeExport=vi.fn().mockRejectedValue(new Error('Export access changed'));
+ render(<A4TableExportModal title="Business report" rows={rows.slice(0,2)} columns={columns} sortOptions={sorts}
+   fixedLayout beforeExport={beforeExport} onClose={()=>{}}/>);
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Download PDF'}).disabled).toBe(false));
+ expect(screen.queryByRole('combobox',{name:'Export scope'})).toBe(null);
+ expect(screen.queryByRole('checkbox')).toBe(null);
+ fireEvent.click(screen.getByRole('button',{name:'Download PDF'}));
+ await screen.findByText('Export access changed');
+ expect(calls.pdf).not.toHaveBeenCalled();
+});

@@ -44,6 +44,7 @@ export function collectionRead({records,fields,filters={},sortBy,metric,decorate
   interface:{...owner.interface,authority:owner.rpc,queryKinds:['count','summary','list',...(filterKeys.length?['filter']:[])],
    fields,aggregates:'complete_filtered_scope',pagination:'Complete matching count. Stable pages of 20, 10, 5 or 1. Use the returned page coordinates for continuation. The first 2,000 matching records are addressable.',
    semantics:{entities:[metric.unit],time:metric.time,relationships:[owner.scope],
+    ...(owner.analysisRelationships?{analysis_relationships:owner.analysisRelationships}:{}),
     metrics:{record_count:{field:'total_matching',unit:metric.unit,definition:metric.definition}}}},
   project(data,args){
    const rows=records(data,args);

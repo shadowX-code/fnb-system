@@ -3,7 +3,7 @@ import {entityKey,namedOutlets,outletDirectory,readBrandContext} from '../_share
 import {malaysiaPeriod} from '../_shared/restaurant/assistantBusinessPeriod.js';
 import {correctedOutletWording,outcomeFor} from './businessQuery.js';
 
-const reference=/\b(?:same|that|those|there|previous|follow[- ]?up|you (?:found|reported|mentioned)|dig (?:deeper|into)|drill (?:down|into)|break (?:it|that) down|what (?:drove|about)|compar\w* (?:with|against|to)|go (?:deeper|further)|yang sama|tadi)\b|刚才|剛才|上述|同一|这个|這個|那个|那個|那家/iu;
+const reference=/\b(?:same|that|those|there|these|them|it|continue|earlier|how about|previous|follow[- ]?up|you (?:found|reported|mentioned)|dig (?:deeper|into)|drill (?:down|into)|break (?:it|that) down|what (?:drove|about)|compar\w* (?:with|against|to)|go (?:deeper|further)|yang sama|tadi)\b|继续|繼續|刚才|剛才|上述|同一|这个|這個|那个|那個|那家/iu;
 export const isScopeFollowUp=prompt=>reference.test(prompt||'');
 const allOutlets=/\b(?:all|every|across)\s+(?:authorized\s+|my\s+|the\s+)*(?:outlets|branches)\b|所有门店|所有門店|semua cawangan/iu;
 const relative=/\b(?:this|current|last|previous) (?:calendar )?(?:month|year)\b|\bbulan (?:ini|lepas)\b|\btahun (?:ini|lepas)\b|本月|上[个個]?月|[这這][个個]?月|今年|去年|本年|上年/giu;
@@ -183,12 +183,18 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     const sameOutlet=/\b(?:same|that|this) (?:outlet|branch)\b|同一家|同一门店|同一門店|cawangan yang sama/iu.test(text);
     const changed=!sameOutlet&&(scopeChange.test(text)||correctedOutletWording(prompt)!==String(prompt||'').trim())||
      result.outlet_name&&whole(text,result.outlet_name)||result.outlet_id&&whole(text,result.outlet_id);
-    if(allOutlets.test(text)&&!named.length){
+    const population=allOutlets.test(text)||adaptive&&/\b(?:which (?:outlets|branches)|outlet performance|company[- ]wide|the company|our company|whole business|entire business|all locations|all sites)\b|全公司|所有分店/iu.test(text);
+    if(population&&!named.length){
      if(!properties.outlet_id.type.includes('null'))throw new AssistantError('entity_scope_required',409);
      result.outlet_id=null;
      if(supports(properties,'outlet_name'))result.outlet_name=null;
      else delete result.outlet_name;
      if(supports(properties,'outlet_scope')){result.outlet_scope='each_outlet';result.outlet_names=[];}
+    }else if(!named.length&&!changed&&retained?.outlets.length>1&&follow&&proposed&&retained.outlets.some(o=>o.id===proposed.id)){
+     result.outlet_id=proposed.id;
+     if(supports(properties,'outlet_name'))result.outlet_name=null;
+     else delete result.outlet_name;
+     resolved.outlet=proposed;
     }else if(chosen||!named.length&&!changed&&priorOutlets.length===1){
      const outlet=chosen||priorOutlets[0];
      result.outlet_id=outlet.id;
@@ -244,7 +250,9 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     const monthly=properties.month&&(properties.month.type==='number'||Array.isArray(properties.month.type)&&properties.month.type.includes('number'));
     const inferredCurrentYear=!follow&&!explicit.length&&result.mode?.endsWith('_year')&&
      /\b(?:current|latest|most recent|monthly|by month|each month)\b|按月|逐月|bulanan/iu.test(text);
-    const available=explicit.length?explicit:inferredCurrentYear?[malaysiaPeriod('year',now)]:scope?.periods||[];
+    const recent=adaptive&&!explicit.length&&!follow&&/\b(?:recent|recently|most recent)\b|近期|最近|terkini/iu.test(text);
+    const latest=recent?malaysiaPeriod('previous_month',now):null;
+    const available=explicit.length?explicit:latest?[{...latest,month:Number(latest.from.slice(5,7)),basis:'last completed calendar month'}]:inferredCurrentYear?[malaysiaPeriod('year',now)]:scope?.periods||[];
     let selected=available.length===1?available[0]:null;
     if(adaptive&&selected&&!selected.month&&properties.month&&!String(result.mode||'').endsWith('_year'))
      selected=verifiedDrilldown(result,selected,currentEvidence,result.outlet_id)||selected;

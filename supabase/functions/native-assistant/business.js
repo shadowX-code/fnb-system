@@ -258,6 +258,10 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   preferredVoiceTools:operations.filter(operation=>operation.prepareArguments&&planFor(operation)?.tool).map(queryTool),
   analyze:evidences=>operationalAnalysis(evidences,assistantQuery),
   groundedRecommendation,
+  investigationSources(prompt){
+   const reads=queryOperations.filter(op=>op.kind==='READ');
+   return discoveryRows(reads,indexed,{search:prompt.trim().slice(0,240),page:1});
+  },
   async semanticContext(prompt){
    if(typeof prompt!=='string'||!prompt.trim())return [];
    const current=loadConfig?await loadConfig():config||{};

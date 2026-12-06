@@ -66,6 +66,17 @@ export const inventoryStockEvidenceRead=readContract({
  interface:{authority:'Inventory Dashboard · inventory_dashboard_stock_evidence',fields:[...fields,'item_name','sku','quantity_unit','confirmed_count','state_counts'],
   semantics:{entities:['stock check','outlet item position'],time:'Latest submitted count and subsequent movement relationship.',
    relationships:['This dashboard covers active, positive-par item positions for the outlet. A position can lack a usable count.'],
+   analysis_relationships:{inventory_risk:{
+    title:'Restaurant stock exceptions and replenishment',terms:['inventory risk','inventory risks','inventory shortage','stock risks','stockouts','below par','replenishment','inventory problems','risiko stok','库存风险'],
+    definition:'Only usable, applicable counts can identify a below-par position. Posted events, waste and purchase orders have separate lifecycles.',
+    grain:'Outlet × active inventory item with a positive par',dimensions:['outlet','item','unit','check_date'],time_basis:'Latest applicable submitted count and recorded events after it.',basis:'inventory_dashboard_positions',
+    dependencies:[
+     {operation:'read_inventory_movements',role:'Recorded item movements',join:'Use same outlet, item, unit and dates. Verify movement after count before treating quantity as current.'},
+     {operation:'read_inventory_waste',role:'Recorded waste events',join:'Match item identity, outlet, unit and waste date. Do not double count movements.'},
+     {operation:'read_inventory_orders',role:'Open procurement documents',join:'Match outlet and exact order. A purchase order does not establish receipt or stock.'},
+     {operation:'read_asset_catalogue',role:'Separate equipment and utensil register',join:'Compare outlet-level risks separately. Asset balances cannot supply ingredient counts.'},
+    ],limitations:'No inference of available stock from changed, missing or unconfigured positions. No valuation or substitute Factory stock.',
+   }},
    metrics:{
     position_count:{field:'total_matching',unit:'positions',definition:'Matching applicable outlet-item positions.'},
     last_count_quantity:{field:'rows[].actual_count',unit_field:'rows[].quantity_unit',definition:'Most recent recorded physical count. Its unit is withheld when the basis is unverified.'},

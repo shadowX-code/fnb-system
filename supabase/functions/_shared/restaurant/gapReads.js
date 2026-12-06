@@ -60,8 +60,8 @@ const purchaseComparisonRead=readContract({
    .filter((part,i,parts)=>part&&parts.indexOf(part)===i).join('\n');
  },
 formatFollowUpAnswer:formatSupplierRanking,fixedPageSize:purchasePageSize,
- description:'For monthly purchase amounts across a year, supplier spend by month, recorded annual total or months without entries use supplier_year; month in YYYY-MM-01 selects the year. Use supplier_month for only one month. Both return period and monthly totals without any sales requirement, plus largest supplier totals first; optionally filter by a recorded supplier name. Use efficiency only for net sales and purchase-efficiency analysis.',
- properties:{...supplierFilter,...purchaseOutletFields,month,mode:{type:'string',enum:['efficiency','supplier_month','supplier_year']}},
+ description:'For category or supplier spend, monthly purchase amounts across a year, recorded annual total or months without entries use supplier_year; month in YYYY-MM-01 selects the year. Use supplier_month for only one month. Both return period and monthly totals without any sales requirement, plus largest supplier totals first; optionally filter by a recorded supplier name. Use efficiency only for net sales and purchase-efficiency analysis.',
+ properties:{...supplierFilter,...purchaseOutletFields,month,mode:{type:'string',enum:['efficiency','supplier_month','supplier_year'],description:'supplier_year or supplier_month gives top categories and suppliers. efficiency requires supplier_name null.'}},
  normalizeArguments:a=>a&&typeof a==='object'&&!Array.isArray(a)?{mode:'efficiency',page:1,supplier_name:null,outlet_id:null,outlet_name:null,...a}:a,
  check(a){validatePurchaseScope(a);if(a.mode==='efficiency'){if(a.page!==1)invalidArgument('unsupported_value','page');if(a.supplier_name)invalidArgument('unsupported_value','supplier_name');}},
  async load(c,a,signal){
@@ -77,12 +77,12 @@ formatFollowUpAnswer:formatSupplierRanking,fixedPageSize:purchasePageSize,
   return {outlet:data.outlet,months:Array.from({length:12},(_,i)=>purchasePeriod(data.store,{...data.filters,month:i+1})),limitations:'Efficiency needs sales and purchase records. Use supplier_year for recorded monthly purchases independent of sales. This is not accounting COGS.'};
  },
  interface:{authority:'Restaurant Purchase Comparison yearly purchase records, Purchase Input and shared Restaurant analytics',
-  fields:['monthly_totals','recorded_total','missing_months','entry_count','supplier_name','amount','months'],
+  fields:['category_breakdown','category_count','category_truncated','monthly_totals','recorded_total','missing_months','entry_count','supplier_name','amount','months'],
   queryKinds:['summary','list','group','filter','rank','period_comparison'],aggregates:'complete_filtered_scope',
   pagination:'Supplier rows are ranked by recorded amount and paged ten at a time. Recorded totals cover all matching entries; supplier reporting requires a complete snapshot of at most 1,000 entries.',
   semantics:{entities:['recorded supplier purchases','monthly purchases','purchase efficiency'],time:'One calendar month or the reporting year containing the requested month. Missing monthly purchases are unknown.',
    relationships:['A saved purchase entry contributes once to its outlet, month and recorded supplier. Sales are needed for efficiency, not for recorded purchase amounts.'],metrics:supplierPurchaseMetrics},
-  unsupported:['Payments, supplier invoices, unentered purchases, category-specific expense breakdowns and statutory accounting values are outside this read.']},
+  unsupported:['Payments, supplier invoices, unentered purchases, unit-price/volume attribution and statutory accounting values are outside this read.']},
 });
 const information='Complete count-checked RLS records for requested and previous calendar years; requires Sales Input, Purchase Input, Sales Channels, Suppliers, Tax Settings and Operating Expenses view in addition to module permission. No stored forecast or statutory accounting.';
 export const restaurantGapReads=[

@@ -66,12 +66,34 @@ async function recordedProductionUsage(caller,job,signal,connectedRead){
  },signal,source);
 }
 
+// A material code is a current label joined by immutable identity. Never
+// reconstruct a historical ingredient from a similarly named current recipe.
+async function labelMaterials(caller,groups,signal,connectedRead){
+ const raw='read_factory_raw_catalogue';
+ const lines=groups.flatMap(group=>group.rows||[]);
+ const ids=[...new Set(lines.map(line=>line.raw_material_id).filter(Boolean))];
+ if(!ids.length||!connectedRead?.(raw))return false;
+ const labels=await optionalEvidence(async()=>{
+  await permitted(caller,'factory_raw_inventory.view',signal);
+  const {data,error}=await caller.from('factory_raw_materials').select('id,material_code,name,name_en').in('id',ids).abortSignal(signal);
+  if(error||!Array.isArray(data)||data.some(row=>!ids.includes(row.id)))return null;
+  return new Map(data.map(row=>[row.id,row]));
+ },signal,'/factory/raw-materials/inventory');
+ if(!(labels instanceof Map)||!labels.size)return false;
+ for(const line of lines){
+  const material=labels.get(line.raw_material_id);
+  if(material)Object.assign(line,{material_code:material.material_code,material_name:material.name_en||material.name||null});
+ }
+ return true;
+}
+
 export async function loadJobMaterialEvidence(caller,page,signal,connectedRead){
  if(page.total_matching!==1)return {match_status:page.total_matching?'ambiguous':'not_found'};
  const [job]=page.rows;
  const [pinned_bom,production_usage]=await Promise.all([historicalRecipe(caller,job,signal,connectedRead),recordedProductionUsage(caller,job,signal,connectedRead)]);
  const related_read_operations=[...(pinned_bom.recipe?[sopRead,recipeRead]:[]),...(production_usage.production?[productionRead]:[])];
- return {job,pinned_bom,production_usage,related_read_operations,limitations:'Recipe quantities describe the saved recipe yield in recorded units. They do not establish outstanding demand. Completed production records report saved standard and actual usage separately. Missing or inaccessible evidence does not establish zero use.'};
+ if(await labelMaterials(caller,[pinned_bom,production_usage],signal,connectedRead))related_read_operations.push('read_factory_raw_catalogue');
+ return {job,pinned_bom,production_usage,related_read_operations,limitations:'Material labels, if available, are current names for the saved material IDs. Recipe quantities describe the saved recipe yield in recorded units. They do not establish outstanding demand. Completed production records report saved standard and actual usage separately. Missing or inaccessible evidence does not establish zero use.'};
 }
 
 export function formatJobMaterialEvidence(evidence) {
@@ -83,5 +105,12 @@ export function formatJobMaterialEvidence(evidence) {
  const label=job.job_order_no+' · '+job.product_name;
  const parts=['Pinned BOM '+states[bom.status],'production usage '+states[usage.status]];
  if(bom.recipe)parts[0]+=' ('+bom.recipe.recipe_code+' · '+bom.recipe.version+')';
+ for(const row of (bom.rows||[]).slice(0,3)){
+  if(row.material_code&&row.quantity_used!=null&&row.uom)parts.push('BOM '+row.material_code+' '+(row.material_name||'')+' '+row.quantity_used+' '+row.uom);
+ }
+ for(const row of (usage.rows||[]).slice(0,3)){
+  if(row.material_code&&row.uom&&row.standard_usage!=null&&row.actual_usage!=null)parts.push(row.material_code+' standard '+row.standard_usage+' '+row.uom+', actual '+row.actual_usage+' '+row.uom);
+ }
+ if([bom,usage].some(group=>group.rows?.length>3))parts.push('showing up to three lines per source');
  return label+' · '+parts.join(', ')+'. '+evidence.limitations;
 }

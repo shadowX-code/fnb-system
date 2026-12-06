@@ -1,3 +1,5 @@
+import AnalyzeWithAI from './AnalyzeWithAI.jsx';
+import SelectField from '../../components/forms/SelectField.jsx';
 import AssistantActions from './AssistantActions.jsx';
 import VoiceUsage from './VoiceUsage.jsx';
 import Drawer from '../../components/ui/Drawer.jsx';
@@ -14,7 +16,8 @@ export default function AiAssistantPage({ ui, auth }) {
   const root = useRef(null), frame = useRef(null);
   const [drawer,setDrawer]=useState(null),[threadError,setThreadError]=useState('');
   const openUsage=useCallback(()=>setDrawer('usage'),[]);
-  const {realtimeState,realtimeRef,refreshAvailability,setHudView,thread,threadAction,renameThread}=useAssistantBridge(frame, ASSISTANT_STAGING_ALLOWED ? auth?.user?.id : null,openUsage);
+  const [depth,setDepthLabel]=useState("Auto");
+  const {setDepth,realtimeState,realtimeRef,refreshAvailability,setHudView,thread,threadAction,renameThread}=useAssistantBridge(frame, ASSISTANT_STAGING_ALLOWED ? auth?.user?.id : null,openUsage);
   const {provider,voice:preferredVoice}=realtimeState.voiceDefault||{};
   const { fullscreen, notice, toggleFullscreen } = useNetworkFullscreen(root, { native: false });
   useEffect(()=>setHudView(fullscreen),[fullscreen,setHudView]);
@@ -42,6 +45,12 @@ export default function AiAssistantPage({ ui, auth }) {
         <div><h1 title={thread?.title||'AI Assistant'}>{thread?.title||'AI Assistant'}</h1><p>AI Assistant</p></div>
       </div>
       <nav aria-label="Conversation controls" className="assistant-header-actions">
+        {ASSISTANT_STAGING_ALLOWED&&<>
+          <SelectField ariaLabel="Analysis depth" className="w-28" value={depth}
+            options={['Auto','Quick','Standard','Deep','Report'].map(value=>({value,label:value}))}
+            onChange={value=>{setDepthLabel(value);setDepth(value);}}/>
+          <AnalyzeWithAI auth={auth} label="Reports" disabled={voiceLocked} onOpenThread={id=>threadAction('history',id)}/>
+        </>}
         {threadControls}
         <button type="button" className="btn-secondary" disabled={voiceLocked} title={voiceLocked?'End voice to start a new conversation':undefined} onClick={newThread}><Plus size={16}/> New conversation</button>
         <button type="button" className="btn-ghost" onClick={toggleFullscreen}><Maximize2 size={15}/> Immersive view</button>

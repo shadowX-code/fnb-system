@@ -48,6 +48,19 @@ export const employeeDirectoryRead=readContract({
  interface:{semantics:{
   entities:['employee','employment status','employment type'],time:'Current employee directory and current assignments.',
   relationships:['An employee may have multiple assignments. Count the employee once within the filtered scope.'],
+  analysis_relationships:{workforce_coverage:{
+   title:'Workforce, staffing coverage and hiring',terms:['workforce','staffing','staff cost','labour cost','labor cost','payroll costs','hiring risks','people risks','headcount trend','tenaga kerja','人力成本','人手不足'],
+   definition:'Employee headcount is a current distinct identity count. Attendance and rosters are dated operational sources. Payroll status describes periods and revisions only.',
+   grain:'Visible employee, dated shift or payroll period',dimensions:['workplace','employment_status','outlet','business_date'],
+   time_basis:'Current employment versus recorded shifts and payroll periods.',basis:'employee_population',
+   dependencies:[
+    {operation:'read_crew_attendance',role:'Attendance exceptions and distinct employees present',join:'Match outlet and roster date. A period summary precedes row filters.'},
+    {operation:'read_crew_roster',role:'Scheduled entries',join:'Match outlet, employee and roster date. Multiple entries can belong to one person.'},
+    {operation:'read_crew_leave',role:'Leave approvals',join:'Check overlapping outlet dates and approval state. A leave request does not establish an absence.'},
+    {operation:'read_recruitment_openings',role:'Open hiring requirements',join:'Align workplace or outlet. An opening is not a hire.'},
+    {operation:'read_payroll_run_status',role:'Payroll period and revision status',join:'Match exact period. Run metadata supplies no cost amounts.'},
+   ],limitations:'Do not estimate wages, overtime cost, absence rates or historical staffing from current headcount. Payroll cost needs an authorized monetary source.',
+  }},
   metrics:{
    headcount:{field:'summary.total',unit:'employees',definition:'Distinct visible employee identities after filters.'},
    employment_status:{field:'summary',unit:'employees',definition:'Active, resigned, terminated and other. Inactive combines resigned and terminated.'},

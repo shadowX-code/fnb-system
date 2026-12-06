@@ -1,3 +1,4 @@
+import AnalyzeWithAI from '../../ai-assistant/AnalyzeWithAI.jsx';
 import { useEffect, useMemo, useState } from "react";
 import { Download, Percent, Printer, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import Badge from "../../../components/ui/Badge.jsx";
@@ -642,11 +643,16 @@ export default function SalesComparisonPage({ store, setStore, ui, auth }) {
     }).catch((error) => console.error("Unable to write sales comparison export audit log", error));
   }
 
+  const reportOutlet = store.outlets.find(outlet => outlet.id === filters.outletId)?.name;
+  const analysis = <AnalyzeWithAI auth={auth} disabled={!reportOutlet || !filters.year}
+    objective={`Sales Comparison for ${reportOutlet}, calendar year ${filters.year}. Review monthly net sales and investigate channel and deduction changes. Use ${compareWith.toLowerCase()} where the baseline is available. Flag missing periods and recommend next checks.`} />;
+
   return (
     <div className="space-y-4">
       <PageHeader
         section="Sales"
         title="Sales Comparison"
+        actions={analysis}
         description="Compare sales performance by month, channel, and selected baseline."
       />
 

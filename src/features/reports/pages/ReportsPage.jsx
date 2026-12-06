@@ -1,11 +1,14 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileBarChart2, FileText, RefreshCw } from "lucide-react";
+import useAdminLocation from "../../../app/useAdminLocation.js";
 import PageHeader from "../../../components/layout/PageHeader.jsx";
 import FilterBar from "../../../components/forms/FilterBar.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
 import { getAccessibleOutletOptions } from "../../../utils/accessControl.js";
 import { reportingService } from "../../../services/reportingService.js";
 import { outletService } from "../../../services/outletService.js";
+import MonthlyReviews from "../components/MonthlyReviews.jsx";
+import { ASSISTANT_STAGING_ALLOWED } from "../../ai-assistant/assistantEnvironment.js";
 import MonthlyProfitPoster from "../components/MonthlyProfitPoster.jsx";
 import YearlyPnlPoster from "../components/YearlyPnlPoster.jsx";
 import { reportMonths, statusLabel } from "../components/reportingFormatters.js";
@@ -33,6 +36,11 @@ export default function ReportsPage({ store, ui, auth }) {
     { value: ALL_OUTLETS_SCOPE, label: "All" },
     ...getAccessibleOutletOptions(auth, store.outlets, { includeAll: false }),
   ], [auth, store.outlets]);
+  const reviewOutlet = useAdminLocation()?.query?.reviewOutlet;
+  const requestedReview = ASSISTANT_STAGING_ALLOWED && reviewOutlet && outletOptions.some(option => option.value !== ALL_OUTLETS_SCOPE && option.value === reviewOutlet);
+  useEffect(() => {
+    if (requestedReview) setDraft(previous => ({ ...previous, outletId: reviewOutlet }));
+  }, [requestedReview, reviewOutlet]);
   const yearOptions = useMemo(() => Array.from({ length: 5 }, (_, index) => initial.year - 2 + index).map((year) => ({ value: year, label: year })), [initial.year]);
   const hasExportPermission = Boolean(auth?.hasPermission?.("reports.export"));
 
@@ -98,6 +106,7 @@ export default function ReportsPage({ store, ui, auth }) {
       <SelectField label="Year" value={draft.year} options={yearOptions} onChange={(year) => setDraft((current) => ({ ...current, year: Number(year) }))} />
     </FilterBar>
     <p className="-mt-2 text-xs text-text-muted">Changing filters does not refresh the preview. Select <b>Generate Report</b> to use the new selection.</p>
+    {ASSISTANT_STAGING_ALLOWED && !auth?.loading && !auth?.contextLoading && auth?.user?.id && auth?.hasPermission?.("reports.view") && <MonthlyReviews key={auth.user.id + (requestedReview ? reviewOutlet : "")} initiallyOpen={Boolean(requestedReview)} auth={auth} outletId={outletOptions.find(option => option.value === draft.outletId && option.value !== ALL_OUTLETS_SCOPE)?.value} />}
     {error ? <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">{error}</div> : null}
     {generated ? <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-white px-4 py-3">

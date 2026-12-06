@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {analysisStrategy,objectiveText,depthLimits,compactResult} from './analysisStrategy.js';
+import {reportFreshness} from './reportFreshness.js';
+import {partialInvestigationReply} from './investigationEvidence.js';
+import {validateBody} from './handler.js';
+import {createInvestigationScope} from './investigationScope.js';
+import {assistantQuery} from './business.js';
+
+test('task effort changes without changing access or silently converting a quarter into a month',async()=>{
+ assert.equal(analysisStrategy('How many outlets?'),'quick');
+ assert.equal(analysisStrategy('What evidence might explain the shortage?'),'standard');
+ assert.equal(analysisStrategy('Evaluate staffing risks and supply risks'),'deep');
+ assert.equal(analysisStrategy('Business report · staffing'),'report');
+ assert.equal(analysisStrategy('Continue investigation · can we confirm that?'),'deep');
+ assert.equal(analysisStrategy('Quick · investigate a risk'),'quick');
+ assert.equal(analysisStrategy('评估生产风险'),'standard');
+ assert.equal(analysisStrategy('Siasat prestasi cawangan'),'standard');
+ assert.equal(objectiveText('Live certification Q3. Investigate January 2026.'),'Investigate January 2026.');
+ assert.equal(objectiveText('Investigate Q3 2026.'),'Investigate Q3 2026.');
+ assert.ok(Object.values(depthLimits).every(t=>t.steps<=7&&t.reads<=5&&t.output<=1150));
+ const scope=createInvestigationScope('Compare the company’s recent business performance',{now:new Date('2026-01-01T00:00:00Z'),
+  caller:{from:()=>({select(){return this},order(){return this},limit(){return this},abortSignal:()=>({data:[]})})}});
+ const check=await scope.bind(assistantQuery('read_operational_financials'),{year:2020,month:1,measure:'financials'},undefined,{adaptive:true});
+ assert.equal(check.args.year,2025);
+ assert.equal(check.args.month,12);
+ assert.equal(check.args.outlet_id,null);
+});
+test('freshness requires a visible saved version, authorized re-read and an exact, stable comparison',async()=>{
+ const id='81000000-0000-4000-8000-000000000001';
+ assert.throws(()=>validateBody({action:'report_freshness',turn_id:id,session_id:id,arguments:{}}));
+ const record={capability:'read_example',source:'/source',as_of:'before',access_scope_proof:'fingerprint',requested_scope:{year:2026},rows:[{value:0,code:'A'}]};
+ const turn={state:'completed',prompt:'Business report · review',evidence:record};
+ const read=patch=>({execute:async(id,args,signal,options)=>{
+  assert.deepEqual(args,record.requested_scope);assert.equal(options.adaptive,true);
+  return {...record,as_of:'now',...patch};
+ }});
+ const check=async(t,dispatcher)=> (await reportFreshness(t,dispatcher)).status;
+ assert.equal(await check(turn,read({rows:[{code:'A',value:0}]})),'unchanged');
+ assert.equal(await check(turn,read({rows:[{value:null,code:'A'}]})),'changed');
+ assert.equal(await check(turn,read({access_scope_proof:'revoked'})),'unknown');
+ assert.equal(await check(turn,{execute(){throw Error('denied');}}),'unknown');
+ assert.equal(await check({...turn,scope_withheld:true},read({})),'unknown');
+ assert.equal(await check({...turn,prompt:'just a turn'},read({})),'unknown');
+});
+test('qualified fallbacks retain exact zero filters, and model samples never truncate private records',()=>{
+ const entry={capability:'read_factory_raw_movements',aggregate_complete:true,total_matching:0,requested_scope:{sku:'C1',from:'2026-09-01',to:'2026-09-30',movement_type:'Production Usage'}};
+ const reply=partialInvestigationReply({confirmed:[entry],attempts:[],business:{},reason:'provider_timeout',prompt:'Help'});
+ for(const part of ['C1','2026-09-01','2026-09-30','Production Usage','0 matching','only applies'])assert.ok(reply.includes(part));
+ const item={capability:'read_example',outlet_coverage:{checked:8},by_outlet:Array(8).fill({status:'missing'})};
+ assert.equal(compactResult(item,'').by_outlet.length,5);
+ assert.equal(item.by_outlet.length,8);
+});
+
+test('report export rechecks independently registered source gates including related reads',async()=>{
+ const {reportExportAllowed}=await import('./reportFreshness.js');
+ const turn={state:'completed',prompt:'Business report · overview',evidence:{capability:'read_factory_job_summary',related_read_operations:['read_factory_recipe_versions']}};
+ const caller=revoked=>({
+  from(){return {select(){return this;},in(_,values){return {abortSignal:async()=>({data:values.map(code=>({code}))})};}};},
+  rpc(_,args){return {abortSignal:async()=>({data:Object.fromEntries(args.p_codes.map(code=>[code,code!==revoked]))})};},
+ });
+ assert.equal(await reportExportAllowed(turn,caller(),assistantQuery),true);
+ for(const code of ['reports.export','factory_product_recipes.export','factory_job_orders.export'])
+  assert.equal(await reportExportAllowed(turn,caller(code),assistantQuery),false);
+});

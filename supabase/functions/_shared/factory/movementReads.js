@@ -7,7 +7,8 @@ const optionalText = { type: 'string', maxLength: 120, nullable: true };
 // Canonical raw movement event names emitted by receiving, production, count and transfer authorities.
 const rawMovementTypes = ['Receiving','Production Usage','Stock Check Adjustment','Transfer In','Transfer Out'];
 const rawMovementAliases = new Map(rawMovementTypes.map(type=>[type.toLowerCase(),type]));
-rawMovementAliases.set('received','Receiving');
+for (const alias of ['received','receipt','receipts','receiving receipt']) rawMovementAliases.set(alias,'Receiving');
+for (const alias of ['production use','production_usage','production consumption']) rawMovementAliases.set(alias,'Production Usage');
 const ledgerFields = ['id', 'movement_date', 'created_at', 'movement_type', 'reference_no',
   'reference_type', 'reference_id', 'batch_no', 'quantity', 'uom', 'balance_after'];
 
@@ -38,7 +39,9 @@ function movementRead({ raw, id, module_id, label, rpc }) {
       (raw ? 'Dates are optional and must be supplied together. Raw movement types are '+rawMovementTypes.join(', ')+'.' : 'Supply both dates for a period of up to 31 days between endpoints.') +
       ' Use quantity_unit for quantity and historical balance: Finished Goods counts packages and raw materials retain their recorded UOM. No outlet filter. Page totals count events; never sum unlike units or infer a current stock balance from a past movement.',
     properties: { page, mode: { type: 'string', enum: ['list', 'summary'] }, from: argumentDates, to: argumentDates,
-      sku: optionalText, item_name: optionalText, batch: optionalText, reference: optionalText, movement_type: optionalText },
+      sku: {...optionalText,description:'Exact code alone, without name or Factory prefix.'},
+      item_name: {...optionalText,description:'Exact name alone. Leave null for a code lookup. Both filters must match when provided.'},
+      batch: optionalText, reference: optionalText, movement_type: raw ? {...optionalText,description:'Null for all events, or exactly '+rawMovementTypes.join(', ')+'.'} : optionalText },
     normalizeArguments(args) {
       if (!args || typeof args !== 'object' || Array.isArray(args)) return args;
       const movement = args.movement_type;

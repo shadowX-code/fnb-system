@@ -3,7 +3,7 @@ import {recordPageRead} from '../assistant/recordPageRead.js';
 export const salesInputRead=recordPageRead({outletScope:true,scope:'One authorized Restaurant outlet under current user permission and RLS.',
  id:'read_sales_records',module_id:'sales-input',permission:'sales_input.view',label:'monthly sales input entries',
  analysisRelationships:{sales_reporting:{
-  title:'Sales Input to operational Revenue',terms:['sales input','recorded sales','net sales','sales channel adjustments'],
+  title:'Sales Input to operational Revenue',terms:['sales breakdown','sales mix','channel sales','sales evidence','revenue sources','sales entries','sales input','recorded sales','net sales','sales channel adjustments'],
   definition:'Sales Input records signed channel amounts. Reporting owns net operational Revenue after applicable recorded adjustments.',
   grain:'One signed sales entry or outlet × reporting month',dimensions:['outlet','calendar_month','sales_channel','currency'],
   time_basis:'Recorded calendar month',basis:'recorded_sales_inputs',
@@ -12,7 +12,7 @@ export const salesInputRead=recordPageRead({outletScope:true,scope:'One authoriz
  }},
  table:'sales_records',source:'/restaurant/sales/input',calendarMonth:true,filters:{channel:'channel_name'},
  fields:['id','outlet_id','year','month','channel_id','channel_name','amount','updated_at'],
- description:'An optional channel selects the exact recorded channel label. Amount is the recorded signed MYR entry, not monthly revenue. Reporting owns revenue and Sales Comparison owns gross/net channel breakdowns.'});
+ description:'Use list to inspect signed channel amounts. Summary reports the number of entries only. An optional channel selects the exact recorded channel label. Amount is the recorded signed MYR entry, not monthly revenue. Reporting owns revenue and Sales Comparison owns gross/net channel breakdowns.'});
 export const wasteRead=recordPageRead({outletScope:true,scope:'One authorized Restaurant outlet under current user permission and RLS.',
  id:'read_inventory_waste',module_id:'inventory_waste',permission:'inventory_waste.view',label:'inventory waste records',
  table:'inventory_waste_records',source:'/restaurant/inventory/waste',dateField:'waste_date',filters:{waste_type:'waste_type'},

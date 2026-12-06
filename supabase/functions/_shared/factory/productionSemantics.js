@@ -9,7 +9,7 @@ const lineage={role:'Finished-good batch raw material usage and receipt lineage'
 const empty='A filtered empty movement result establishes only zero matching posted events; receiving, draft work, availability and demand require their own evidence.';
 
 export const materialBalanceAnalysis={
- title:'Factory current material balance',terms:['factory inventory issue','factory inventory','factory stock','raw material inventory','material shortage','raw material shortages','low raw stock','why are we low on','why are we short on','why did stock drop','原料短缺','bahan mentah tidak mencukupi'],
+ title:'Factory current material balance',terms:['material availability','shortfall','factory shortage','raw ingredients','raw materials','raw material','material stock','short of','factory supplies','factory inventory issue','factory inventory','factory stock','raw material inventory','material shortage','raw material shortages','low raw stock','why are we low on','why are we short on','why did stock drop','原料短缺','bahan mentah tidak mencukupi'],
  formula:'Current recorded master balance in its stock unit; low stock is a positive balance at or below a positive recorded minimum.',
  grain:'One raw material master',dimensions:['material_sku','unit'],time_basis:'Current master snapshot',
  basis:'recorded_master_balance',dependencies:[movements,receipts,jobs,bom,pipeline,lineage],
@@ -17,14 +17,14 @@ export const materialBalanceAnalysis={
 };
 
 export const rawMovementRelationship={
- title:'Factory stock, posted movements and receiving',terms:['raw material movements','posted receipts','receiving and stock','stock history','stock movements','raw material receipts','factory receiving','factory warehouse ledger','原料出入库'],
+ title:'Factory stock, posted movements and receiving',terms:['receipt history','raw receiving','posted usage','material movements','raw material movements','posted receipts','receiving and stock','stock history','stock movements','raw material receipts','factory receiving','factory warehouse ledger','原料出入库'],
  definition:'A posted movement records one event for one item. Receiving has a separate source with completed document/line evidence.',
  grain:'Movement event or receipt × material × batch',dimensions:['material_sku','batch','business_reference','recorded_date','unit'],
  time_basis:'Posted movement date versus recorded receiving date; compare only aligned dates.',basis:'posted_warehouse_events',
  dependencies:[movements,balance,receipts,lineage],limitations:empty,
 };
 export const jobRecipeRelationship={
- title:'Factory production jobs and versioned BOM',terms:['production job','production jobs','job order','job orders','factory production','bom','bill of materials','recipe usage','production demand','工单配方','生产工单'],
+ title:'Factory production jobs and versioned BOM',terms:['upcoming production','production impact','manufacturing jobs','production risk','production order','production constraints','production job','production jobs','job order','job orders','factory production','bom','bill of materials','recipe usage','production demand','工单配方','生产工单'],
  definition:'A job references a product and can pin a particular recipe version. A completed production or batch usage record is separate from a plan or current standard.',
  grain:'Job × finished-good SKU × pinned BOM version; actual usage by batch and material',
  dimensions:['job_reference','finished_good_sku','recipe_version','batch','material_sku','unit'],

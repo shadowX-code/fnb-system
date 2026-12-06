@@ -2,7 +2,7 @@ import {collectionRead} from '../assistant/collectionRead.js';
 import {employmentTemplateKnowledge,payrollHolidayKnowledge} from './publishedKnowledge.js';
 import {readContract,uuid,page,pick,rpcPageEvidence} from '../assistant/readContract.js';
 export const peoplePlatformReads=[
- collectionRead({id:'read_recruitment_openings',module_id:'recruitment',label:'Recruitment openings',permission:'recruitment.view',source:'/hr/recruitment',scope:'Existing Recruitment outlet scope; no applicant identities or interview evidence',description:'Read current hiring opening metadata and pinned config versions. No applicant scoring, selection, invitations or interview calls.',properties:{},rpc:'recruitment_admin_data',arguments:()=>({p_page:1,p_page_size:20}),
+ collectionRead({id:'read_recruitment_openings',discoveryTerms:['vacancies','recruitment','hiring','vacancy','open positions','jawatan kosong','招聘'],module_id:'recruitment',label:'Recruitment openings',permission:'recruitment.view',source:'/hr/recruitment',scope:'Existing Recruitment outlet scope; no applicant identities or interview evidence',description:'Read current hiring opening metadata and pinned config versions. No applicant scoring, selection, invitations or interview calls.',properties:{},rpc:'recruitment_admin_data',arguments:()=>({p_page:1,p_page_size:20}),
   records:d=>d.openings,
   fields:['id','title','position_id','outlet_id','workplace','legal_entity_id','status','config_version','created_at'],
   filters:{title:['title'],status:['status'],workplace:['workplace']},
@@ -10,7 +10,7 @@ export const peoplePlatformReads=[
   metric:{unit:'openings',definition:'Scoped hiring openings matching the recorded title, status and workplace; excludes applicants.',time:'Current registered openings.'},
  }),
  readContract({
-  id:'read_employee_compliance',module_id:'employee_compliance',version:2,label:'Employee compliance status',permission:'employee_compliance.view',source:'/hr',
+  id:'read_employee_compliance',discoveryTerms:['staff compliance','employee compliance','compliance exceptions','expired documents','expired certificates','员工合规'],module_id:'employee_compliance',version:2,label:'Employee compliance status',permission:'employee_compliance.view',source:'/hr',
   scope:'Authorized outlet; filtered active employee count and overall status only. No submissions, attachments or medical documents.',
   description:'Filter employees by name/code or recorded requirement status. Counts use the Admin compliance registry. An overall status can differ from the individual requirement that matched.',
   properties:{outlet_id:uuid,page,query:{type:'string',maxLength:80},status:{type:'string',enum:['all','missing','expired','rejected','pending_verification','expiring_soon','verified']}},

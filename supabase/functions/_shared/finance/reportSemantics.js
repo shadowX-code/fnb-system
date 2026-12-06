@@ -3,8 +3,8 @@ import {monthlyFinancialDataset} from './monthlyReporting.js';
 import {operationalEvidence} from './operationalComparison.js';
 
 const report='read_operational_financials';
-const purchases={role:'Recorded purchasing cost',operation:'read_purchase_records',join:'Same authorized outlet and recorded calendar month; supplier/category detail explains spend composition only.'};
-const sales={role:'Recorded Sales Input',operation:'read_sales_records',join:'Same authorized outlet, calendar month and sales-channel identity; operational Revenue comes from Reporting net of recorded channel adjustments.'};
+const purchases={role:'Recorded purchasing cost',operation:'read_purchase_records',mode:'list',join:'Same authorized outlet and recorded calendar month; supplier/category detail explains spend composition only.'};
+const sales={role:'Signed Sales Input amounts by channel',operation:'read_sales_records',mode:'list',join:'Same authorized outlet, calendar month and sales-channel identity; operational Revenue comes from Reporting net of recorded channel adjustments.'};
 const reportedSales={role:'Operational Revenue and sales coverage',operation:report,join:'Use the Revenue of the same outlet population, MYR and calendar month.'};
 const reportedPurchases={role:'Purchase-based operating costs and coverage',operation:report,join:'Use complete recorded purchases for the same outlet population, MYR and calendar month.'};
 const stock={role:'Published opening and closing stock valuation',operation:report,mode:'closing_stock',join:'Same outlet and valuation basis. Each month needs its immediately preceding month-end publication for opening and its own month-end publication for closing.'};
@@ -18,17 +18,17 @@ const monthly={
 };
 const comparison='Align calendar periods, the requested outlet populations, MYR and the identical operational metric basis. Use complete inputs for each scope. Compare margins only with positive Revenue.';
 export const financeAnalyses={
- purchase_ratio:{...monthly,title:'Purchase Ratio',terms:['purchase ratio','purchases as a share of sales','purchases as a percentage of sales','purchases as a percent of sales','share of sales spent on purchases','percentage of sales went to purchases','what share of revenue went to purchases','purchases divided by sales','purchases relative to sales','nisbah belian','采购比率','採購比率'],
+ purchase_ratio:{...monthly,title:'Purchase Ratio',terms:['purchases to sales','purchase to sales ratio','purchases over sales','share of revenue spent on purchases','purchase ratio','purchases as a share of sales','purchases as a percentage of sales','purchases as a percent of sales','share of sales spent on purchases','percentage of sales went to purchases','what share of revenue went to purchases','purchases divided by sales','purchases relative to sales','nisbah belian','采购比率','採購比率'],
   mode:'purchase_ratio',formula:'Recorded purchases ÷ operational net Revenue × 100.',basis:'operational_purchase_ratio',
   dependencies:[reportedPurchases,reportedSales,purchases,sales],limitations:'Positive Revenue and complete compatible inputs required. A recorded zero numerator yields zero. Unentered activity stays missing. No stock adjustment.'},
- inventory_adjusted_cogs:{...monthly,title:'Inventory-adjusted Actual COGS',terms:['cogs','actual cogs','actual cost of goods sold','inventory-adjusted cogs','stock adjusted cogs','stock adjusted cost of sales','what stock was actually consumed','cost of goods sold','kos jualan sebenar','实际销货成本','實際銷貨成本','库存调整后的成本'],
+ inventory_adjusted_cogs:{...monthly,title:'Inventory-adjusted Actual COGS',terms:['inventory adjusted cost','stock consumption cost','cost of sales after stock','cogs','actual cogs','actual cost of goods sold','inventory-adjusted cogs','stock adjusted cogs','stock adjusted cost of sales','what stock was actually consumed','cost of goods sold','kos jualan sebenar','实际销货成本','實際銷貨成本','库存调整后的成本'],
   mode:'inventory_adjusted_cogs',formula:'Opening inventory + eligible purchases ± applicable cost adjustments − closing inventory. The ratio divides supported cost by complete positive applicable Revenue.',
   grain:'One outlet × calendar month for verification of stock completeness.',
   basis:'inventory_adjusted_actual',dependencies:[reportedPurchases,reportedSales,stock,publication,purchases,sales],
   limitations:'FeedX Reporting has no canonical Actual COGS measure reconciling valuation basis, eligible purchases and adjustments. Even complete publications alone cannot establish Actual COGS. Sales is needed to express a cost ratio.'},
- profitability:{...monthly,title:'Operational management EBITDA',terms:['outlet profitability','profitability','management ebitda','operating profit','management profit','profit margins','compare outlets','which outlet made more','which branch earned more','how profitable','keuntungan cawangan','门店盈利','門店盈利'],
+ profitability:{...monthly,title:'Operational management EBITDA',terms:['which outlets','which branches','outlet attention','outlet review','outlets need','financial performance','business performance','company performance','management report','financial review','outlet performance','financial results','profitable','earnings','losing money','profit decline','profit gap','profit comparison','untung','prestasi perniagaan','盈利能力','经营表现','outlet profitability','profitability','management ebitda','operating profit','management profit','profit margins','compare outlets','which outlet made more','which branch earned more','how profitable','keuntungan cawangan','门店盈利','門店盈利'],
   formula:'Operational net Revenue − purchase-based operating costs − recorded operating expenses.',basis:'operational_management_ebitda',
-  dependencies:[reportedSales,reportedPurchases,expenses,purchases,sales],comparison,
+  dependencies:[{role:'Outlet performance and incomplete coverage',operation:report,mode:'outlet_review',join:'Use null outlet for an explicitly requested population and one calendar month. Compare complete outlets only.'},reportedSales,reportedPurchases,expenses,purchases,sales],comparison,
   limitations:'Arithmetic contributions explain a difference in the reporting measure. Causal explanations require separate operational evidence. Labour is not independently classified. Not accounting profit or cash flow.'},
  ebitda_margin:{...monthly,title:'Management EBITDA margin',terms:['ebitda margin','outlet margin','margin gap'],
   formula:'Operational management EBITDA ÷ operational net Revenue × 100.',basis:'operational_management_ebitda',

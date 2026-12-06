@@ -13,10 +13,14 @@ export const rawMaterialRead=readContract({
  permission:'factory_raw_inventory.view',source:'/factory/raw-materials/inventory',version:2,
  scope:'Factory shared raw-material catalogue under current human permission and row visibility.',
  description:'Read Raw Material Inventory (RM): current stock, search, exact SKU detail and complete filtered counts. For highest or lowest stock use list and balance sort in one recorded unit. No costs, site stock, historical stock, reserved stock or ATP.',
- properties:{...stockQueryFields,page:{...page,type:'integer',description:'Use 1 except in list mode.'},query:{type:'string',maxLength:80},
-  sku:{...sku,type:'string',nullable:true},uom:{...uom,type:'string',nullable:true},
+ properties:{...stockQueryFields,page:{...page,type:'integer',description:'Use 1 except in list mode.'},query:{type:'string',maxLength:80,description:'Name or code search. Use an empty string for exact SKU detail.'},
+  sku:{...sku,type:'string',nullable:true,description:'Exact material code alone in detail mode. Use null for name search.'},uom:{...uom,type:'string',nullable:true},
   status:{type:'string',enum:['all','active','archived']},availability:{type:'string',enum:['all','low','out_of_stock']}},
- normalizeArguments:a=>a&&typeof a==='object'&&!Array.isArray(a)?{mode:'list',page:1,query:'',sku:null,status:'all',availability:'all',sort:'name',uom:null,...a}:a,
+ normalizeArguments(a){
+  if(!a||typeof a!=='object'||Array.isArray(a))return a;
+  // Null from an optional model field and an omitted search both mean no text filter.
+  return {mode:a.sku?'detail':'list',page:1,sku:null,status:'all',availability:'all',sort:'name',uom:null,...a,query:a.query??''};
+ },
  formatEvidence(evidence,prompt=''){
   if(evidence.mode!=='detail'||evidence.rows.length!==1)return null;
   const [row]=evidence.rows;
@@ -43,14 +47,21 @@ export const rawMaterialRead=readContract({
   unavailable:'Snapshot drift fails the read. Mixed units need an explicit stock unit. No inventory cost, location, historical stock or ATP authority.'},
  project(data,a){
   validateRecordedStockUnit(a,data);
+  const matchesQuery=r=>{
+   const values=[r.material_code,r.name,r.name_en,r.name_cn,r.name_bm].filter(Boolean);
+   const text=a.query.normalize('NFKC').trim().toLowerCase();
+   if(!text)return true;
+   const fields=values.map(v=>String(v).normalize('NFKC').trim().toLowerCase());
+   return fields.some(field=>field.includes(text))||fields.slice(1).some(name=>[fields[0]+' '+name,name+' '+fields[0]].includes(text));
+  };
   const scoped=data.filter(r=>(a.status==='all'||r.status===a.status)&&(a.uom===null||stockUnit(r.uom)===stockUnit(a.uom))
    &&(a.sku===null||stockSku(r.material_code)===stockSku(a.sku))
-   &&[r.material_code,r.name,r.name_en,r.name_cn,r.name_bm].join(' ').toLowerCase().includes(a.query.toLowerCase()))
+   &&matchesQuery(r))
    .map(r=>({...r,stock_status:r.current_balance===null?'Unknown':rawMaterialStockStatus(r.current_balance,r.min_stock_level)}));
   const matching=scoped.filter(r=>a.availability==='all'||r.stock_status===(a.availability==='low'?'Low Stock':'Out of Stock'));
   if(a.mode==='detail'&&matching.length>1)throw new AssistantError('inventory_detail_ambiguous',409);
   const page=stockPage(matching,a,'name');
-  return {...page,returned:page.rows.length,mode:a.mode,page:a.page,page_size:20,
+  return {...page,...(a.mode==='detail'&&!matching.length?{match_status:'not_found'}:{}),returned:page.rows.length,mode:a.mode,page:a.page,page_size:20,
    total_scoped_materials:scoped.length,low_stock_count:scoped.filter(r=>r.stock_status==='Low Stock').length,
    out_of_stock_count:scoped.filter(r=>r.stock_status==='Out of Stock').length,
    unknown_minimum_count:scoped.filter(r=>r.min_stock_level===null||r.min_stock_level<=0).length,

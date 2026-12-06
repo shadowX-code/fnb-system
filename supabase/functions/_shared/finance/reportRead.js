@@ -1,3 +1,4 @@
+import {reviewOutlets,reviewSummary} from './outletReview.js';
 import {compareOperationalReports} from './operationalComparison.js';
 import {costTrendIntent,costWindows,formatCostTrend,ownsCostMeasureList,readCostTrend} from './costTrend.js';
 import {AssistantError} from '../assistantError.js';
@@ -86,7 +87,7 @@ export const reportRead=readContract({
  answerAmounts(e){
   if(e.cost_trend)return e.cost_trend.months.flatMap(m=>[m.purchase_based_cogs,m.recorded_opex]).filter(Number.isFinite);
   if(e.closing_stock)return [e.closing_stock,e.comparison_closing_stock].filter(o=>o?.status==='complete').map(o=>o.amount);
-  const amounts=[e.report,e.comparison_report].filter(Boolean).flatMap(report=>
+  const amounts=[e.report,e.comparison_report,...e.by_outlet||[]].filter(row=>row?.financials).flatMap(report=>
    Object.values(report.financials).filter(value=>value.presence==='present').map(value=>value.amount));
   for(const [key,value] of Object.entries(e.analysis||{})){
    if(key==='ebitda_contributions_myr'&&value)amounts.push(...Object.values(value));
@@ -97,7 +98,7 @@ export const reportRead=readContract({
  analysisObservations(e){
   if(e.cost_trend)return e.cost_trend.months.flatMap(m=>[['purchase_based_cogs',financialMeasures.purchase_based_cogs],['recorded_opex',financialMeasures.opex]]
    .filter(([key])=>m[key]!==null).map(([key,metric])=>({metric,unit:'MYR',population:'reported outlet',grain:'month',period:m.period,outlet:e.cost_trend.outlet,value:m[key]})));
-  return [e.report,e.comparison_report].filter(report=>report?.outlet?.id).flatMap(report=>
+  return [e.report,e.comparison_report,...e.by_outlet||[]].filter(report=>report?.outlet?.id&&report.financials).flatMap(report=>
    Object.entries(financialMeasures).filter(([key])=>report.financials?.[key]?.presence==='present').map(([key,metric])=>({
     metric,unit:'MYR',population:'reported outlet',grain:'month',
     period:reportMonth(report),outlet:report.outlet,
@@ -130,7 +131,7 @@ export const reportRead=readContract({
  id:'read_operational_financials',module_id:'finance_overview',version:3,
  related_module_ids:['finance_statements','finance_analysis','finance_costs','dashboard','outlet-pnl','sp-dashboard'],
  label:'Operational monthly financials',permission:'reports.view',scope:'Canonical Reporting authorized outlets, MYR',source:'/finance/overview',
- discoveryTerms:['profitability','EBITDA'],
+ discoveryTerms:['profitability','profitable','earnings','profit','EBITDA','revenue','financial performance','financials'],
  discoveryPhrases:['monthly financials','operational financials','operational revenue','outlet profitability','compare profitability','profitability','outlet operating profit','margin gap','operational EBITDA','management EBITDA','management profit','inventory-adjusted COGS','closing stock','closing stock valuation','published closing stock','monthly revenue','operational cost trend','monthly purchase-based COGS and OPEX','trend kos operasi','运营成本趋势','營運成本趨勢','published closing stock value','month-end stock valuation','nilai stok penutup','月末库存估值','hasil bulanan','laporan kewangan bulanan','月度营收','月度營收','月度财务','月度財務'],
  queryIntent:prompt=>closingRequest(prompt)?'closing_stock':costTrendIntent(prompt),
  ownsMeasureList:ownsCostMeasureList,
@@ -146,14 +147,18 @@ export const reportRead=readContract({
  scopeTextArguments(args,prompt,intent){
   if(!args||typeof args!=='object'||Array.isArray(args))return args;
   const measure=closingRequest(prompt)?'closing_stock':Object.hasOwn(costWindows,intent)||intent==='closing_stock'?intent:costTrendIntent(prompt)||selectedMeasure(prompt);
+  if(!measure&&!args.outlet_id&&!args.outlet_name&&(!args.measure||args.measure==='financials')&&
+   /\b(?:which (?:outlets|branches)|outlet performance|outlet review|compare (?:all )?(?:outlets|branches)|across (?:all )?(?:outlets|branches)|company(?:'s)? (?:recent )?(?:business |financial )?performance|company[- ]wide performance|cawangan mana)\b|哪些门店|各门店/iu.test(prompt))
+   return {...args,measure:'outlet_review'};
   return measure?{...args,measure}:args;
  },
  description:'Read monthly operational revenue, purchase-based costs, recorded operating expenses and management EBITDA. A current month and an earlier comparison month at one outlet also return its Finance performance zone, cost movements and reconciled EBITDA driver contributions when supported. Driver arithmetic does not establish business causation. Set both compare_year and compare_month for a different period at one named outlet, or set both to null for a single report. Use a null outlet only for a single monthly report over the authorized Reporting scope. Preserve unavailable or incomplete values. This is purchase-based COGS. The published closing stock mode supplies separate inventory evidence; the inventory_adjusted_cogs mode checks prerequisites without manufacturing an unsupported Actual COGS value. No statutory or cash metrics.',
  properties:{outlet_id:{...uuid,nullable:true},year,month,compare_year:{...year,nullable:true},compare_month:{...month,nullable:true},
-  measure:{type:'string',enum:['financials','closing_stock',...metricModes,...Object.keys(costWindows)],description:'Use cost_trend_6m or cost_trend_12m for one named outlet and consecutive calendar months ending at year/month. Returns purchase-based COGS and recorded OPEX in MYR; missing values and unclassified labour stay unavailable. Set both comparisons to null. Use closing_stock for published valuation and item coverage, purchase_ratio for recorded purchases divided by net Revenue, inventory_adjusted_cogs to verify same-outlet opening/closing publications and distinct purchase-based evidence, and financials for operational EBITDA.'}},
+  measure:{type:'string',enum:['financials','outlet_review','closing_stock',...metricModes,...Object.keys(costWindows)],description:'Use outlet_review with null outlet for cross-outlet performance, financials for one outlet or aggregate. Use cost_trend_6m or cost_trend_12m for one named outlet and consecutive calendar months ending at year/month. Returns purchase-based COGS and recorded OPEX in MYR; missing values and unclassified labour stay unavailable. Set both comparisons to null. Use closing_stock for published valuation and item coverage, purchase_ratio for recorded purchases divided by net Revenue, inventory_adjusted_cogs to verify same-outlet opening/closing publications and distinct purchase-based evidence, and financials for operational EBITDA.'}},
  normalizeArguments:args=>args&&typeof args==='object'&&!Array.isArray(args)
   ?{measure:'financials',compare_year:null,compare_month:null,...args}:args,
  check(args){
+  if(args.measure==='outlet_review'&&(args.outlet_id||args.compare_year!==null||args.compare_month!==null))invalidArgument('single_month_population_required','measure');
   if(args.measure==='inventory_adjusted_cogs'&&!args.outlet_id)invalidArgument('metric_requires_outlet','outlet_id');
   if(args.measure==='inventory_adjusted_cogs'&&args.year===year.minimum&&args.month===1)invalidArgument('unsupported_value','year');
   if(Object.hasOwn(costWindows,args.measure)){
@@ -169,9 +174,9 @@ export const reportRead=readContract({
  },
  rpc,arguments:a=>argsFor(a.outlet_id,a.year,a.month),
  async load(caller,a,signal){
-  async function read(y,m,readSignal=signal){
+  async function read(y,m,readSignal=signal,outletId=a.outlet_id){
    let result;
-   try{result=await caller.rpc(rpc,argsFor(a.outlet_id,y,m)).abortSignal(readSignal);}
+   try{result=await caller.rpc(rpc,argsFor(outletId,y,m)).abortSignal(readSignal);}
    catch{
     readSignal?.throwIfAborted();
     throw new AssistantError('business_read_unavailable',503);
@@ -180,13 +185,14 @@ export const reportRead=readContract({
    readSignal?.throwIfAborted();
    if(error?.code==='42501')throw new AssistantError('business_read_denied',403);
    const outlet=data?.outlet;
-   if(error||!outlet||outlet.id!==a.outlet_id||outlet.scope!==(a.outlet_id?'outlet':'all')||
-    !Number.isSafeInteger(outlet.outlet_count)||outlet.outlet_count<1||(a.outlet_id&&outlet.outlet_count!==1)||
+   if(error||!outlet||outlet.id!==outletId||outlet.scope!==(outletId?'outlet':'all')||
+    !Number.isSafeInteger(outlet.outlet_count)||outlet.outlet_count<1||(outletId&&outlet.outlet_count!==1)||
     data.period?.year!==y||data.period?.month!==m)throw new AssistantError('business_read_unavailable',503);
    return data;
   }
   if(Object.hasOwn(costWindows,a.measure))return {cost_trend:await readCostTrend(a,read,signal)};
   const report=await read(a.year,a.month);
+  if(a.measure==='outlet_review')return reviewOutlets(caller,report,id=>read(a.year,a.month,signal,id),signal);
   if(a.measure==='closing_stock'){
    const closing_stock=publishedClosing(report);
    return {closing_stock,...(a.compare_year?{comparison_closing_stock:publishedClosing(await read(a.compare_year,a.compare_month))}:{})};
@@ -220,8 +226,20 @@ export const reportRead=readContract({
    analysis_limitation:'Finance performance analysis requires a comparison month before the current month.'};
   return {report,comparison_report,analysis:compareOperationalReports(report,comparison_report)};
  },
+ fitEvidence(evidence,fits){
+  if(evidence.outlet_coverage){
+   for(const limit of [16,8,4,1]){
+    if(limit>=evidence.by_outlet.length)continue;
+    const smaller={...evidence,by_outlet:evidence.by_outlet.slice(0,limit),period_complete:false,
+     outlet_coverage:{...evidence.outlet_coverage,shown:limit,truncated:true}};
+    if(fits(smaller))return smaller;
+   }
+  }
+  throw new AssistantError('business_result_limit',413);
+ },
  project:data=>({...data,limitations:'Operational reporting only. Preserve missing/partial source indicators. A comparison needs recorded values from both periods; missing data is not zero.'}),
  formatEvidence(e,prompt=''){
+  if(e.outlet_coverage)return reviewSummary(e,prompt);
   if(e.metric_evidence)return formatMetricEvidence(e,prompt);
   if(!e.report)return null;
   const zh=/\p{Script=Han}/u.test(prompt),ms=!zh&&/\b(?:kos|bulan|cawangan)\b/iu.test(prompt);
@@ -246,6 +264,7 @@ export const reportRead=readContract({
   }).join('\n');
  },
  format(e,prompt='',options={}){
+  if(e.outlet_coverage)return reviewSummary(e,prompt);
   if(e.metric_evidence)return formatMetricEvidence(e,prompt);
   if(e.cost_trend)return formatCostTrend(e.cost_trend,prompt,options);
   if(!e.closing_stock)return null;
@@ -276,7 +295,7 @@ export const reportRead=readContract({
    opex_change:{field:'analysis.recorded_opex_change_myr',unit:'MYR',definition:'Current minus comparison recorded operating expense when both amounts are complete.'},
    purchase_cost_change:{field:'analysis.purchase_based_cogs_change_myr',unit:'MYR',definition:'Current minus comparison posted purchase-based cost when both amounts are complete.'},
    monthly_cost_history:{field:'cost_trend.months',unit:'MYR',definition:'Six or twelve consecutive months of operational purchase-based COGS and recorded OPEX ending at the selected month for one authorized outlet. Missing source figures remain gaps. Labour is not separately classified.'},
-  }},queryKinds:['summary','period_comparison'],authority:rpc,fields:['report','comparison_report','closing_stock','comparison_closing_stock','analysis','analysis_limitation','cost_trend','metric_evidence','metric_comparison_error','limitations'],
-  aggregates:'source_reported',pagination:'One or two explicit monthly reports, or a complete 6/12-month operational cost window for one outlet. Each measure keeps its own missing flags.',
+  }},queryKinds:['summary','period_comparison'],authority:rpc,fields:['report','by_outlet','outlet_coverage','period_complete','comparison_report','closing_stock','comparison_closing_stock','analysis','analysis_limitation','cost_trend','metric_evidence','metric_comparison_error','limitations'],
+  aggregates:'source_reported',pagination:'At most 24 authorized monthly outlet reports, active first, for outlet_review. One or two explicit monthly reports, or a complete 6/12-month operational cost window for one outlet. Each measure keeps its own missing flags.',
   unavailable:'Source incompleteness stays unavailable. No audit, statutory or cash-balance authority.'},
 });

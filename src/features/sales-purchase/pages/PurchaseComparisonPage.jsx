@@ -1,3 +1,4 @@
+import AnalyzeWithAI from '../../ai-assistant/AnalyzeWithAI.jsx';
 import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   ChevronDown,
@@ -369,7 +370,7 @@ function InsightPanel({ warningCells, topSuppliers, biggestIncrease, stableSuppl
     <aside className="card overflow-hidden">
       <div className="border-b border-border px-4 py-3">
         <h2 className="text-sm font-bold text-text-primary">Comparison Insights</h2>
-        <p className="mt-1 text-xs text-text-secondary">Purchase performance interpreted against Net Sales and COGS.</p>
+        <p className="mt-1 text-xs text-text-secondary">Purchase Ratio shows recorded purchases as a share of Net Sales. Inventory adjustments are excluded.</p>
       </div>
       <div className="space-y-2 p-2.5">
         <div className="space-y-2">
@@ -397,10 +398,10 @@ function InsightPanel({ warningCells, topSuppliers, biggestIncrease, stableSuppl
         </div>
 
         <div className="rounded-xl bg-slate-50 p-2.5">
-          <div className="text-xs font-semibold text-text-secondary">Highest COGS Month</div>
+          <div className="text-xs font-semibold text-text-secondary">Highest Purchase Ratio Month</div>
           <div className="mt-1.5 text-[14px] font-bold text-text-primary">{highestCogs ? months[highestCogs.month - 1]?.label : "-"}</div>
           <div className="mt-1 text-xs text-text-secondary">
-            {highestCogs ? `${toPercent(highestCogs.cogsMargin)} COGS, ${toCurrency(highestCogs.totalPurchase)} purchase` : "No COGS data"}
+            {highestCogs ? `${toPercent(highestCogs.cogsMargin)} Purchase Ratio, ${toCurrency(highestCogs.totalPurchase)} purchase` : "Purchase Ratio unavailable"}
           </div>
         </div>
 
@@ -767,7 +768,7 @@ export default function PurchaseComparisonPage({ store, setStore, ui, auth }) {
       : null,
     highestRiskMonth && highestRiskCogs !== null
       ? {
-          title: `${months[highestRiskMonth.month - 1]?.label} has the highest COGS at ${toPercent(highestRiskCogs)}`,
+          title: `${months[highestRiskMonth.month - 1]?.label} has the highest Purchase Ratio at ${toPercent(highestRiskCogs)}`,
           description: `${toCurrency(highestRiskMonth.totalPurchase)} purchase against ${toCurrency(highestRiskMonth.netSales)} Net Sales.`,
           metric: `${toCurrency(highestRiskMonth.totalPurchase)} vs ${toCurrency(highestRiskMonth.netSales)}`,
           action: highestRiskCogs > 40 ? "Review supplier invoices and wastage." : "Monitor cost efficiency.",
@@ -913,7 +914,7 @@ export default function PurchaseComparisonPage({ store, setStore, ui, auth }) {
     },
     {
       id: "summary-cogs",
-      label: "COGS %",
+      label: "Purchase Ratio",
       helper: "Total Purchase / Net Sales",
       toneClass: "bg-amber-50/50",
       stickyClass: "bg-amber-50",
@@ -947,6 +948,10 @@ export default function PurchaseComparisonPage({ store, setStore, ui, auth }) {
     },
   ];
 
+  const reportOutlet = store.outlets.find(outlet => outlet.id === filters.outletId)?.name;
+  const analysis = <AnalyzeWithAI auth={auth} disabled={!reportOutlet || !filters.year}
+    objective={`Purchase Comparison for ${reportOutlet}, calendar year ${filters.year}. Review recorded monthly purchase trends and investigate the main supplier and category cost drivers. Use ${compareWith.toLowerCase()} where the baseline is available. Flag missing periods and recommend next checks.`} />;
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -955,6 +960,7 @@ export default function PurchaseComparisonPage({ store, setStore, ui, auth }) {
         description="Compare monthly supplier spending, category cost and abnormal purchase trends."
         actions={
           <>
+          {analysis}
           <button className="btn-secondary" type="button" onClick={queueExport}>
             <Download size={16} /> Export
           </button>
@@ -1014,7 +1020,7 @@ export default function PurchaseComparisonPage({ store, setStore, ui, auth }) {
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           icon={ShieldAlert}
-          label="Avg COGS %"
+          label="Avg Purchase Ratio"
           value={avgCogsMargin === null ? "-" : toPercent(avgCogsMargin)}
           helper={`Target ${toPercent(targetCogs, 0)} · ${avgCogsMargin === null ? "-" : `${avgCogsMargin - targetCogs >= 0 ? "+" : ""}${toPercent(avgCogsMargin - targetCogs)} ${avgCogsMargin > targetCogs ? "above" : "below"} target`}`}
           tone={avgCogsMargin > 40 ? "danger" : avgCogsMargin > 35 ? "warning" : "neutral"}
@@ -1023,9 +1029,9 @@ export default function PurchaseComparisonPage({ store, setStore, ui, auth }) {
           icon={Trophy}
           label="Highest Risk Month"
           value={highestRiskMonth ? months[highestRiskMonth.month - 1]?.label : "-"}
-          helper={highestRiskCogs !== null ? `${toPercent(highestRiskCogs)} COGS · ${highestRiskVsAverage === null ? "-" : `${highestRiskVsAverage >= 0 ? "+" : ""}${toPercent(highestRiskVsAverage)} vs avg`}` : "No COGS data"}
+          helper={highestRiskCogs !== null ? `${toPercent(highestRiskCogs)} Purchase Ratio · ${highestRiskVsAverage === null ? "-" : `${highestRiskVsAverage >= 0 ? "+" : ""}${toPercent(highestRiskVsAverage)} vs avg`}` : "Purchase Ratio unavailable"}
           tone={highestRiskCogs > 40 ? "danger" : "neutral"}
-          title="Highlight highest COGS month"
+          title="Highlight highest Purchase Ratio month"
           onClick={() => focusMonth(highestRiskMonth?.month)}
         />
         <MetricCard
@@ -1043,7 +1049,7 @@ export default function PurchaseComparisonPage({ store, setStore, ui, auth }) {
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_292px]">
         <Card
           title="Monthly Purchase Comparison"
-          description={`Readonly ${viewMode.toLowerCase()} view with Net Sales, COGS and gross profit summary rows. Compared with ${compareWith.toLowerCase()}.`}
+          description={`Readonly ${viewMode.toLowerCase()} view with Net Sales, Purchase Ratio and gross profit summary rows. Compared with ${compareWith.toLowerCase()}.`}
           action={
             viewMode === "Category" ? (
               <div className="flex items-center gap-2 text-xs font-bold">
@@ -1122,8 +1128,8 @@ export default function PurchaseComparisonPage({ store, setStore, ui, auth }) {
                             <button
                               className="rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20"
                               type="button"
-                              title="COGS % = Total Purchase / Net Sales x 100"
-                              onClick={() => ui.notify({ title: "COGS calculation", message: `${toCurrency(item.totalPurchase)} / ${toCurrency(item.netSales)} x 100 = ${item.cogsMargin === null ? "-" : toPercent(item.cogsMargin)}` })}
+                              title="Purchase Ratio = Total Purchase / Net Sales x 100"
+                              onClick={() => ui.notify({ title: "Purchase Ratio calculation", message: `${toCurrency(item.totalPurchase)} / ${toCurrency(item.netSales)} x 100 = ${item.cogsMargin === null ? "-" : toPercent(item.cogsMargin)}` })}
                             >
                               {row.renderCell(item)}
                             </button>

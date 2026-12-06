@@ -36,13 +36,22 @@ const claimLabel={
 
 export function partialInvestigationReply({confirmed,attempts,prompt,business,reason,missingOutlets=[]}){
  const language=businessReplyLanguage(prompt);
- const summary=confirmed.slice(0,4).map(item=>{
+ const summary=confirmed.slice(0,5).map((item,index)=>{
   const status=evidenceStatus(item);
   const formatted=business.formatPartial?.(item.capability,item,prompt)||business.format?.(item.capability,item,prompt)||business.format?.(item.capability,item,'');
   const missing=status==='missing_data'&&{en:'No value was available for the requested scope.',zh:'此范围内没有可核实的数值。',ms:'Nilai untuk skop ini tiada.'}[language];
   const empty=status==='no_match'&&businessFailureReply('NO_MATCH',prompt);
   const detail=sourceLimitation(item,prompt)||formatted||missing||empty||sourcedResultSummary(item,prompt);
-  return detail?.length>520?detail.slice(0,517)+'…':detail;
+  if(!detail)return null;
+  const args=item.requested_scope||{};
+  const fields=['sku','code','item_name','query','movement_type','reference','supplier_name','status','from','to','month','year'];
+  const filters=[item.resolved_scope?.outlet?.name,...fields.map(key=>args[key])]
+   .filter(v=>v!=null&&v!==''&&v!=='all'&&['string','number'].includes(typeof v));
+  const scoped=['verified_zero','no_match','empty_projection'].includes(status)||!formatted;
+  const context=scoped?[...new Set(filters)].join(' · ').slice(0,140):'';
+  const line=[context,detail].filter(Boolean).join(' — ');
+  const cap=confirmed.length>=4?405:650;
+  return '['+(index+1)+'] '+(line.length>cap?line.slice(0,cap-1)+'…':line);
  }).filter(Boolean);
  const lastError=[...attempts].reverse().find(a=>a.code&&a.operation!=='find_business_queries');
  const why=lastError&&businessFailureReply(lastError.outcome,prompt,lastError.code);
@@ -51,7 +60,7 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
   zh:'缺少记录不能证明没有发生业务活动，也不能证明原因。',
   ms:'Rekod yang tiada tidak mengesahkan aktiviti sifar atau puncanya.',
  }[language];
- const note=reason==='unverified_empty'&&{
+ const note=(reason==='unverified_empty'||confirmed.some(item=>['verified_zero','no_match','empty_projection'].includes(evidenceStatus(item))))&&{
   en:'A result with no matching records only applies to the filters that were checked. It does not establish that there is no issue.',
   zh:'没有匹配记录仅适用于已核查的筛选条件，不能证明没有问题。',
   ms:'Tiada rekod sepadan hanya terpakai kepada penapis yang disemak. Ini tidak mengesahkan bahawa tiada masalah.',

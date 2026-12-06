@@ -5,7 +5,7 @@ export const crewGapReads=[
  readContract({id:'read_crew_task_snapshot',module_id:'crew_operations',version:2,label:'Recorded task definitions and review queue',
   permission:'crew_operations.view',source:'/crew/operations',scope:'Authorized outlet. Definitions are current task series; the review queue counts recorded review-required assignments for the selected dates.',
   description:'Search definition names/types and filter by definition status or assignment type. The dated review queue has a separate row per assignment and returns the task name and business date. Neither path generates instances or recalculates overdue work.',
-  properties:{outlet_id:uuid,from:date,to:date,page,listing:{type:'string',enum:['definitions','review_queue']},
+  properties:{outlet_id:uuid,from:date,to:date,page,listing:{type:'string',enum:['definitions','review_queue'],description:'review_queue for dated review assignments with query, status and assignment null. definitions for current series.'},
    query:{type:'string',nullable:true,maxLength:120},status:{type:'string',nullable:true,maxLength:40},assignment:{type:'string',nullable:true,maxLength:40}},
   normalizeArguments:a=>({query:null,status:null,assignment:null,...a}),
   check(a){boundedPeriod(a);for(const k of ['query','status','assignment']){
@@ -21,6 +21,17 @@ export const crewGapReads=[
    pagination:'Source count and 20-row pages for the chosen listing. Review counts are assignments, not distinct task definitions.',
    semantics:{entities:['Crew task definition','review-required assignment'],time:'Definition state is current. The review queue uses inclusive business dates.',
     relationships:['Review assignments belong to recorded task instances in the selected outlet and period. A definition series may generate many assignments.'],
+    analysis_relationships:{operational_compliance:{
+     title:'Operational reviews and procedural evidence',terms:['task backlog','tasks overdue','operational compliance','operational risk','recurring problems','compliance issues','review queue','unresolved tasks','task completion','compliance risks','pematuhan operasi','营运合规','运营合规'],
+     definition:'Recorded review assignments indicate a need for review. Published SOPs establish expected procedure, while workflow records establish observed events.',
+     grain:'Outlet × dated assignment',dimensions:['outlet','business_date','task'],time_basis:'Assignment business date versus effective document date.',basis:'recorded_review_queue',
+     dependencies:[
+      {operation:'read_crew_published_sop',role:'Published procedure',join:'Match authorized outlet, topic and effective version. A current SOP does not prove historical execution.'},
+      {operation:'read_employee_compliance',role:'Current eligibility and document gaps',join:'Match outlet. Overall employee status differs from individual requirements.'},
+      {operation:'read_crew_feedback_summary',role:'Customer feedback and review counts',join:'Match outlet and calendar month. Preserve inclusion and moderation scope.'},
+      {operation:'read_audit_event_metadata',role:'Retained workflow event metadata',join:'Require matching module and local date. An event alone does not prove a violation.'},
+     ],limitations:'The queue excludes work outside the review state. Repeated assignments, compliance exceptions and customer feedback cannot establish a common cause.',
+    }},
     metrics:{matching_records:{field:'total_matching',unit:'records in the selected listing',definition:'Current matching task series for definitions, or review-required assignee rows for the outlet and dates.'}}}},
  }),
  collectionRead({

@@ -58,6 +58,12 @@ describe("FeedX canonical route contract", () => {
     expect(feedxRouteDefinitions.some((route) => route.ownership.moduleId?.startsWith("guest_ai"))).toBe(false);
   });
 
+  it("routes a monthly review to Reporting without carrying the scope to another module", () => {
+    expect(resolveCanonicalPath("/restaurant/reports", "?reviewOutlet=north&actor=other").query).toEqual({reviewOutlet: "north"});
+    expect(canonicalAdminUrlForRoute("reports", {}, {reviewOutlet: "north"})).toBe("/restaurant/reports?reviewOutlet=north");
+    expect(canonicalAdminUrlForRoute("purchase-comparison", {}, {}, "?reviewOutlet=north")).toBe("/restaurant/purchases/comparison");
+  });
+
   it("round-trips a canonical Restaurant route and only retains declared query state", () => {
     const resolved = resolveCanonicalPath("/restaurant/purchases/comparison", "?supplier=Kedai%20A&qa=external");
     expect(resolved).toMatchObject({ routeId: "purchase-comparison", query: { supplier: "Kedai A" }, source: "pathname" });

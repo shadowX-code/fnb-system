@@ -9,6 +9,22 @@ export function matchSemanticTopic(search,terms){
  }));
 }
 
+// Search may offer a paraphrased relationship when all distinctive owner
+// terms occur out of order. This weak signal never binds arguments, selects
+// an authoritative measure or grants a read.
+const weakWords=new Set('a an the for by in and with was our are or of on where what why is did to how this'.split(' '));
+const concepts=text=>normalize(text).split(' ').filter(word=>word.length>2&&!weakWords.has(word))
+ .map(word=>word.length>4&&word.endsWith('s')?word.slice(0,-1):word);
+function topicRelevance(search,terms){
+ const exact=matchSemanticTopic(search,terms);
+ if(exact)return exact;
+ const words=new Set(concepts(search));
+ return terms.some(term=>{
+  const keys=concepts(term);
+  return keys.length>=2&&keys.every(key=>words.has(key));
+ })?1:0;
+}
+
 export function semanticTopics(operation){
  const contract=operation.moduleInterface;
  return [
@@ -19,9 +35,11 @@ export function semanticTopics(operation){
 }
 
 export function discoverSemanticTopics(operations,available,search,{includeSources=true}={}){
+ // Exact operation lookup is for schema recovery, not topic expansion.
+ if(/^(?:read|prepare)_[a-z0-9_]+$/i.test(search.trim()))return [];
  const authorized=new Map(operations.filter(operation=>operation.kind==='READ'&&available.has(operation.id)).map(operation=>[operation.id,operation]));
  const scored=[...authorized.values()].flatMap(operation=>semanticTopics(operation).flatMap(({terms,dependencies,...topic})=>{
-  const score=matchSemanticTopic(search,terms);
+  const score=topicRelevance(search,terms);
   return score?[{operation,topic,dependencies,score}]:[];
  }));
  return scored.sort((a,b)=>b.score-a.score).slice(0,3).map(({operation,topic,dependencies})=>({

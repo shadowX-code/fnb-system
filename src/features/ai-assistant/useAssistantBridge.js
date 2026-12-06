@@ -1,9 +1,16 @@
+import {cancelAssistantTurn,executeAssistantTurn} from './assistantTurn.js';
 import {voiceAvailability,voiceDiagnostics,voicePresentation} from './VoiceInteraction.jsx';
 import {createSdkVoiceBaseline} from './sdkVoiceBaseline.js';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {createRealtimeVoice} from './realtimeVoice.js';
 import {observeInvestigation} from './investigationActivity.js';
 import {assistantCall} from './nativeAssistantService.js';
+export function depthText(text,depth){
+ if(!['Quick','Standard','Deep','Report'].includes(depth))return text;
+ const prefix=(depth==='Report'?'Business report':depth)+' · ';
+ if(text.length+prefix.length>2000)throw new Error('Shorten the message to include your selected analysis depth.');
+ return prefix+text;
+}
 const protocol='feedx.assistant.text.v1';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function validAssistantMessage(event,source){
@@ -15,16 +22,14 @@ export function validAssistantMessage(event,source){
  return d.action!=='send'||typeof d.text==='string'&&d.text.trim().length>0&&d.text.length<=2000;
 }
 // A generic JSON message boundary. No renderer globals, credentials or business APIs cross it.
-export function createAssistantBridge({getWindow,userId,call=assistantCall,storage=globalThis.sessionStorage,voice,onThread=()=>{}}){
+export function createAssistantBridge({getWindow,userId,call=assistantCall,storage=globalThis.sessionStorage,voice,onThread=()=>{},getDepth=()=>"Auto"}){
  let generation=0,alive=true,active=null,current=null,cursor=null,bootstrapping=false,switching=false,loadingOlder=false;
  const key=`feedx.assistant.session.${userId}`;
  const post=(type,payload={})=>{if(alive)getWindow()?.postMessage({protocol,type,...payload},'*');};
  const error=(cause,request_id)=>post('error',{request_id,code:cause.code||'assistant_unavailable',message:cause.message||'Assistant unavailable.'});
  async function cancel(){
-  voice?.stop?.();generation++;const a=active;active=null;a?.controller?.abort();
-  if(a)observeInvestigation(userId,null);
-  const cancelTurn=turn=>call('cancel',{session_id:a.session_id,turn_id:turn.turn_id}).catch(()=>{});
-  if(a?.turn_id)void cancelTurn(a);else if(a?.begin)void a.begin.then(cancelTurn).catch(()=>{});
+  voice?.stop?.();generation++;const a=active;active=null;
+  if(a){observeInvestigation(userId,null);cancelAssistantTurn(a,call);}
  }
  async function list(){return (await call('session_list')).sessions;}
  function remember(id,title){
@@ -43,23 +48,9 @@ export function createAssistantBridge({getWindow,userId,call=assistantCall,stora
    else if(turn.tool_state==='executing')post('state',{request_id:a.request_id,state:'executing'});
   };
   try{
-   let turn;
-   if(resumeState){turn={turn_id:a.turn_id,state:resumeState};}
-   else{a.begin=call('begin',{session_id:a.session_id,request_id:a.request_id,text:a.text});turn=await a.begin;a.turn_id=turn.turn_id;}
-   if(!alive||generation!==mine)return;
-   if(turn.state==='completed'&&!turn.reply)turn=await call('turn_status',{session_id:a.session_id,turn_id:a.turn_id},a.controller.signal);
-   if(['pending','running'].includes(turn.state))post('state',{request_id:a.request_id,state:'thinking'});
-   if(turn.state==='pending'){
-    let polling=false;const timer=setInterval(async()=>{if(polling||generation!==mine)return;polling=true;try{const status=await call('turn_status',{session_id:a.session_id,turn_id:a.turn_id},a.controller.signal);progressFor(status);}catch{}finally{polling=false;}},700);
-    try{turn=await call('respond',{session_id:a.session_id,turn_id:a.turn_id},a.controller.signal);}finally{clearInterval(timer);}
-   }
-   for(let i=0;alive&&generation===mine&&['running','pending'].includes(turn.state)&&i<40;i++){
-    await new Promise(resolve=>{const done=()=>{clearTimeout(timer);a.controller.signal.removeEventListener('abort',done);resolve();};const timer=setTimeout(done,1000);a.controller.signal.addEventListener('abort',done,{once:true});});
-    if(a.controller.signal.aborted)return;
-    turn=await call('turn_status',{session_id:a.session_id,turn_id:a.turn_id},a.controller.signal);progressFor(turn);
-   }
-   if(!alive||generation!==mine)return;
-   progressFor(turn);
+   const turn=await executeAssistantTurn(a,{call,resumeState,current:()=>alive&&generation===mine,
+    progressFor,onThinking:()=>post('state',{request_id:a.request_id,state:'thinking'})});
+   if(!turn||!alive||generation!==mine)return;
    if(turn.scope_withheld){error({code:'evidence_scope_changed',message:'This reply is unavailable under your current access.'},a.request_id);return;}
    const displayEvidence=turn.evidence?.items?.length===0&&turn.evidence?.investigation?.version!==2?null:turn.evidence;
    if(turn.state==='completed'&&typeof turn.reply==='string'){titleChanged(turn.thread_title);post('result',{request_id:a.request_id,reply:turn.reply.slice(0,3000),evidence:displayEvidence||null,tool_state:turn.tool_state||null,created_at:turn.created_at,finished_at:turn.finished_at,usage:{input_tokens:turn.input_tokens,output_tokens:turn.output_tokens,model:turn.model,context:turn.context_usage}});}
@@ -144,14 +135,16 @@ export function createAssistantBridge({getWindow,userId,call=assistantCall,stora
    if(d.action==='new'||d.action==='history'){await transition(d.action,d.session_id,d.request_id);return;}
    guardVoice();
    if(switching||d.session_id!==current)throw new Error('Select a conversation before sending a message.');
+   const text=depthText(d.text,getDepth());
    await cancel();
    if(!current){const mine=generation;switching=true;try{const created=await call('session_new');if(!alive||mine!==generation)return;remember(created.session_id);post('session',{session_id:created.session_id});}finally{switching=false;}}
-   active={generation,session_id:current,request_id:d.request_id,text:d.text,controller:new AbortController()};void runTurn(active);
+   active={generation,session_id:current,request_id:d.request_id,text,controller:new AbortController()};void runTurn(active);
   }catch(cause){if(alive)error(cause,d.request_id);}
  }
  return {receive,transition,titleChanged,async ensureSession(){if(current)return current;if(switching||bootstrapping)throw new Error('Wait for the conversation to load.');switching=true;try{const created=await call('session_new');remember(created.session_id);post('history',{session_id:current,turns:[],has_more:false});return current;}finally{switching=false;}},interrupt(){void cancel();post('cancelled');},getSession:()=>!switching&&!bootstrapping?current:null,post,destroy(){void cancel();post('reset');alive=false;}};
 }
 export default function useAssistantBridge(frame,userId,onUsage){
+ const depth=useRef('Auto');
  const realtimeRef=useRef(null),bridgeRef=useRef(null),[thread,setThread]=useState(null),[textReady,setTextReady]=useState(null),[realtimeState,setRealtimeState]=useState({state:'idle',available:false,active:false});
  useEffect(()=>{
   if(!userId)return;
@@ -197,7 +190,7 @@ export default function useAssistantBridge(frame,userId,onUsage){
    stop(){return realtime?.stop();},
    resume(){return realtime?.resume?.();},
   };
-  bridge=createAssistantBridge({getWindow:()=>frame.current?.contentWindow,userId,onThread:setThread,voice:{
+  bridge=createAssistantBridge({getWindow:()=>frame.current?.contentWindow,userId,onThread:setThread,getDepth:()=>depth.current,voice:{
    isActive:()=>voiceLocked,
    refresh:()=>realtimeRef.current?.refresh(),
    resume:()=>realtimeRef.current?.resume(),
@@ -239,5 +232,5 @@ export default function useAssistantBridge(frame,userId,onUsage){
   if(bridgeRef.current===bridge&&bridge?.getSession()===id)bridge.titleChanged(result.title);
   return result;
  },[]);
- return {realtimeState,realtimeRef,refreshAvailability:()=>realtimeRef.current?.refresh(),setHudView,thread,threadAction,renameThread,textReady};
+ return {setDepth:value=>{depth.current=value;},realtimeState,realtimeRef,refreshAvailability:()=>realtimeRef.current?.refresh(),setHudView,thread,threadAction,renameThread,textReady};
 }

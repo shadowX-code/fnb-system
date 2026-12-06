@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-12-06 — Shared Assistant analysis, reports and monitoring
+
+Staging uses the common Assistant dispatcher for adaptive analysis, contextual reports and report source rechecks. Owner contracts extend outlet performance, purchasing and historical Factory evidence. Private monthly monitoring rechecks current Reporting permission and scope, with configurable signals and opt-in follow-up. No scheduled provider spend or business mutations. [Authority](docs/architecture/trusted-authorities.md#adaptive-investigation) · [Coverage](docs/audits/assistant-intelligence-coverage.md)
+
 ## 2026-12-06 — Native Assistant Adaptive Investigation
 
 Analytical Text requests on Staging can choose and revise authorized READs using the outcome of each previous check. The private investigation record links verified evidence, gaps and usage to the Assistant reply. The Network inspector shows the signed-in browser’s recent progress counts. Factory also exposes exact historical job BOM and production usage evidence when the respective sources are authorized and agree. No temporary environments were created. [Adaptive Investigation](docs/architecture/trusted-authorities.md#adaptive-investigation)

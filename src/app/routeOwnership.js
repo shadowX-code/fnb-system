@@ -35,6 +35,7 @@ const productQueryStateByRouteId = Object.freeze({
   employees: [{ key: "company" }],
   payroll: [{ key: "company" }, { key: "period" }, { key: "run" }],
   outlets: [{ key: "outletId" }, { key: "section" }],
+  reports: [{ key: "reviewOutlet" }],
   crew_google_reviews: [{ key: "google_result" }],
   crew_team_review: [{ key: "period" }],
   roles: [{ key: "permission_workspace" }],
