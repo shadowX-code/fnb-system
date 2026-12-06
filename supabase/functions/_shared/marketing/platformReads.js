@@ -23,7 +23,7 @@ export const marketingPlatformReads=[
  }),
  marketingFaqKnowledge,
  marketingBrandKnowledge,
- ...[['read_marketing_inbox_metrics','marketing_inbox','social_inbox'],['read_marketing_whatsapp_metrics','marketing_whatsapp_chat','whatsapp']].map(([id,module,channel])=>readContract({id,module_id:module,discoveryTerms:channel==='whatsapp'?['whatsapp']:['inbox','customer engagement','customer messages','unanswered messages','crm','客户消息'],interface:{aggregates:'source_reported',semantics:{
+ ...[['read_marketing_inbox_metrics','marketing_inbox','social_inbox'],['read_marketing_whatsapp_metrics','marketing_whatsapp_chat','whatsapp']].map(([id,module,channel])=>readContract({id,module_id:module,periodMeasure:'summary.volume',discoveryTerms:channel==='whatsapp'?['whatsapp']:['inbox','customer engagement','customer messages','unanswered messages','crm','客户消息'],interface:{aggregates:'source_reported',semantics:{
   entities:[channel==='whatsapp'?'WhatsApp conversations':'Social conversations'],time:'Created during the selected local date window.',
   relationships:['A conversation is not a unique customer. Response time depends on its observed sample.'],
   metrics:{conversation_volume:{field:'summary.volume',unit:'conversations',definition:'Conversations created in the selected channel and cohort.'}},

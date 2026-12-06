@@ -30,7 +30,7 @@ export function governingRows(inventory,coverage,available=true){
   const known=available&&!!details&&info.length===enabled.length;
   const related=[...new Set(enabled.flatMap(o=>[...links.get(o.id)||[]]))].filter(id=>id!==row.id);
   const docs=enabled.some(o=>o.knowledge),guide=info.some(d=>d.guide.includes(row.id));
-  const measured=info.some(d=>d.measured),analysis=info.some(d=>d.topics.length);
+  const measured=info.some(d=>d.measured),analysis=info.some(d=>d.topics.length||d.resource?.operations.some(kind=>['group','rank','period_comparison'].includes(kind)));
   const evidence=authorized.map(op=>({op,trace:details?.[op.id]?.trace})).filter(e=>verification(e.trace)!=='unseen')
    .sort((a,b)=>Date.parse(b.trace.at)-Date.parse(a.trace.at));
   const live=coverage?.historyAvailable?verification(evidence[0]?.trace):'unavailable';
@@ -49,6 +49,13 @@ export function governingRows(inventory,coverage,available=true){
   }
   return {...row,reads:owned,enabled,authorized,access,known,related,docs,guide,measured,analysis,evidence,live,gaps};
  });
+}
+export function enabledOperations(capabilities,coverage){
+ const enabled=unique(capabilities.filter(c=>c.kind==='READ'&&c.connection_enabled));
+ const profiles=enabled.map(c=>coverage?.details?.[c.id]?.resource);
+ if(!profiles.length||profiles.some(profile=>!profile))return null;
+ return Object.fromEntries(['group','rank','period_comparison','retrieve_text'].map(kind=>
+  [kind,profiles.filter(p=>p.operations.includes(kind)).length]));
 }
 export function summarize(rows){
  const count=predicate=>rows.filter(predicate).length;

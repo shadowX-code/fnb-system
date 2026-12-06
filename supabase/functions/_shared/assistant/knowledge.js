@@ -3,7 +3,7 @@ import {uuid} from './readContract.js';
 
 export const optionalId={...uuid,nullable:true};
 export const optionalName={type:'string',nullable:true,maxLength:120};
-export const knowledgeQuery={type:'string',nullable:true,maxLength:160,description:'A short topic or document title. Null lists a small number of current excerpts.'};
+export const knowledgeQuery={type:'string',nullable:true,maxLength:160,description:'Search by title, section or topic. Use a returned section heading to refine. Null browses current excerpts.'};
 
 export function preferNamedScope(args,idKey,nameKey){
  if(typeof args[nameKey]!=='string'||!args[nameKey].trim())return args;
@@ -81,12 +81,14 @@ export function knowledgeResult(query,documents,{scope,partial=false,status}){
    if(!best||!heading.score&&!best.score)continue;
    const excerpt=Array.from(best.score?scores.slice(best.order,best.order+2).map(part=>part.part).join(' '):text).slice(0,520).join('');
    const {searchTerms:_,...identity}=citation;
-   candidates.push({score:heading.score+best.score,
+   const sectionMatch=section.title&&folded(section.title).trim()===folded(query).trim();
+   candidates.push({score:heading.score+best.score+(sectionMatch?100:0),
     citation:{...identity,section:section.title||`Section ${index+1}`,section_id:section.id||null,excerpt,match:best.score?best.mode:heading.mode}});
   }
  }
  const citations=candidates.sort((a,b)=>b.score-a.score).slice(0,4).map(row=>row.citation);
  return {knowledge:{status:status||(citations.length?'found':'no_matching_excerpt'),scope,citations,
+  ...(candidates.length>4?{other_matching_sections:candidates.slice(4,10).map(({citation:c})=>({title:String(c.title).slice(0,90),version:c.version,section:String(c.section).slice(0,90)}))}:{}),
   coverage:partial||candidates.length>4?'bounded_excerpt_selection':'excerpt_selection',
   freshness:'Canonical source checked for this request. Excerpts are bounded and do not establish a current operational measure.'}};
 }

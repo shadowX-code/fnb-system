@@ -2,7 +2,7 @@ import {it,expect} from 'vitest';
 import {businessCapabilities,createBusinessDispatcher} from '../../../supabase/functions/native-assistant/business.js';
 import {governanceCoverage} from '../../../supabase/functions/native-assistant/coverage.js';
 import {capabilityInventory,filterCapabilityInventory} from './assistantCapabilityPresentation.js';
-import {governingRows,summarize,verification} from './assistantGovernance.js';
+import {enabledOperations,governingRows,summarize,verification} from './assistantGovernance.js';
 
 const operations=businessCapabilities({},{});
 const config={capability_connections:Object.fromEntries(operations.map(op=>[op.id,true]))};
@@ -45,4 +45,14 @@ it('orders actionable exceptions before exposure, omits empty results and preser
  expect(checks[1]).toMatch(/requisitions.*\[1\]/);
  expect(dispatcher.reviewPriorities([{...items[1],low_stock_count:null}])).toEqual([]);
  expect(dispatcher.investigationSources('What should we check across all teams?').population_summaries).toContain(id);
+});
+
+it('counts resource capabilities once without manufacturing live evidence',async()=>{
+ const caps=businessCapabilities(config,access);
+ const coverage=await governanceCoverage(caps,caller({}));
+ const op=caps.find(c=>c.id==='read_recruitment_openings');
+ expect(enabledOperations([op,op],coverage)).toEqual({group:1,rank:1,period_comparison:0,retrieve_text:0});
+ expect(enabledOperations([op],{})).toBeNull();
+ expect(coverage.details[op.id].trace).toBeNull();
+ expect(coverage.details[op.id].resource.axes).toContain('status');
 });

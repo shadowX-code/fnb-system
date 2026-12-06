@@ -1,3 +1,4 @@
+import {resourceProfile} from '../_shared/assistant/resourceAnalysis.js';
 import {semanticTopics} from '../_shared/assistant/semanticDiscovery.js';
 import rules from '../_shared/assistant/operationalGuidance.json' with {type:'json'};
 import {assistantQuery} from './business.js';
@@ -19,7 +20,7 @@ export async function governanceCoverage(capabilities,caller,signal){
    dependencies:dependencies.map(({operation,role,join})=>({role,join,...connected.has(operation)?{operation}:{}})),
   }));
   return [c.id,{
-   authority:op.knowledge?.authority||c.label,scope:contract.scope,
+   resource:resourceProfile(op),authority:op.knowledge?.authority||c.label,scope:contract.scope,
    time:semantics?.time,limitations:contract.unavailable,measured:Boolean(semantics),
    metrics:Object.values(semantics?.metrics||{}).map(({definition,unit})=>({definition,unit})),
    topics,guide:[c.module_id,...c.related_module_ids||[]].filter(id=>known.has(id)),

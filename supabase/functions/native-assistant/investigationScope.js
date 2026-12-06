@@ -34,7 +34,10 @@ function explicitPeriods(text,anchor,now){
   const year=Number(m[2]),month=months[m[1].toLowerCase().slice(0,3)],value=period(year,month);
   const days=text.slice(0,m.index).match(/\b(?:(\d{1,2})(?:st|nd|rd|th)?\s*(?:to|through|until|[-–—])\s*)?(\d{1,2})(?:st|nd|rd|th)?\s*$/iu);
   if(!days){add(m.index,value);continue;}
-  for(const day of [days[1],days[2]].filter(Boolean)){
+  // A shared month suffix can qualify two ranges. Keep the pairs
+  // intact rather than silently applying the last pair to every read.
+  const earlier=days[1]&&text.slice(0,m.index-days[0].length).match(/\b(\d{1,2})\s*(?:to|through|until|[-–—])\s*(\d{1,2})\s*(?:and|vs\.?|versus|,|dan)\s*$/iu);
+  for(const day of [...earlier?[earlier[1],earlier[2]]:[],days[1],days[2]].filter(Boolean)){
    const date=dateParts(year,month,Number(day));
    if(date<value.from||date>value.to)throw new AssistantError('period_scope_required',409);
    add(m.index,{...value,date});
@@ -191,13 +194,14 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    const retained=await prior();
    const scope=adaptive&&current?.periods.length===1&&(current?.outlets.length===1||!properties.outlet_id)?current:
     current?.owner&&!retained?current:retained;
-   if(adaptive&&!preset&&populationReview&&operation.populationSummary){
+   if(adaptive&&!preset&&operation.bindNamedScope)Object.assign(result,await operation.bindNamedScope(caller,text,signal));
+   if(adaptive&&!preset&&operation.populationSummary&&(populationReview||!follow&&/\b(?:group(?:ed)? by|rank|most common)\b/iu.test(text)&&!scopeChange.test(text))){
     // An unrelated prior topic or an invented filter cannot narrow a population review.
     for(const key of operation.populationFilters||[])if(!whole(text.replace(populationPhrase,' '),String(result[key]||'').replaceAll('_',' ')))result[key]=null;
     if(!explicitPeriods(text,null,now).length&&properties.from?.type.includes('null')&&properties.to?.type.includes('null')){
      result.from=null;result.to=null;
     }
-    if(operation.populationArguments)Object.assign(result,operation.populationArguments(result,text));
+    if(populationReview&&operation.populationArguments)Object.assign(result,operation.populationArguments(result,text));
    }
    const onePeriod=scope?.periods.length===1?scope.periods[0]:null;
    let resolved={};
@@ -214,7 +218,9 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     const sameOutlet=/\b(?:same|that|this) (?:outlet|branch)\b|同一家|同一门店|同一門店|cawangan yang sama/iu.test(text);
     const changed=!sameOutlet&&(scopeChange.test(text)||correctedOutletWording(prompt)!==String(prompt||'').trim())||
      result.outlet_name&&whole(text,result.outlet_name)||result.outlet_id&&whole(text,result.outlet_id);
-    const population=allOutlets.test(text)||adaptive&&companyScope(text)||adaptive&&/\b(?:which (?:outlets|branches)|outlet performance|company[- ]wide|the company|our company|whole business|entire business|all locations|all sites)\b|全公司|所有分店/iu.test(text);
+    const optionalPopulation=adaptive&&operation.populationSummary&&!follow&&!named.length&&!result.outlet_name&&!result.outlet_id&&
+     properties.outlet_id.type.includes('null')&&!retained?.outlets.length;
+    const population=optionalPopulation||allOutlets.test(text)||adaptive&&companyScope(text)||adaptive&&/\b(?:which (?:outlets|branches)|outlet performance|company[- ]wide|the company|our company|whole business|entire business|all locations|all sites)\b|全公司|所有分店/iu.test(text);
     if(population&&!named.length&&proposed&&adaptive&&result.measure!=='outlet_review'&&
      currentEvidence.some(item=>item.by_outlet?.some(row=>row.outlet?.id===proposed.id&&row.status==='complete'))){
      result.outlet_id=proposed.id;
@@ -301,7 +307,13 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     properties.from&&properties.to&&follow&&onePeriod)){
     if(unsupportedWindow.test(text)&&!explicit.some(row=>row.date))throw new AssistantError('period_scope_required',409);
     const explicitMonths=explicit.filter(row=>row.month);
-    const dateRange=explicit.filter(row=>row.date);
+    let dateRange=explicit.filter(row=>row.date);
+    if(adaptive&&dateRange.length===4&&explicit.length===4&&properties.from&&properties.to&&comparison.test(text)){
+     const pairs=[dateRange.slice(0,2),dateRange.slice(2)];
+     const selectedRange=pairs.find(([start,end])=>start.date===result.from&&end.date===result.to);
+     if(!selectedRange||pairs.some(([start,end])=>start.date>end.date))throw new AssistantError('period_scope_required',409);
+     dateRange=selectedRange;
+    }
     const monthly=properties.month&&(properties.month.type==='number'||Array.isArray(properties.month.type)&&properties.month.type.includes('number'));
     const inferredCurrentYear=!follow&&!explicit.length&&result.mode?.endsWith('_year')&&
      /\b(?:current|latest|most recent|monthly|by month|each month)\b|按月|逐月|bulanan/iu.test(text);

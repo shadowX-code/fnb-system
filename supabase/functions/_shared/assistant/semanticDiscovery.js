@@ -19,6 +19,10 @@ function topicRelevance(search,terms){
  const exact=matchSemanticTopic(search,terms);
  if(exact)return exact;
  const words=new Set(concepts(search));
+ // Combinations across phrases (e.g. an entity and a synonym for the
+ // observation) are suggestions only. A single generic word is insufficient.
+ const overlap=new Set(terms.flatMap(concepts).filter(key=>words.has(key)));
+ if(overlap.size>=2)return 1;
  return terms.some(term=>{
   const keys=concepts(term);
   return keys.length>=2&&keys.every(key=>words.has(key));

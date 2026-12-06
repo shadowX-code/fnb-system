@@ -98,6 +98,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
  const configuredTools=(business?.tools||[]).filter(tool=>!excluded.has(tool.name)&&(!measured||
   ['find_business_queries','run_business_query',measured.operation].includes(tool.name)));
  const usesDiscovery=configuredTools.some(tool=>tool.name==='find_business_queries');
+ const resources=Boolean(investigation&&business.resourceIndex);
  const seed=investigation?business.investigationSources?.(claim.prompt):null;
  const semantics=seed?seed.analysis_contracts||[]:claim.kind==='turn'&&!recall?await business?.semanticContext?.(claim.prompt)||[]:[];
  const requestedMetric=semantics.find(topic=>topic.requested_read);
@@ -145,6 +146,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
  };
  const prioritize=reply=>{
   if(!seed?.population_summaries?.length||businessReplyLanguage(claim.prompt)!=='en')return reply;
+  if(resources&&investigation.record().findings?.length&&investigation.record().stop==='sufficient'&&
+     !investigation.record().unknowns?.length&&!openChecks().length&&!stopReason)return reply;
   const checks=business.reviewPriorities?.(confirmed)||[];
   const combined=['Checks to prioritize from the sources reviewed (observed exceptions first, impact unverified)',...checks,reply].join('\n');
   return checks.length&&combined.length<=3000?combined:reply;
@@ -182,15 +185,20 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   };
   const offered=(targets.length?targets:[...new Set([...preferred,...catalog.keys()])]).filter(eligible).map(id=>catalog.get(id)).filter(Boolean).slice(0,5);
   const topics=!exchanges.length&&(depth==='deep'||!offered.length)?business.investigationIndex?.():null;
-  const state={...(topics?.length?{searchable_topics:topics}:{}),...(pending.length?{unresolved_checks:pending.map(({operation,...check})=>targets.includes(operation)?{operation,...check}:{...check,available:false})}:{}),...(scopeHint&&followUp?{verified_scope:scopeHint}:{}),...(historical.length?{historical_pointers:historical}:{}),...(facts.length?{observations:facts}:{}),
+  const directory=resources&&!exchanges.length&&(!offered.length||depth==='deep'&&offered.length<3)?business.resourceIndex():null;
+  const state={...(directory?.length?{authorized_resources:directory}:{}),...(topics?.length?{searchable_topics:topics}:{}),...(pending.length?{unresolved_checks:pending.map(({operation,...check})=>targets.includes(operation)?{operation,...check}:{...check,available:false})}:{}),...(scopeHint&&followUp?{verified_scope:scopeHint}:{}),...(historical.length?{historical_pointers:historical}:{}),...(facts.length?{observations:facts}:{}),
    ...(attempts.length?{checked:attempts.map(x=>[x.operation,x.status,x.evidence_id])}:{}),
    ...(semantics.length&&(!exchanges.length||!confirmed.length)?{definitions:semantics.slice(0,2).map(topicBrief)}:{}),
    ...(confirmed.length>1&&(lean||!latest.at(-1)?.output?.includes('verified_comparisons'))?{verified_comparisons:business.analyze?.(confirmed)}:{})};
   // With no evidence there is no legal reference. Omit the field from
   // strict decoding and restore only the empty set before normal validation.
   const choices=(targets.length&&offered.length?offered:[...offered,investigationTool]).map(tool=>{
-   if(historical.length||confirmed.length)return tool;
-   const {based_on,...properties}=tool.parameters.properties;
+   const properties={...tool.parameters.properties};
+   if(resources){
+    delete properties.objective;
+    delete properties.question;
+   }
+   if(!historical.length&&!confirmed.length)delete properties.based_on;
    return {...tool,parameters:{...tool.parameters,properties,required:Object.keys(properties)}};
   });
   const guidance=investigationInstructions+memoryContext(claim.memory)+
@@ -344,6 +352,12 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
      if(investigation){
       if(!body.tools.some(candidate=>candidate.name===tool))throw new AssistantError('tool_not_allowed',403);
       if(!historical.length&&!confirmed.length&&args&&typeof args==='object'&&!Array.isArray(args)&&!Object.hasOwn(args,'based_on'))args.based_on=[];
+      if(resources&&args&&typeof args==='object'&&!Array.isArray(args)){
+       // Keep trace compatibility without asking for a paraphrase of the
+       // user's goal or persisting raw question text in step diagnostics.
+       args.objective??='Verify requested business evidence';
+       args.question??=body.tools.find(entry=>entry.name===tool).name.replaceAll('_',' ');
+      }
       const accepted=investigation.accept(normalizeDecision(tool,args),confirmed.length,historical.length);
       ({tool,args,decision,repeated}=accepted);
       discovery=tool==='find_business_queries';
@@ -352,7 +366,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
      if(args===undefined)throw new AssistantError('tool_arguments_invalid',400);
      if(tool==='run_business_query'&&!discovered.has(args?.operation))throw new AssistantError('tool_not_allowed',403);
      if(measured&&!discovery&&tool!==guide?.name&&businessToolIdentity(tool,args).operation!==measured.operation)throw new AssistantError('tool_not_allowed',403);
-     const prior=recovery.before(tool,args);
+     const prior=repeated?null:recovery.before(tool,args);
      if(repeated)evidence={already_read:true,not_business_evidence:true,no_evidence:true,query_outcome:'UNSUPPORTED',
       instruction:'This exact request already ran. Use earlier results, choose a different authorized question, or stop.'};
      else if(prior)evidence=prior;
@@ -394,7 +408,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
      const recoverable=evidence.error==='tool_arguments_invalid'||evidence.error==='business_read_unavailable'||evidence.resolution_required==='cross_language_name';
      steps.set(operation,{attempts,outcome:lastOutcome,settled:!recoverable||attempts>=2});
     }
-    recovery.after(tool,args,evidence);
+    if(!repeated)recovery.after(tool,args,evidence);
     let analysis=business.analyze?.(confirmed);
     if(investigation&&analysis){
      const signature=JSON.stringify(analysis);
@@ -432,6 +446,11 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    }
    let reply=data.output.filter(x=>x.type==='message').flatMap(x=>x.content||[]).filter(x=>x.type==='output_text').map(x=>x.text||'').join('').trim();
    if(investigation){
+    if(!confirmed.length&&attempts.length&&attempts.every(a=>['unresolved_scope','unavailable','denied','invalid_filter','query_failed','reused'].includes(a.status))){
+     const reason=attempts.some(a=>a.status==='unresolved_scope')?'unresolved_scope':'source_unavailable';
+     await metadata(reason);
+     return {reply:partial(reason),input_tokens:inputTokens,output_tokens:outputTokens,latency_ms:Date.now()-started};
+    }
     reply=investigation.finish(reply,confirmed,claim.prompt,business,attempts);
     const assessment=investigation.record();
     if(stopReason==='investigation_limit'&&assessment.stop==='sufficient'&&assessment.findings?.length&&(!assessment.unknowns?.length||diagnostics.synthesis_reserved&&!openChecks().length))stopReason=null;
@@ -439,7 +458,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     if(!assessment.findings?.length&&assessment.stop==='sufficient')stopReason??='unresolved_evidence';
     if(!confirmed.length&&(!assessment.clarification||assessment.stop!=='clarification'))reply=attempts.some(a=>a.status==='unresolved_scope')?
      partial('unresolved_scope'):unverifiedReadReply(claim.prompt);
-    if(!reply&&confirmed.length)reply=partial(stopReason||'unresolved_evidence');
+    if(confirmed.length&&(!reply||!assessment.findings?.length&&confirmed.some(e=>e.aggregate_complete===true&&e.requested_scope?.mode==='summary'&&Number.isSafeInteger(e.total_matching)&&!e.summary)))reply=partial(stopReason||'unresolved_evidence');
    }
    const partialGoal=goal?.some(step=>!step.tool||steps.get(step.operation)?.outcome!=='SUCCESS');
    if(partialGoal){

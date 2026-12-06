@@ -35,6 +35,11 @@ export default function AssistantCoverageDetails({row,runtime,onSelect}){
    return <section key={op.id} className="space-y-2 text-sm">
     <h3 className="font-semibold">Source · {info.authority}</h3>
     <p className="text-text-secondary">{info.time||info.scope}</p>
+    {info.resource&&<div className="space-y-1 text-xs">
+     <p>Supported operations · {info.resource.operations.map(clean).join(' · ')}</p>
+     {!!info.resource.axes.length&&<p>Rank matching record counts by {info.resource.axes.map(clean).join(', ')}. Up to two dimensions, {info.resource.group_limit} records and ten groups per result.</p>}
+     {info.resource.period&&<p>Compare {clean(info.resource.period.measure.split('.').at(-1))} for equal, non-overlapping periods with the same filters.</p>}
+    </div>}
     <p className="text-xs text-text-secondary">{info.limitations}</p>
     {!!info.metrics.length&&<details><summary className="cursor-pointer py-2 font-medium">Metric definitions ({info.metrics.length})</summary>
      <ul className="list-disc space-y-1 pl-5 text-text-secondary">{info.metrics.map((m,i)=><li key={i}>{m.definition} {m.unit&&'('+clean(m.unit)+')'}</li>)}</ul>

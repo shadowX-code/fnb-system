@@ -2,6 +2,18 @@ import {AssistantError} from '../assistantError.js';
 import {date,readContract,rowsEvidence} from '../assistant/readContract.js';
 import {alreadyPublished,exactScope,knowledgeQuery,knowledgeResult,knowledgeSource,optionalId,optionalName,preferNamedScope,todayInMalaysia} from '../assistant/knowledge.js';
 
+import {entityKey} from '../assistant/entityResolution.js';
+
+// Legal names can include words that also look like request instructions.
+// Resolve a unique full name in the authorized directory, never a fuzzy match.
+async function bindNamedScope(caller,text,signal){
+ const rows=await knowledgeSource(caller.rpc('legal_entity_list'),signal);
+ const wording=' '+entityKey(text)+' ';
+ const matches=rows.filter(row=>row.is_active&&[row.display_name,row.legal_company_name].some(value=>
+  entityKey(value).length>=4&&wording.includes(' '+entityKey(value)+' ')));
+ if(matches.length>1)throw new AssistantError('entity_ambiguous',409);
+ return matches.length?{legal_entity_id:null,legal_entity_name:matches[0].display_name||matches[0].legal_company_name}:{};
+}
 const entityFields={legal_entity_id:optionalId,legal_entity_name:optionalName};
 const normalize=a=>a&&typeof a==='object'&&!Array.isArray(a)?preferNamedScope({legal_entity_id:null,legal_entity_name:null,query:null,...a},'legal_entity_id','legal_entity_name'):a;
 async function entityScope(caller,args,signal){
@@ -34,7 +46,7 @@ export const employmentTemplateKnowledge=readContract({
  discoveryPhrases:['employment contract template','contract template','employment template clause','contract notice period'],
  knowledge:{type:'managed_knowledge',owner:'People / Legal Entities',authority:'Employment Contract Templates',publication:'Active template’s current immutable published version and stored hash.'},
  description:'Search published employment contract template clauses in one exact named Legal Entity or verified entity ID. Cite the version. These are unfilled templates, never an employee contract, employment decision or legal interpretation. Do not render employee data.',
- properties:{...entityFields,query:knowledgeQuery},normalizeArguments:normalize,load:loadTemplates,project:projectTemplates,
+ properties:{...entityFields,query:knowledgeQuery},normalizeArguments:normalize,bindNamedScope,load:loadTemplates,project:projectTemplates,
  interface:{authority:'employment_contract_templates_for_legal_entity',queryKinds:['search','list'],
   unsupported:['Private employment documents, rendered contracts, employer signatures, candidate and employee data, and drafts are excluded.']},
 });
@@ -74,7 +86,7 @@ export const payrollHolidayKnowledge=readContract({
    if(!Number.isFinite(dateValue.valueOf())||!dateValue.toISOString().startsWith(args.effective_on))throw new AssistantError('tool_arguments_invalid',400);
   }
  },
- load:loadHolidays,project:projectHolidays,
+ bindNamedScope,load:loadHolidays,project:projectHolidays,
  authoritativeSummary:e=>Boolean(e.knowledge?.citations?.length),
  formatEvidence(e){
   const citation=e.knowledge?.citations?.[0];

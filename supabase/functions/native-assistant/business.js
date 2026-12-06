@@ -1,3 +1,4 @@
+import {formatGroups,groupRecords,periodDeltas,requestedGrouping,resourceProfile} from '../_shared/assistant/resourceAnalysis.js';
 import {discoverSemanticTopics,semanticTopics} from '../_shared/assistant/semanticDiscovery.js';
 import {companyScope,createInvestigationScope} from './investigationScope.js';
 import {resumeScopedTask} from './taskResume.js';
@@ -121,7 +122,26 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   if(compound&&discoveryRows(queryOperations,indexed,{search:prompt.slice(0,240),page:1}).operations.some(other=>other.operation!==matches[0].id))return null;
   return matches[0];
  };
- const discoveryRows=(ops,available,params)=>discoverQueries(ops.map(operation=>({...operation,tool:queryTool(operation)})),available,params);
+ const permittedSources=available=>new Set(available.filter(c=>c.availability==='connected'&&c.knowledge?.availability!=='denied').map(c=>c.id));
+ const discoveryRows=(ops,available,params)=>discoverQueries(ops.map(operation=>({...operation,tool:queryTool(operation)})),
+  available.filter(c=>c.knowledge?.availability!=='denied'),params);
+ function resources(ops,available,params){
+  const allowed=permittedSources(available);
+  const result=discoveryRows(ops,available,params);
+  result.operations=result.operations.map(row=>{
+   const op=assistantQuery(row.operation);
+   return {...row,resource:resourceProfile(op)};
+  });
+  if(!result.operations.length&&params.page===1)result.authorized_resources=ops.filter(op=>op.kind==='READ'&&allowed.has(op.id)).map(op=>op.id);
+  // Exact lookups describe the owner, including optional, permitted paths.
+  const exact=ops.find(op=>op.id===params.search&&op.kind==='READ'&&allowed.has(op.id));
+  if(exact){
+   const topics=semanticTopics(exact).map(({key,formula,basis,dependencies})=>({owner:exact.id,key,formula,basis,
+    dependencies:dependencies.map(({operation,role,join})=>({role,join,...allowed.has(operation)?{operation}:{}}))}));
+   if(topics.length)result.analysis_contracts=topics;
+  }
+  return result;
+ }
  const planFor=operation=>operation?{operation:operation.id,tool:indexed.find(item=>item.id===operation.id)?.availability==='connected'?queryTool(operation):null}:null;
  // A narrower scope is a new question. Only the owner can declare one and only
  // currently discoverable READs may be offered. Never execute it as a fallback.
@@ -256,7 +276,11 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   guidance_sources:guideAvailable(config||{},access||{})?[{id:systemGuidance.id,module_id:systemGuidance.module_id,...systemGuidance.knowledge,availability:'live_source',retrieval:'current_release'}]:[],
   tools:(()=>{const offered=queryOperations.filter(operation=>indexed.find(item=>item.id===operation.id)?.availability==='connected');return offered.length>8?queryDiscoveryTools:offered.map(queryTool);})(),
   preferredVoiceTools:operations.filter(operation=>operation.prepareArguments&&planFor(operation)?.tool).map(queryTool),
-  analyze:evidences=>operationalAnalysis(evidences,assistantQuery),
+  analyze(evidences){
+   const analysis=operationalAnalysis(evidences,assistantQuery);
+   const deltas=periodDeltas(evidences,assistantQuery);
+   return deltas.length?{...analysis,period_deltas:deltas}:analysis;
+  },
   supportingChecks(items,prompt){
    if(!items.length)return [];
    const owners=new Set(items.map(e=>assistantQuery(e.capability)).filter(op=>op.supportingChecks));
@@ -274,26 +298,31 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    return [...signals.values()].sort((a,b)=>Number(b.exception)-Number(a.exception)).slice(0,3)
     .map(({text,index},i)=>(i+1)+'. '+text+' ['+index+']');
   },
+  resourceIndex(){
+   const allowed=permittedSources(indexed);
+   return queryOperations.filter(op=>op.kind==='READ'&&allowed.has(op.id)).map(op=>op.id);
+  },
   investigationIndex(){
    // Brief owner vocabulary for broad questions. No hidden paths or schemas.
-   return queryOperations.filter(op=>op.kind==='READ'&&indexed.some(c=>c.id===op.id&&c.availability==='connected'))
+   const allowed=permittedSources(indexed);
+   return queryOperations.filter(op=>op.kind==='READ'&&allowed.has(op.id))
     .flatMap(op=>semanticTopics(op).map(t=>t.terms[0])).filter(Boolean).slice(0,32);
   },
   investigationSources(prompt){
    const reads=queryOperations.filter(op=>op.kind==='READ'||op===systemGuidance);
-   const found=discoveryRows(reads,indexed,{search:prompt.trim().slice(0,240),page:1});
+   const found=resources(reads,indexed,{search:prompt.trim().slice(0,240),page:1});
    if(!companyScope(prompt))return found;
    // Authorized owners declare a population summary that needs no inferred
    // outlet, Brand or date. The model still chooses the actual checks.
    const summaries=reads.filter(op=>op.populationSummary).flatMap(op=>
-    discoveryRows(reads,indexed,{search:op.id,page:1}).operations);
+    resources(reads,indexed,{search:op.id,page:1}).operations);
    const merged=[...new Map([...summaries,...found.operations].map(row=>[row.operation,row])).values()];
    return {...found,operations:merged,total_operations:merged.length,population_summaries:summaries.map(row=>row.operation)};
   },
   async semanticContext(prompt){
    if(typeof prompt!=='string'||!prompt.trim())return [];
    const current=loadConfig?await loadConfig():config||{};
-   const connected=new Set(businessCapabilities(current,access||{}).filter(row=>row.availability==='connected').map(row=>row.id));
+   const connected=permittedSources(businessCapabilities(current,access||{}));
    return discoverSemanticTopics(queryOperations,connected,prompt.slice(0,240),{includeSources:false});
   },
   validAnswerAmounts:(reply,evidences,options)=>verifiedAnswerAmounts(reply,evidences,assistantQuery,options),
@@ -360,7 +389,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
       (!adaptive||operation.kind==='READ'||operation===systemGuidance)&&(!asksForAnalysis(prompt)||operation.kind!=='ACTION')&&(!goal||goal.some(step=>step.operation===operation.id))&&(!plan||operation.id===plan.operation));
      const knownSearch=typeof prompt==='string'&&prompt.trim()?prompt.trim().slice(0,240):null;
      const transcriptResult=!adaptive&&!plan&&knownSearch&&parsed.page===1?discoveryRows(candidates,available,{search:knownSearch,page:1}):null;
-     const toolResult=discoveryRows(candidates,available,plan?{search:plan.operation,page:1}:parsed);
+     const toolResult=(adaptive?resources:discoveryRows)(candidates,available,plan?{search:plan.operation,page:1}:parsed);
      const useTranscript=transcriptResult&&(transcriptResult.analysis_contracts?.length||transcriptResult.preferred_operation||!toolResult.operations.length&&transcriptResult.operations.length);
      const hint=!adaptive&&!requestedUnavailable&&!useTranscript&&!toolResult.operations.length?await scopeContext?.describe():null;
      const previous=hint?.owner&&parsed.page===1?discoveryRows(candidates,available,{search:hint.owner,page:1}):null;
@@ -394,11 +423,19 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    }
    if(operation.kind==='READ'&&typeof prompt==='string'&&operation.scopeTextArguments)args=operation.scopeTextArguments(args,prompt,plan?.intent);
    const domain=domainOf(operation);
-   let resolvedScope;
+   let resolvedScope,groupBy;
    try{
     if(args===undefined)invalidArgument('invalid_json');
     if(operation.kind==='READ'&&args&&typeof args==='object'&&!Array.isArray(args)){
      args={...args};
+     if(adaptive&&Object.hasOwn(args,'group_by')){
+      groupBy=requestedGrouping(operation,args.group_by);
+      if(groupBy===false)invalidArgument('unsupported_value','group_by');
+      delete args.group_by;
+      // Grouping is an aggregate of the filtered list. Never change a
+      // domain-specific measure, filter or continuation coordinate.
+      if(groupBy&&args.mode==='summary'&&args.page===1)args.mode='list';
+     }
      const properties=operation.tool.parameters.properties;
      const accepted=queryTool(operation).parameters.properties;
      if(Object.keys(args).some(key=>!Object.hasOwn(accepted,key)))invalidArgument('unexpected_field');
@@ -469,22 +506,33 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
     }
     if(plan?.scopePending)throw new AssistantError('entity_scope_required',409);
     const normalized=operation.validate(args);
+    if(groupBy&&(normalized.mode!=='list'||normalized.page!==1))invalidArgument('invalid_combination','group_by');
     signal?.throwIfAborted();
     if(operation.kind==='READ'&&!operation.knowledge){
      const prior=currentEvidence.find(row=>row?.capability===id&&row.source===operation.moduleInterface.source&&row.version===operation.version&&
-      row.requested_scope&&Object.keys(normalized).length===Object.keys(row.requested_scope).length&&
+      JSON.stringify(row.grouping?.axes??null)===JSON.stringify(groupBy??null)&&row.requested_scope&&Object.keys(normalized).length===Object.keys(row.requested_scope).length&&
       Object.entries(normalized).every(([key,value])=>JSON.stringify(row.requested_scope[key])===JSON.stringify(value)));
      if(prior)return {operation:id,query_outcome:outcomeFor(prior),already_read:true,not_business_evidence:true,
       instruction:'This exact scoped read already returned in this turn. Use its earlier evidence. Ask for clarification if unresolved.'};
     }
     // caller is the authenticated human client, never the service-role client.
     const evidence=await (readFactory&&id===finishedGoodsRead.id?readFactory(args,signal):operation.kind==='GUIDANCE'?operation.execute(caller,args,signal,sessionId,query=>workflowKnowledge(query,operations,
-     op=>capabilityConnected(current,op.id)&&op.authorized(access||{})&&(op.knowledge?.additional_permissions||[]).every(p=>access?.permissions?.[p]===true),caller,signal,{prompt,history})):operation.execute(caller,args,signal,sessionId,{connectedRead:relatedId=>{
+     op=>capabilityConnected(current,op.id)&&op.authorized(access||{})&&(op.knowledge?.additional_permissions||[]).every(p=>access?.permissions?.[p]===true),caller,signal,{prompt,history})):operation.execute(caller,args,signal,sessionId,{groupBy,connectedRead:relatedId=>{
       const related=assistantQuery(relatedId);
       return related.kind==='READ'&&capabilityConnected(current,relatedId)&&related.authorized(access||{})&&
        [...related.retainedPermissions||[],...related.knowledge?.additional_permissions||[]].every(permission=>access?.permissions?.[permission]===true);
      }}));
     if(operation.kind==='READ')verifyReadEvidence(operation.moduleInterface,id,evidence,normalized);
+    if(groupBy&&!evidence.grouping)evidence.grouping=groupRecords(evidence.rows,evidence.aggregate_complete===true?(evidence.total_matching??evidence.total_count):null,groupBy,20);
+    // A grouping read has already validated the original page. Keep only
+    // the requested aggregate, not incidental record identities, in history.
+    if(groupBy){
+     delete evidence.rows;
+     delete evidence.returned_count;
+     delete evidence.returned;
+     delete evidence.pageable;
+     evidence.projection='grouped_counts';
+    }
     const scopeProof=evidenceAccess&&operation.kind==='READ'&&!evidence.no_evidence&&!evidence.not_business_evidence
      ?await evidenceAccess.fingerprint():null;
     return withOutcome&&operation.kind!=='ACTION'?{...evidence,...operation.kind==='READ'&&!evidence.requested_scope?{requested_scope:normalized}:{},
@@ -513,9 +561,9 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    if(owner.kind!=='READ'||owner.moduleInterface.source!==e.source||owner.moduleInterface.evidence_version!==e.version)return null;
    return owner.reportContext?.(e,prompt,language);
   },
-  authoritativeSummary(item,prompt){return assistantQuery(item.capability).authoritativeSummary?.(item,prompt);},
+  authoritativeSummary(item,prompt){return Boolean(item.grouping)||assistantQuery(item.capability).authoritativeSummary?.(item,prompt);},
   sourceLabel(id){return assistantQuery(id)?.label;},
-  formatPartial(id,evidence,prompt){return assistantQuery(id).formatEvidence?.(evidence,prompt)||null;},
+  formatPartial(id,evidence,prompt){return (evidence.grouping&&assistantQuery(id).label+' · '+formatGroups(evidence))||assistantQuery(id).formatEvidence?.(evidence,prompt)||null;},
   format(id,evidence,prompt,options){return assistantQuery(id).format?.(evidence,prompt,options)||null;},
   completeTextPage(evidence,plan){return plan?.textPage?finishedGoodsRead.completeTextPage(evidence,plan.textPage):null;},
  };

@@ -36,7 +36,7 @@ export const crewPlatformReads=[
   project:(d,a)=>({...rpcPageEvidence(d.rows.map(r=>({...r,access_state:r.crew_access?.access_state??'not_enabled'})),d.total_count,a.page,['id','full_name','employee_code','employment_status','is_active','access_state']),
    summary:pick(d.summary,['active','locked','not_enabled']),summary_scope:'All scoped outlet records before the requested filters.'}),
  }),
- readContract({id:'read_crew_feedback_summary',calendarMonthArgument:'period',version:2,interface:{aggregates:'source_reported',
+ readContract({id:'read_crew_feedback_summary',periodMeasure:'summary.total_feedback',calendarMonthArgument:'period',version:2,interface:{aggregates:'source_reported',
   semantics:{entities:['customer feedback','guest experience'],time:'Submission month selected at this outlet.',
    relationships:['A submission may have several tags. An included score applies only to eligible Crew feedback.'],
    metrics:{submissions:{field:'summary.total_feedback',unit:'submissions',definition:'Recorded submissions before moderation and scoring exclusions.'}},

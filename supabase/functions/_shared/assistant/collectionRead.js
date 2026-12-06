@@ -1,3 +1,4 @@
+import {groupRecords} from './resourceAnalysis.js';
 import {AssistantError} from '../assistantError.js';
 import {invalidArgument,page,pick,readContract} from './readContract.js';
 
@@ -30,7 +31,7 @@ export function collectionRead({records,fields,filters={},sortBy,metric,decorate
  const defaults=Object.fromEntries(filterKeys.map(key=>[key,null]));
  const filterSchema=Object.fromEntries(filterKeys.map(key=>[key,{type:'string',nullable:true,maxLength:120,
   description:'Optional exact '+key.replaceAll('_',' ')+'. Null includes all values.'}]));
- return readContract({...owner,version:2,pageableModes:['list'],fitEvidence:fitCollectionPage,
+ return readContract({...owner,groupWindow:500,version:2,pageableModes:['list'],fitEvidence:fitCollectionPage,
   description:owner.description+' Count or page all matching records in this scope. Use summary for a count.',
   properties:{...owner.properties,mode:{type:'string',enum:['summary','list']},page:{...page,maximum:maxOffset},
    page_size:{type:'number',enum:pageSizes,description:'Use 20 normally; for the next page preserve the page size in the returned evidence.'},...filterSchema},
@@ -46,7 +47,7 @@ export function collectionRead({records,fields,filters={},sortBy,metric,decorate
    semantics:{entities:[metric.unit],time:metric.time,relationships:[owner.scope],
     ...(owner.analysisRelationships?{analysis_relationships:owner.analysisRelationships}:{}),
     metrics:{record_count:{field:'total_matching',unit:metric.unit,definition:metric.definition}}}},
-  project(data,args){
+  project(data,args,groupBy){
    const rows=records(data,args);
    if(!Array.isArray(rows))throw new AssistantError('business_read_unavailable',503);
    const matches=rows.filter(row=>filterKeys.every(key=>args[key]===null||
@@ -64,7 +65,7 @@ export function collectionRead({records,fields,filters={},sortBy,metric,decorate
     });
     result=matches.slice(offset,offset+size).map(row=>pick(row,fields));
    }
-   return {rows:result,page:args.page,page_size:size,returned_count:result.length,total_matching:matches.length,
+   return {...groupBy?{grouping:groupRecords(matches,matches.length,groupBy,500)}:{},rows:result,page:args.page,page_size:size,returned_count:result.length,total_matching:matches.length,
     aggregate_complete:true,truncated:args.mode==='list'&&matches.length>offset+size,...decorate?.(data,args,matches)};
   },
  });

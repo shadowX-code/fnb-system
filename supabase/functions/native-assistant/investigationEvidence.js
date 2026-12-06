@@ -13,6 +13,7 @@ export function evidenceStatus(evidence){
  if(outcome==='NO_MATCH')return 'no_match';
  if(outcome==='AMBIGUOUS')return 'unresolved_scope';
  if(outcome!=='SUCCESS')return outcome==='UNAUTHORIZED'?'denied':'unavailable';
+ if(evidence.grouping&&evidence.grouping.status!=='verified')return 'partial_coverage';
  if(evidence.metric_evidence?.length){
   if(evidence.metric_comparison_error||evidence.metric_evidence.some(entry=>entry.status!=='available'))return 'partial_coverage';
   return 'verified';
@@ -61,7 +62,9 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
  const lastError=attempts.filter((a,i)=>a.code&&a.operation!=='find_business_queries'&&
   !(a.code==='tool_arguments_invalid'&&attempts.slice(i+1).some(b=>b.operation===a.operation&&b.evidence_id))).at(-1);
  const why=lastError&&businessFailureReply(lastError.outcome,prompt,lastError.code);
- const highlights=business.analyze?.(confirmed)?.highlights?.map(f=>f.scope+' · '+f.label+' '+new Intl.NumberFormat('en-MY',{style:'currency',currency:f.unit}).format(f.value))||[];
+ const analysis=business.analyze?.(confirmed);
+ const deltas=(analysis?.period_deltas||[]).map(d=>'['+d.baseline.evidence+' → '+d.observed.evidence+'] '+d.measure.split('.').at(-1).replaceAll('_',' ')+' · '+d.baseline.value+' → '+d.observed.value+' ('+(d.difference>0?'+':'')+d.difference+')');
+ const highlights=analysis?.highlights?.map(f=>f.scope+' · '+f.label+' '+new Intl.NumberFormat('en-MY',{style:'currency',currency:f.unit}).format(f.value))||[];
  const support=reason==='missing_support'&&{en:'The arithmetic difference is verified. Supporting records for the main contribution remain incomplete. Its business cause is unconfirmed.',zh:'已核实差额，但主要贡献的支持记录不完整，原因尚未确认。',ms:'Perbezaan disahkan. Rekod sokongan belum lengkap dan puncanya belum disahkan.'}[language];
  const coverage=confirmed.some(item=>['partial_coverage','missing_data'].includes(evidenceStatus(item)))&&{
   en:'Missing records do not establish zero activity or a cause.',
@@ -79,7 +82,7 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
   ms:'Siasatan mencapai had pelaksanaan. Semakan selebihnya belum selesai.',
  }[language];
  const outlets=missingOutlets.length>0&&{en:'No verified result for: ',zh:'尚未核实的门店：',ms:'Tiada hasil yang disahkan untuk: '}[language]+missingOutlets.join(', ')+'.';
- return [summary.length?claimLabel[language].partial:claimLabel[language].none,...highlights,...summary,support,coverage,note,outlets,limit,why].filter(Boolean).join('\n');
+ return [summary.length?claimLabel[language].partial:claimLabel[language].none,...highlights,...summary,...deltas,support,coverage,note,outlets,limit,why].filter(Boolean).join('\n');
 }
 
 // Append only current-owner, permission-checked context. A limitation wins

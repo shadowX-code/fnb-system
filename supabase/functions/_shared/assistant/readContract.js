@@ -1,4 +1,5 @@
 import {declareReadInterface,readCompleteness} from './moduleInterface.js';
+import {groupRecords,requestedGrouping} from './resourceAnalysis.js';
 import {AssistantError} from '../assistantError.js';
 export const uuid={type:'string',pattern:'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'};
 export const date={type:'string',pattern:'^20[0-9]{2}-[0-9]{2}-[0-9]{2}$'};
@@ -53,11 +54,13 @@ export function readContract(def){
  };
  return Object.freeze({...def,moduleInterface,kind:'READ',version:def.version||1,deniedCode:'business_read_denied',authorized:access=>access.permissions?.[def.permission]===true,
   validate,tool:{type:'function',name:def.id,description:def.description,strict:true,parameters},
-  async execute(caller,args,signal,_sessionId,{connectedRead}={}){
-   args=validate(args);await permitted(caller,def.permission,signal);signal?.throwIfAborted();
+  async execute(caller,args,signal,_sessionId,{connectedRead,groupBy}={}){
+   args=validate(args);
+   if(groupBy&&(args.mode!=='list'||args.page!==1||!requestedGrouping({moduleInterface,groupDimensions:def.groupDimensions},groupBy)))invalidArgument('unsupported_value','group_by');
+   await permitted(caller,def.permission,signal);signal?.throwIfAborted();
    if(def.outletScope)await permittedOutlet(caller,args.outlet_id,signal);
    let result;
-   if(def.load)result={data:await def.load(caller,args,signal,connectedRead)};
+   if(def.load)result={data:await def.load(caller,args,signal,connectedRead,groupBy)};
    else {
     let query=def.query?def.query(caller,args):caller.rpc(def.rpc,def.arguments(args));
     if(def.range)query=query.range(0,def.range-1);
@@ -66,7 +69,7 @@ export function readContract(def){
    const {data,error}=result;
    if(error||data==null)throw new AssistantError(error?.code==='42501'?'business_read_denied':'business_read_unavailable',error?.code==='42501'?403:503);
    let projected;
-   try{projected=def.project(data,args);}catch(error){
+   try{projected=def.project(data,args,groupBy);}catch(error){
     if(error instanceof AssistantError)throw error;
     throw new AssistantError('business_read_unavailable',503);
    }
@@ -101,13 +104,14 @@ export function rpcPageEvidence(rows,total,pageNumber,fields){
 }
 
 // Counts are calculated by the same canonical query and filters as the page.
-export async function countedRows(query,args,fields,signal){
- const first=(args.page-1)*20;
- const {data,count,error}=await (args.mode==='summary'?query:query.range(first,first+19)).abortSignal(signal);
+export async function countedRows(query,args,fields,signal,groupBy){
+ const first=(args.page-1)*20,limit=groupBy?500:20;
+ const {data,count,error}=await (args.mode==='summary'?query:query.range(first,first+limit-1)).abortSignal(signal);
  if(error?.code==='42501')throw new AssistantError('business_read_denied',403);
  if(error||!Number.isSafeInteger(count)||count<0||
-  args.mode!=='summary'&&(!Array.isArray(data)||data.length!==Math.min(20,Math.max(count-first,0))))
+  args.mode!=='summary'&&(!Array.isArray(data)||data.length!==Math.min(limit,Math.max(count-first,0))))
   throw new AssistantError('business_read_unavailable',503);
- return {rows:args.mode==='summary'?[]:data.map(row=>pick(row,fields)),...(args.mode!=='summary'?{pageable:true}:{}),
+ return {...groupBy?{grouping:groupRecords(data,count,groupBy,limit)}:{},
+  rows:args.mode==='summary'?[]:data.slice(0,20).map(row=>pick(row,fields)),...(args.mode!=='summary'?{pageable:true}:{}),
   total_matching:count,aggregate_complete:true,page:args.page,page_size:20,truncated:args.mode!=='summary'&&count>first+20};
 }

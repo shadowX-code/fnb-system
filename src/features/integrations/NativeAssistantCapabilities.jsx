@@ -9,7 +9,7 @@ import AdminFilterToolbar from '../../components/layout/AdminFilterToolbar.jsx';
 import AdminSearchField from '../../components/forms/AdminSearchField.jsx';
 import SelectField from '../../components/forms/SelectField.jsx';
 import {capabilityInventory,filterCapabilityInventory,capabilityTableRows,capabilityStatuses} from './assistantCapabilityPresentation.js';
-import {governingRows,summarize,verificationLabels,gapLabels,accessLabels} from './assistantGovernance.js';
+import {enabledOperations,governingRows,summarize,verificationLabels,gapLabels,accessLabels} from './assistantGovernance.js';
 
 const defaultFilters={query:'',workspace:'all',domain:'all',status:'all',gap:'all',live:'all',access:'all'};
 const options=labels=>[{value:'all',label:'All'},...Object.entries(labels).map(([value,label])=>({value,label}))];
@@ -62,6 +62,7 @@ export default function NativeAssistantCapabilities({data,canEdit,busy,onFeature
   {key:'live',header:'Live verification',render:r=>!r.authorized.length?empty:<Badge tone={r.live==='checked'?'info':['limited','failed'].includes(r.live)?'warning':'neutral'}>{verificationLabels[r.live]}</Badge>},
   {key:'manage',header:'Manage',render:r=><button className="btn-secondary min-h-10" type="button" aria-label={'Manage '+r.label} onClick={()=>setSelected(r.id)}>Manage</button>},
  ];
+ const supported=enabledOperations(capabilities||[],coverage);
  const selectedRow=inventory.find(row=>row.id===selected);
  return <section className="space-y-3" aria-label="AI Capabilities">
   <AdminSummaryGrid items={cards} variant="compact" mobileColumns={2} ariaLabel="Platform intelligence coverage"/>
@@ -73,6 +74,7 @@ export default function NativeAssistantCapabilities({data,canEdit,busy,onFeature
     {actionOwners.map(row=><button key={row.id} type="button" className="min-h-10 font-medium text-primary-ink underline underline-offset-4" onClick={()=>setSelected(row.id)}>{row.label} actions</button>)}
    </div>}
   </div>
+  {supported&&<p className="text-xs text-text-secondary" aria-label="Supported read operations">Enabled READ contracts by operation · Group {supported.group} · Rank {supported.rank} · Compare periods {supported.period_comparison} · Retrieve text {supported.retrieve_text}. Live checks are shown separately.</p>}
   <AdminFilterToolbar compact denseFields presentation="inline" search={<AdminSearchField label="Search modules" value={filters.query} onChange={v=>change('query',v)} placeholder="Module, domain or capability"/>}
    filters={<>{fields.map(([key,label,labels])=><SelectField key={key} label={label} value={filters[key]} onChange={v=>change(key,v)} options={options(labels)}/>)}</>}
    activeFilters={activeFilters} onClear={()=>setFilters(defaultFilters)}/>

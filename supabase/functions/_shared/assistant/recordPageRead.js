@@ -9,7 +9,7 @@ export function recordPageRead({id,module_id,label,permission,source,scope,table
  const properties=Object.fromEntries(Object.keys(filters).map(key=>[key,optionalName]));
  if(dateField)Object.assign(properties,{from:{...date,nullable:true},to:{...date,nullable:true}});
  const defaults=Object.fromEntries(Object.keys(properties).map(key=>[key,null]));
- return readContract({id,module_id,label,source,scope,permission,outletScope,version:2,boundArguments,formatEvidence,
+ return readContract({id,module_id,label,source,scope,permission,outletScope,groupWindow:500,version:2,boundArguments,formatEvidence,
   description:'Count or list '+label+'. '+description,
   properties:{page,mode:{type:'string',enum:['list','summary']},...(outletScope?{outlet_id:uuid}:{}),...(calendarMonth?{month}:{}),...(dateWindow?{from:date,to:date}:{}),...properties},
   normalizeArguments:args=>args&&typeof args==='object'&&!Array.isArray(args)?{mode:'list',page:1,...defaults,...args}:args,
@@ -20,7 +20,7 @@ export function recordPageRead({id,module_id,label,permission,source,scope,table
    for(const key of Object.keys(filters))if(args[key]!==null&&!args[key].trim())invalidArgument('nonblank_text_or_null',key);
   },
   pageableModes:['list'],rpc,
-  async load(caller,args,signal){
+  async load(caller,args,signal,_connectedRead,groupBy){
    let query;
    if(rpc){
     query=caller.rpc(rpc,rpcArguments(args),{count:'exact'}).select(fields.join(','));
@@ -31,7 +31,7 @@ export function recordPageRead({id,module_id,label,permission,source,scope,table
    if(dateField&&args.from)query=query.gte(dateField,args.from).lte(dateField,args.to);
    for(const [name,column] of Object.entries(filters))if(args[name])query=exactName(query,column,args[name].trim());
    for(const {key,descending,nullsFirst} of order)query=query.order(key,{ascending:!descending,...(nullsFirst===undefined?{}:{nullsFirst})});
-   const result=await countedRows(query,args,fields,signal);
+   const result=await countedRows(query,args,fields,signal,groupBy);
    return {...result,returned_count:result.rows.length,complete:false};
   },
   project:data=>data,
