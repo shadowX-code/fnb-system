@@ -309,28 +309,28 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    const ranked=matches.length===1?matches[0]:[...matches.map(rows=>rows[0]).filter(Boolean),...matches.flat()];
    return [...new Set([...(asksWorkflow(prompt)&&guideAvailable(config||{},access||{})?[systemGuidance.id]:[]),...ranked.map(item=>item.operation)])].slice(0,2).map(id=>queryTool(assistantQuery(id)));
   },
-  async execute(id,args,signal,{correctArguments=false,excluded,prompt,history,withOutcome=false,turnPlan,currentEvidence=[],scopeContext}={}){
-   if(pageRequest(prompt)){
+  async execute(id,args,signal,{correctArguments=false,excluded,prompt,history,withOutcome=false,turnPlan,currentEvidence=[],scopeContext,adaptive=false}={}){
+   if(!adaptive&&pageRequest(prompt)){
     turnPlan=turnPlan??await planTurn(prompt,history,signal);
     if(turnPlan?.pagination_reply)return {query_outcome:turnPlan.query_outcome,answer_hint:turnPlan.pagination_reply,no_evidence:true,not_business_evidence:true};
    }
-   const blocked=excluded||excludeCompetingQueries(operations,prompt);
-   const goal=planGoal(prompt);
+   const blocked=adaptive?new Set():excluded||excludeCompetingQueries(operations,prompt);
+   const goal=adaptive?null:planGoal(prompt);
    const enveloped=id==='run_business_query';
    if(isQueryEnvelope(id)){
     const parsed=queryEnvelopeArguments(id,args);
     if(id==='find_business_queries'){
      const current=loadConfig?await loadConfig():config||{};
-     const plan=turnPlan??(await planTurn(prompt,history,signal));
+     const plan=adaptive?null:turnPlan??(await planTurn(prompt,history,signal));
      const available=withGuide(businessCapabilities(current,access||{}),current);
      const requestedUnavailable=plan&&!available.some(row=>row.id===plan.operation&&row.availability==='connected');
      const candidates=queryOperations.filter(operation=>!blocked.has(operation.id)&&
-      (!asksForAnalysis(prompt)||operation.kind!=='ACTION')&&(!goal||goal.some(step=>step.operation===operation.id))&&(!plan||operation.id===plan.operation));
+      (!adaptive||operation.kind==='READ')&&(!asksForAnalysis(prompt)||operation.kind!=='ACTION')&&(!goal||goal.some(step=>step.operation===operation.id))&&(!plan||operation.id===plan.operation));
      const knownSearch=typeof prompt==='string'&&prompt.trim()?prompt.trim().slice(0,240):null;
-     const transcriptResult=!plan&&knownSearch&&parsed.page===1?discoveryRows(candidates,available,{search:knownSearch,page:1}):null;
+     const transcriptResult=!adaptive&&!plan&&knownSearch&&parsed.page===1?discoveryRows(candidates,available,{search:knownSearch,page:1}):null;
      const toolResult=discoveryRows(candidates,available,plan?{search:plan.operation,page:1}:parsed);
      const useTranscript=transcriptResult&&(transcriptResult.analysis_contracts?.length||transcriptResult.preferred_operation||!toolResult.operations.length&&transcriptResult.operations.length);
-     const hint=!requestedUnavailable&&!useTranscript&&!toolResult.operations.length?await scopeContext?.describe():null;
+     const hint=!adaptive&&!requestedUnavailable&&!useTranscript&&!toolResult.operations.length?await scopeContext?.describe():null;
      const previous=hint?.owner&&parsed.page===1?discoveryRows(candidates,available,{search:hint.owner,page:1}):null;
      // A prior owner may help the model search again. It is never a preferred
      // execution for a newly requested measure with no matching declaration.
@@ -343,8 +343,9 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
     id=parsed.operation;args=parsed.args;
    }
    const operation=assistantQuery(id);
+   if(adaptive&&operation.kind!=='READ')throw new AssistantError('tool_not_allowed',403);
    const step=goal?.find(item=>item.operation===id);
-   const plan=step??turnPlan??(await planTurn(prompt,history,signal));
+   const plan=adaptive?null:step??turnPlan??(await planTurn(prompt,history,signal));
    const supplementaryGuide=id===systemGuidance.id&&asksWorkflow(prompt);
    if(blocked.has(id)||!supplementaryGuide&&(goal&&!step||plan&&plan.operation!==id)||operation.kind==='ACTION'&&asksForAnalysis(prompt))throw new AssistantError('tool_not_allowed',403);
    if(step)prompt=step.wording;
@@ -374,7 +375,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
      if(scopeContext){
       await permitted(caller,operation.permission,signal);
       const scoped=await scopeContext.bind(operation,args,correctedOutletWording(prompt),{
-       preset:Boolean(plan?.page||plan?.followUp||plan?.textPage||plan?.resumeArguments),hasPlan:Boolean(plan),currentEvidence,
+       preset:Boolean(plan?.page||plan?.followUp||plan?.textPage||plan?.resumeArguments),hasPlan:Boolean(plan),currentEvidence,adaptive,
       });
       args=scoped.args;
       resolvedScope=scoped.resolved;
@@ -446,7 +447,11 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
     }
     // caller is the authenticated human client, never the service-role client.
     const evidence=await (readFactory&&id===finishedGoodsRead.id?readFactory(args,signal):operation.kind==='GUIDANCE'?operation.execute(caller,args,signal,sessionId,query=>workflowKnowledge(query,operations,
-     op=>capabilityConnected(current,op.id)&&op.authorized(access||{})&&(op.knowledge?.additional_permissions||[]).every(p=>access?.permissions?.[p]===true),caller,signal,{prompt,history})):operation.execute(caller,args,signal,sessionId));
+     op=>capabilityConnected(current,op.id)&&op.authorized(access||{})&&(op.knowledge?.additional_permissions||[]).every(p=>access?.permissions?.[p]===true),caller,signal,{prompt,history})):operation.execute(caller,args,signal,sessionId,{connectedRead:relatedId=>{
+      const related=assistantQuery(relatedId);
+      return related.kind==='READ'&&capabilityConnected(current,relatedId)&&related.authorized(access||{})&&
+       [...related.retainedPermissions||[],...related.knowledge?.additional_permissions||[]].every(permission=>access?.permissions?.[permission]===true);
+     }}));
     if(operation.kind==='READ')verifyReadEvidence(operation.moduleInterface,id,evidence,normalized);
     const scopeProof=evidenceAccess&&operation.kind==='READ'&&!evidence.no_evidence&&!evidence.not_business_evidence
      ?await evidenceAccess.fingerprint():null;

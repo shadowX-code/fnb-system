@@ -3,7 +3,7 @@ import {outletDirectory,readBrandContext} from '../_shared/assistant/entityResol
 export const evidenceItems=evidence=>Array.isArray(evidence?.items)?evidence.items:evidence?.capability?[evidence]:[];
 
 export function createEvidenceAccess({caller,access,lookup,loadConfig,signal}){
- let directories, proof, config;
+ let directories,proof;
  const scopeDirectory=()=>directories??=Promise.all([
   outletDirectory(caller,signal),
   readBrandContext(caller,signal).catch(error=>{
@@ -21,13 +21,18 @@ export function createEvidenceAccess({caller,access,lookup,loadConfig,signal}){
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(identities));
   return [...new Uint8Array(hash)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
  }).catch(()=>null);
- async function currentAccess(entry){
+ const currentPolicy=async()=>{try{return await loadConfig();}catch{return null;}};
+ async function currentAccess(entry,settings){
   const operation=lookup(entry.capability);
-  if(!operation)return false;
-  const settings=await (config??=loadConfig());
+  if(!operation||!settings)return false;
   if(operation.kind==='GUIDANCE')return settings.enabled===true;
   if(settings.capability_connections?.[operation.id]!==true||!operation.authorized(access)||
    [...(operation.retainedPermissions||[]),...(operation.knowledge?.additional_permissions||[])].some(permission=>access.permissions?.[permission]!==true))return false;
+  if(entry.related_read_operations?.some(id=>{
+   const dependency=lookup(id);
+   return dependency?.kind!=='READ'||settings.capability_connections?.[id]!==true||!dependency.authorized(access)||
+    [...dependency.retainedPermissions||[],...dependency.knowledge?.additional_permissions||[]].some(permission=>access.permissions?.[permission]!==true);
+  }))return false;
   if(operation.kind==='ACTION')return settings.ai_action_authorizations?.[operation.id]===true&&entry.confirmation_required===true;
   const [outlets,{brands,organizations}]=await scopeDirectory();
   const scope=entry.resolved_scope||{};
@@ -49,14 +54,17 @@ export function createEvidenceAccess({caller,access,lookup,loadConfig,signal}){
   if(props.organization_id)return Boolean(orgId);
   return operation.moduleInterface.source.startsWith('/factory/');
  }
- async function redact(turn){
+ async function redact(turn,settings){
   if(!turn?.evidence)return turn;
   const entries=evidenceItems(turn.evidence);
-  const allowed=await Promise.all(entries.map(entry=>currentAccess(entry).catch(()=>false)));
+  const policy=entries.length?(settings===undefined?await currentPolicy():settings):null;
+  const allowed=await Promise.all(entries.map(entry=>currentAccess(entry,policy).catch(()=>false)));
   if(allowed.every(Boolean))return turn;
   return {...turn,reply:null,evidence:null,scope_withheld:true};
  }
  return {fingerprint,redact,async history(snapshot){
-  return {...snapshot,turns:await Promise.all((snapshot.turns||[]).map(redact))};
+  const turns=snapshot.turns||[];
+  const settings=turns.some(turn=>evidenceItems(turn.evidence).length)?await currentPolicy():null;
+  return {...snapshot,turns:await Promise.all(turns.map(turn=>redact(turn,settings)))};
  }};
 }

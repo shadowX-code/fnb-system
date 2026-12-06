@@ -18,6 +18,15 @@ export const factoryPlatformReads=[
   metric:{unit:'raw material standards',definition:'One current standard per matching active raw material.',time:'Current source register.'},
  }),
  collectionRead({id:'read_factory_raw_control_evidence',module_id:'factory_mesti_raw_material_control',label:'Raw material receiving controls',permission:'factory_raw_receiving.view',source:'/factory',scope:'Completed Factory receipts within requested dates; pinned acceptance evidence',description:'Read completed receiving records with captured acceptance/control snapshots and verification state. No staff names, mutation or gateway identity.',properties:{from:date,to:date},check:boundedPeriod,rpc:'factory_mesti_raw_material_control_receiving_report',arguments:a=>({p_date_from:a.from,p_date_to:a.to}),
+  formatEvidence(evidence,prompt=''){
+   const [row]=evidence.rows||[];
+   if(!row?.received_date||!row.material_code)return null;
+   const count=evidence.total_matching;
+   const sample=[row.material_code,row.receiving_no,row.received_date].filter(Boolean).join(' · ');
+   if(/\p{Script=Han}/u.test(prompt))return count+' 条匹配的已完成收货明细。记录示例 '+sample+'。';
+   if(/\b(?:stok|bahan mentah)\b/iu.test(prompt))return count+' baris penerimaan selesai sepadan. Rekod '+sample+'.';
+   return count+' completed receipt '+(count===1?'line matches.':'lines match.')+' Recorded entry '+sample+'.';
+  },
   records:d=>d,fields:['id','batch_id','receiving_no','received_date','raw_material_id','item_name','material_code','received_qty','uom','status','verification_status','acceptance_procedure_snapshot','control_methods_snapshot','verified_at'],
   filters:{code:['material_code'],item:['item_name'],receipt:['receiving_no'],verification_status:['verification_status']},sortBy:[{key:'received_date',descending:true},{key:'id'}],
   metric:{unit:'receipt lines',definition:'Completed receiving lines with their pinned controls in the requested date range.',time:'The requested reporting dates.'},

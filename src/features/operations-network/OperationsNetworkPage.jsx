@@ -10,6 +10,8 @@ import AdminSearchField from '../../components/forms/AdminSearchField.jsx';
 import { formatOperationalDateTime } from '../../lib/dateTime.js';
 import { getAccessibleOutlets } from '../../utils/accessControl.js';
 import { accessibleNetworkModules, buildNetwork, filterEvents, layers, statusLabels } from './networkModel.js';
+import { useInvestigationActivity } from '../ai-assistant/investigationActivity.js';
+import { ASSISTANT_STAGING_ALLOWED } from '../ai-assistant/assistantEnvironment.js';
 import useNetworkEvidence from './useNetworkEvidence.js';
 import { NETWORK_DEMO_ALLOWED } from './networkEnvironment.js';
 import { deriveNetworkFocus, presentNetworkEdges } from './networkPresentation.js';
@@ -22,6 +24,7 @@ import './operationsNetwork.css';
 const timeOptions = [{ value: 'live', label: 'Live' }, { value: '24h', label: '24H' }, { value: '7d', label: '7D' }, { value: '30d', label: '30D' }];
 
 function NetworkExperience({ auth, ui, store }) {
+  const investigation = useInvestigationActivity(ASSISTANT_STAGING_ALLOWED ? auth?.user?.id : null);
   const modules = useMemo(() => accessibleNetworkModules(ui.networkRoutes, auth), [ui.networkRoutes, auth]);
   const [workspace, setWorkspace] = useState(() => globalThis.matchMedia?.('(max-width: 767px)').matches && modules.some(module => module.workspace === ui.networkWorkspace) ? ui.networkWorkspace : 'all');
   const [company, setCompany] = useState('all'), [outlet, setOutlet] = useState('all');
@@ -168,7 +171,12 @@ function NetworkExperience({ auth, ui, store }) {
         </div>
 
       </section>
-      {inspectorOpen && <aside id="son-inspector" className="son-inspector" aria-label="Network inspector">{selected ? <NetworkDetailPanel key={selected.id} node={selected} modules={modules} events={events} onClose={() => { setSelectedId(null); setInspectorOpen(false); }} onNavigate={ui.navigate} onToggle={toggleWorkspace} onSelect={selectNode} /> : evidence.loading ? <p role="status">Checking recorded activity…</p> : <NetworkTimeline events={events} modules={modules} onSelect={selectNode} />}</aside>}
+      {inspectorOpen && <aside id="son-inspector" className="son-inspector" aria-label="Network inspector">{selected ? <NetworkDetailPanel key={selected.id} node={selected} modules={modules} events={events} onClose={() => { setSelectedId(null); setInspectorOpen(false); }} onNavigate={ui.navigate} onToggle={toggleWorkspace} onSelect={selectNode} /> : evidence.loading ? <p role="status">Checking recorded activity…</p> : <>{investigation&&window==='live'&&!scoped&&workspace==='all'&&status==='all'&&clock-investigation.observedAt<90*1000&&
+      <section className="son-detail" aria-label="Your AI Assistant investigation">
+        <div className="son-section-heading"><h2>Your AI Assistant investigation</h2></div>
+        <p role="status">{({running:'In progress',complete:'Complete',partial:'Partial result',unavailable:'Evidence unavailable'})[investigation.progress.status]} · {investigation.progress.steps} checks · {investigation.progress.sources} source reads</p>
+        <button type="button" className="son-button" onClick={()=>ui.navigate('ai_assistant')}>Open Assistant evidence</button>
+      </section>}<NetworkTimeline events={events} modules={modules} onSelect={selectNode} /></>}</aside>}
       <footer className="son-information-bar" aria-label="Network HUD">
         <div className="son-semantics" aria-label="Connection semantics">
           <span className="son-legend-item" title="Ambient motion visualizes structural connections, not recorded execution" aria-describedby="son-ambient-note"><svg className="son-legend-sample" width="36" height="12" viewBox="0 0 36 12" aria-hidden="true"><path d="M1 6H35" stroke="currentColor" strokeWidth=".9"/></svg>Structural <span className="son-legend-note">Ambient</span></span>

@@ -53,11 +53,11 @@ export function readContract(def){
  };
  return Object.freeze({...def,moduleInterface,kind:'READ',version:def.version||1,deniedCode:'business_read_denied',authorized:access=>access.permissions?.[def.permission]===true,
   validate,tool:{type:'function',name:def.id,description:def.description,strict:true,parameters},
-  async execute(caller,args,signal){
+  async execute(caller,args,signal,_sessionId,{connectedRead}={}){
    args=validate(args);await permitted(caller,def.permission,signal);signal?.throwIfAborted();
    if(def.outletScope)await permittedOutlet(caller,args.outlet_id,signal);
    let result;
-   if(def.load)result={data:await def.load(caller,args,signal)};
+   if(def.load)result={data:await def.load(caller,args,signal,connectedRead)};
    else {
     let query=def.query?def.query(caller,args):caller.rpc(def.rpc,def.arguments(args));
     if(def.range)query=query.range(0,def.range-1);

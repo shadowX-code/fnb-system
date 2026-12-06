@@ -77,7 +77,7 @@ function voiceToolFailure(error, identity, stage) {
   error instanceof AssistantError ? error.status : 503, {...identity, stage,query_outcome:failureOutcome(error.code)});
 }
 
-export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,readFactory,reserveRealtime,endVoice,registry,voiceHistory,issueVoiceTicket,traceVoice=()=>{},access={factory:false},protectEvidence=false}){
+export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,readFactory,reserveRealtime,endVoice,registry,voiceHistory,issueVoiceTicket,traceVoice=()=>{},access={factory:false},protectEvidence=false,adaptiveInvestigation=false}){
  const isTool = body?.action === 'realtime_tool';
  const tool = isTool ? voiceToolOperation(body) : undefined;
  const identity = isTool ? businessToolIdentity(tool, body.arguments) : {};
@@ -313,24 +313,27 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
    const assembled=assembleContext(snapshot,recalled.sources);
    if(assembled.summary&&JSON.stringify(assembled.summary)!==JSON.stringify(snapshot.summary))await rpc('context_summary',{session_id:args.session_id,...assembled.summary});
    const reads=[];
+   let activeInvestigation;
    const saveEvidence=(tool_state,record,investigation)=>{
     if(record&&!reads.includes(record))reads.push(record);
+    if(investigation?.version===2)activeInvestigation=investigation;
+    investigation??=activeInvestigation;
     const combined=reads.length===1?{...reads[0],...investigation?{investigation}:{}}:
      reads.length||investigation?{capability:'business_evidence',items:reads,...investigation?{investigation}:{}}:undefined;
     return rpc('tool_record',{...args,lease_id:claim.lease_id,tool_state,...combined?{evidence:combined}:{}});
    };
    const result=await generateText({...claim,memory,assembled},connection(config,get).key,{
-    transport,signal,business,history:async()=>{
+    transport,signal,business,adaptive:adaptiveInvestigation,history:async()=>{
      const history=await guardedHistory({session_id:args.session_id});
      const current=(history.turns||[]).find(row=>row.id===args.turn_id);
      return current?{...history,turns:history.turns.filter(row=>row.seq<current.seq)}:history;
     },
-    onTrace(tool,params,outcome,match_count,validation){
+    onTrace(tool,params,outcome,match_count,validation,investigation){
      traceVoice('text_tool',{session_id:args.session_id,turn_id:args.turn_id,tool,
-      operation:businessToolIdentity(tool,params).operation,arguments_shape:businessToolArgumentShape(tool,params),outcome,match_count,validation});
+      operation:businessToolIdentity(tool,params).operation,arguments_shape:businessToolArgumentShape(tool,params),outcome,match_count,validation,investigation});
     },
     onTool:saveEvidence,
-    onInvestigation:evidenceAccess?investigation=>saveEvidence(reads.length?'completed':'failed',null,investigation):undefined,
+    onInvestigation:evidenceAccess?investigation=>saveEvidence(investigation.status==='running'?'executing':reads.length?'completed':'failed',null,investigation):undefined,
    });
    if(signal?.aborted)throw new AssistantError('cancelled',409);
    return await guardedTurn(rpc('finish',{...args,lease_id:claim.lease_id,...result,context_usage:{...assembled.stats,...estimatedTextCost(claim.model,result)}}));

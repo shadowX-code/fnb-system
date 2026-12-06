@@ -10,6 +10,15 @@ export const purchaseInputRead=readContract({
  id:'read_purchase_records',module_id:'purchase-input',version:3,label:'Restaurant monthly purchase entries and supplier totals',
  permission:'purchase_input.view',source:'/restaurant/purchases/input',scope:'Entered purchase rows for one authorized Restaurant outlet and calendar month.',
  discoveryPhrases:['purchase input','purchase entries','recorded purchase amounts','采购录入','采购金额','rekod pembelian','本月供应商采购额','本月供應商採購額','pembelian pembekal bulan ini'],
+ formatEvidence(evidence){
+  const [row]=evidence.rows||[];
+  if(evidence.entry_count!==1||evidence.requested_scope.mode!=='list'||!row?.category_name||!row.supplier_name)return null;
+  const amount=Number(row.amount);
+  if(row.amount==null||!Number.isFinite(amount))return null;
+  const scope=[evidence.resolved_scope?.outlet?.name,evidence.requested_scope.month.slice(0,7)].filter(Boolean).join(' · ');
+  const money=new Intl.NumberFormat('en-MY',{style:'currency',currency:'MYR'}).format(amount);
+  return [scope,row.category_name,row.supplier_name,money].join(' · ')+'.';
+ },
  answerAmounts:purchaseAnswerAmounts,format:formatSupplierPurchases,formatFollowUpAnswer:formatSupplierRanking,fixedPageSize:purchasePageSize,
  queryIntent:prompt=>supplierPurchaseIntent(prompt)==='supplier_month'?'monthly_supplier_purchases':null,
  narrowerOffer:{en:'I can check recorded supplier purchases for one outlet and month. Which month would you like?',zh:'我可以按门店查看一个月已记录的供应商采购额。您想查哪个月？',ms:'Saya boleh semak pembelian pembekal yang direkodkan untuk satu cawangan dan satu bulan. Bulan mana yang anda mahu semak?'},

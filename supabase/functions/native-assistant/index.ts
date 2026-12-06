@@ -59,6 +59,6 @@ Deno.serve(async request=>{
   async function issueVoiceTicket(args:Record<string,unknown>,config:Record<string,unknown>){const token=newTicket();const {data:lease,error}=await service.rpc('native_assistant_voice_lease',{p_actor:data.user!.id,p_action:'ticket',p_payload:{...args,hash:await hashTicket(token),config:{...config,voice:args.voice}}});if(error)throw new AssistantError('voice_session_active',409);return {client_secret:token,webrtc_url:STAGING+'/functions/v1/native-assistant?voice=webrtc',maximum_seconds:lease.maximum_seconds};}
   const endVoice=(args:{session_id:string;request_id:string;provider:string})=>endVoiceLease(data.user!.id,args,{end:()=>reserveRealtime('end',args),connection});
   const traceVoice = (event:string, fields:Record<string,unknown>) => console.info(JSON.stringify({event,...fields}));
-  return json(await dispatch(body,{endVoice,issueVoiceTicket,voiceUsage,rpc,reserveRealtime,registry,voiceHistory,traceVoice,get:(name:string)=>Deno.env.get(name),signal:request.signal,access,caller,protectEvidence:true}));
+  return json(await dispatch(body,{endVoice,issueVoiceTicket,voiceUsage,rpc,reserveRealtime,registry,voiceHistory,traceVoice,get:(name:string)=>Deno.env.get(name),signal:request.signal,access,caller,protectEvidence:true,adaptiveInvestigation:true}));
  }catch(cause){return json({error:cause instanceof AssistantError?cause.code:'assistant_unavailable',...(cause instanceof AssistantError&&cause.diagnostic?{diagnostic:cause.diagnostic}:{})},cause instanceof AssistantError?cause.status:503);}
 });

@@ -1,15 +1,17 @@
 import {readContract,invalidArgument,pick} from '../assistant/readContract.js';
 import {recordPageRead} from '../assistant/recordPageRead.js';
+import {formatJobMaterialEvidence,loadJobMaterialEvidence} from './jobMaterialEvidence.js';
 import {AssistantError} from '../assistantError.js';
 
 // Reuse the canonical paged table/RPC reader and preserve each existing summary RPC.
 // An all-time dashboard metric and a filtered header count have different populations.
-function registerSummaryRead({summaryRpc='factory_listing_summary',listing,summaryFields,stockType,...owner}){
+function registerSummaryRead({summaryRpc='factory_listing_summary',listing,summaryFields,stockType,jobDetail=false,...owner}){
  const base=recordPageRead(owner);
  const summaryArgs=()=>listing?{p_listing:listing,p_filters:{}}:{};
  return readContract({...owner,version:2,rpc:summaryRpc,arguments:summaryArgs,pageableModes:['list'],
-  properties:{...base.properties,mode:{type:'string',enum:['summary','count','list']}},
+  properties:{...base.properties,mode:{type:'string',enum:['summary','count','list',...(jobDetail?['material_evidence']:[])]}},
   normalizeArguments:a=>base.normalizeArguments(a&&typeof a==='object'&&!Array.isArray(a)?{mode:'summary',...a}:a),
+  ...(jobDetail?{formatEvidence:formatJobMaterialEvidence}:{}),
   description:owner.description+' Use summary for the existing unfiltered dashboard metrics, count for the exact matching header count, or list for stable pages of 20. Filter count/list by exact status, reference or the declared date range.',
   check(a){
    if(a.mode==='summary'){
@@ -18,19 +20,22 @@ function registerSummaryRead({summaryRpc='factory_listing_summary',listing,summa
     if(filter)invalidArgument('unsupported_value',filter);
    }else base.check({...a,mode:a.mode==='count'?'summary':'list'});
   },
-  async load(caller,a,signal){
+  async load(caller,a,signal,connectedRead){
    if(stockType){
     const guard=await caller.rpc('factory_assert_stock_check_view',{p_stock_type:stockType}).abortSignal(signal);
     if(guard.error||guard.data!==true)throw new AssistantError('business_read_denied',403);
    }
-   if(a.mode!=='summary')return base.load(caller,{...a,mode:a.mode==='count'?'summary':'list'},signal);
+   if(a.mode!=='summary'){
+    const data=await base.load(caller,{...a,mode:a.mode==='count'?'summary':'list'},signal);
+    return a.mode==='material_evidence'?loadJobMaterialEvidence(caller,data,signal,connectedRead):data;
+   }
    const {data,error}=await caller.rpc(summaryRpc,summaryArgs()).abortSignal(signal);
    if(error||!data||Array.isArray(data)||typeof data!=='object')throw new AssistantError(error?.code==='42501'?'business_read_denied':'business_read_unavailable',error?.code==='42501'?403:503);
    return data;
   },
   project:(data,a)=>!a||a.mode==='summary'?{summary:pick(data,summaryFields)}:{...data,header_authority:owner.rpc||owner.table,date_basis:owner.dateField},
-  interface:{authority:summaryRpc+' and '+(owner.rpc||owner.table),fields:[...owner.fields,'summary','total_matching'],
-   queryKinds:['summary','count','list','filter'],aggregates:'source_reported',pagination:'Dashboard metrics are unfiltered. Matching header counts precede 20-row pages; document lines, units and item quantities are not header counts.',
+  interface:{authority:summaryRpc+' and '+(owner.rpc||owner.table),fields:[...owner.fields,'summary','total_matching',...(jobDetail?['job','pinned_bom','production_usage','related_read_operations']:[])],
+   queryKinds:['summary','count','list','filter',...(jobDetail?['detail']:[])],aggregates:'source_reported',pagination:'Dashboard metrics are unfiltered. Matching header counts precede 20-row pages; document lines, units and item quantities are not header counts.',
    semantics:{entities:[owner.label],time:'Dashboard metrics keep their existing periods. Header date filtering uses '+owner.dateField+'.',relationships:[owner.scope],
     metrics:{entry_count:{field:'total_matching',unit:'headers',definition:'Number of matched source headers in count/list mode before paging.'}}}},
  });
@@ -54,7 +59,7 @@ export const dispatchRegisterRead=registerSummaryRead({id:'read_factory_dispatch
  description:'Read dispatch references, recorded customer, business date and workflow state. A dispatch header is not a delivered SKU quantity or receivable; private remarks and staff are excluded.'});
 export const jobRegisterRead=registerSummaryRead({id:'read_factory_job_summary',module_id:'factory_job_order_records',label:'Factory job orders',permission:'factory_job_orders.view',
  source:'/factory/job-orders',scope:'Factory Job Order Records and its existing human permission. The register does not release due jobs or change workflow state.',
- listing:'job-orders',summaryFields:['jobs','draft','released','in_progress','completed','cancelled','completed_today'],rpc:'factory_list_job_order_records',rpcArguments:()=>({}),
- fields:['id','job_order_no','product_name','product_code','status','planned_date','due_date','manufacturing_date','batch_no','priority'],dateField:'planned_date',
+ jobDetail:true,listing:'job-orders',summaryFields:['jobs','draft','released','in_progress','completed','cancelled','completed_today'],rpc:'factory_list_job_order_records',rpcArguments:()=>({}),
+ fields:['id','job_order_no','product_name','product_code','status','planned_date','due_date','manufacturing_date','batch_no','priority','finished_good_id','production_sop_id','sop_version','completed_production_id'],dateField:'planned_date',
  filters:{reference:'job_order_no',product:'product_name',sku:'product_code',status:'status'},order:[{key:'planned_date',descending:true,nullsFirst:false},{key:'created_at',descending:true},{key:'id',descending:true}],
- description:'Read the job number, product, planned and manufacturing dates and status. The date range filters the planned date. No operators, assignments, remarks or release commands.'});
+ description:'Read the job number, product, planned and manufacturing dates and status. The date range filters the planned date. Use material_evidence with an exact job reference on page 1 for matching pinned SOP and BOM versions, ingredient quantities and linked completed production usage where each authority is available. No operators, assignments, remarks or release commands.'});

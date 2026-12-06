@@ -17,6 +17,16 @@ export const rawMaterialRead=readContract({
   sku:{...sku,type:'string',nullable:true},uom:{...uom,type:'string',nullable:true},
   status:{type:'string',enum:['all','active','archived']},availability:{type:'string',enum:['all','low','out_of_stock']}},
  normalizeArguments:a=>a&&typeof a==='object'&&!Array.isArray(a)?{mode:'list',page:1,query:'',sku:null,status:'all',availability:'all',sort:'name',uom:null,...a}:a,
+ formatEvidence(evidence,prompt=''){
+  if(evidence.mode!=='detail'||evidence.rows.length!==1)return null;
+  const [row]=evidence.rows;
+  const name=(row.name_en||row.name)+' · '+row.material_code;
+  const format=value=>Number.isFinite(value)&&row.uom?value+' '+row.uom:null;
+  const balance=format(row.current_balance),minimum=format(row.min_stock_level);
+  if(/\p{Script=Han}/u.test(prompt))return name+' · 当前记录库存 '+(balance||'未核实')+' · 最低库存 '+(minimum||'未核实')+'。';
+  if(/\b(?:stok|bahan mentah)\b/iu.test(prompt))return name+' · baki direkod '+(balance||'tidak tersedia')+' · paras minimum '+(minimum||'tidak tersedia')+'.';
+  return name+' · recorded balance '+(balance||'unavailable')+' · recorded minimum '+(minimum||'unavailable')+'.';
+ },
  check:validateStockQuery,
  query:caller=>({abortSignal:async signal=>({data:await loadStockCatalogue(caller,{
   entity:'raw_materials',table:'factory_raw_materials',fields:stockFields,

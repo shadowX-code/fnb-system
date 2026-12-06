@@ -2,6 +2,7 @@ import {voiceAvailability,voiceDiagnostics,voicePresentation} from './VoiceInter
 import {createSdkVoiceBaseline} from './sdkVoiceBaseline.js';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {createRealtimeVoice} from './realtimeVoice.js';
+import {observeInvestigation} from './investigationActivity.js';
 import {assistantCall} from './nativeAssistantService.js';
 const protocol='feedx.assistant.text.v1';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -21,6 +22,7 @@ export function createAssistantBridge({getWindow,userId,call=assistantCall,stora
  const error=(cause,request_id)=>post('error',{request_id,code:cause.code||'assistant_unavailable',message:cause.message||'Assistant unavailable.'});
  async function cancel(){
   voice?.stop?.();generation++;const a=active;active=null;a?.controller?.abort();
+  if(a)observeInvestigation(userId,null);
   const cancelTurn=turn=>call('cancel',{session_id:a.session_id,turn_id:turn.turn_id}).catch(()=>{});
   if(a?.turn_id)void cancelTurn(a);else if(a?.begin)void a.begin.then(cancelTurn).catch(()=>{});
  }
@@ -34,6 +36,12 @@ export function createAssistantBridge({getWindow,userId,call=assistantCall,stora
 
  async function runTurn(a,resumeState){
   const mine=a.generation;
+  const progressFor=turn=>{
+   if(!alive||generation!==mine||active!==a)return;
+   const progress=observeInvestigation(userId,turn);
+   if(progress?.status==='running')post('state',{request_id:a.request_id,state:'executing',investigation:progress});
+   else if(turn.tool_state==='executing')post('state',{request_id:a.request_id,state:'executing'});
+  };
   try{
    let turn;
    if(resumeState){turn={turn_id:a.turn_id,state:resumeState};}
@@ -42,20 +50,21 @@ export function createAssistantBridge({getWindow,userId,call=assistantCall,stora
    if(turn.state==='completed'&&!turn.reply)turn=await call('turn_status',{session_id:a.session_id,turn_id:a.turn_id},a.controller.signal);
    if(['pending','running'].includes(turn.state))post('state',{request_id:a.request_id,state:'thinking'});
    if(turn.state==='pending'){
-    let polling=false;const timer=setInterval(async()=>{if(polling||generation!==mine)return;polling=true;try{const status=await call('turn_status',{session_id:a.session_id,turn_id:a.turn_id},a.controller.signal);if(generation===mine&&status.tool_state==='executing')post('state',{request_id:a.request_id,state:'executing'});}catch{}finally{polling=false;}},700);
+    let polling=false;const timer=setInterval(async()=>{if(polling||generation!==mine)return;polling=true;try{const status=await call('turn_status',{session_id:a.session_id,turn_id:a.turn_id},a.controller.signal);progressFor(status);}catch{}finally{polling=false;}},700);
     try{turn=await call('respond',{session_id:a.session_id,turn_id:a.turn_id},a.controller.signal);}finally{clearInterval(timer);}
    }
    for(let i=0;alive&&generation===mine&&['running','pending'].includes(turn.state)&&i<40;i++){
     await new Promise(resolve=>{const done=()=>{clearTimeout(timer);a.controller.signal.removeEventListener('abort',done);resolve();};const timer=setTimeout(done,1000);a.controller.signal.addEventListener('abort',done,{once:true});});
     if(a.controller.signal.aborted)return;
-    turn=await call('turn_status',{session_id:a.session_id,turn_id:a.turn_id},a.controller.signal);
+    turn=await call('turn_status',{session_id:a.session_id,turn_id:a.turn_id},a.controller.signal);progressFor(turn);
    }
    if(!alive||generation!==mine)return;
+   progressFor(turn);
    if(turn.scope_withheld){error({code:'evidence_scope_changed',message:'This reply is unavailable under your current access.'},a.request_id);return;}
-   const displayEvidence=turn.evidence?.items?.length===0?null:turn.evidence;
+   const displayEvidence=turn.evidence?.items?.length===0&&turn.evidence?.investigation?.version!==2?null:turn.evidence;
    if(turn.state==='completed'&&typeof turn.reply==='string'){titleChanged(turn.thread_title);post('result',{request_id:a.request_id,reply:turn.reply.slice(0,3000),evidence:displayEvidence||null,tool_state:turn.tool_state||null,created_at:turn.created_at,finished_at:turn.finished_at,usage:{input_tokens:turn.input_tokens,output_tokens:turn.output_tokens,model:turn.model,context:turn.context_usage}});}
    else error({code:turn.error_code||'request_timeout',message:turn.state==='cancelled'?'Response cancelled.':'This request did not complete. Retry with a new request.'},a.request_id);
-  }catch(cause){if(alive&&generation===mine)error(cause,a.request_id);}
+  }catch(cause){if(alive&&generation===mine){observeInvestigation(userId,null);error(cause,a.request_id);}}
   finally{if(active===a)active=null;}
  }
  async function history(session_id,request_id,fallbackTitle){

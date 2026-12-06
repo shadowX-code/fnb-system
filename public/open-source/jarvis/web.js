@@ -280,6 +280,22 @@ function appendKnowledgeCitation(detail,citation){
  excerpt.textContent=citation.excerpt;
  detail.append(source,excerpt);
 }
+function appendInvestigation(item,record){
+ if(record?.version!==2||!Array.isArray(record.steps))return;
+ const detail=document.createElement('details');detail.className='web-evidence';
+ const title=document.createElement('summary');
+ const statuses={running:'In progress',complete:'Complete',partial:'Partial result',unavailable:'Evidence unavailable'};
+ title.textContent='Investigation · '+(statuses[record.status]||'Evidence status')+' · '+record.steps.length+' checks';
+ detail.append(title);
+ const list=document.createElement('ol');
+ for(const step of record.steps){
+  const entry=document.createElement('li');
+  const outcomes={verified:'evidence returned',discovered:'sources identified',partial_coverage:'incomplete coverage',missing_data:'missing data',verified_zero:'zero matching records',empty_projection:'no rows returned',reused:'already checked',denied:'access unavailable',unavailable:'source unavailable',query_failed:'read failed',invalid_filter:'invalid filter',unresolved_scope:'scope unresolved',no_match:'no match'};
+  entry.textContent=(step.question||'Source check')+' — '+(outcomes[step.status]||'unavailable')+(step.evidence_id?' · Evidence '+step.evidence_id:'');
+  list.append(entry);
+ }
+ detail.append(list);item.append(detail);
+}
 function renderMessages({prepend=false,reset=false}={}){
  const mobileImmersive=narrowHud.matches&&document.body.classList.contains('web-immersive');
  const scroller=mobileImmersive?conversation:messageList;
@@ -290,7 +306,7 @@ function renderMessages({prepend=false,reset=false}={}){
   const count=result.total_matching??result.total_scoped_products;
   const label=result.measure==='sku'?'packaging SKU':'product';
   heading.textContent=Number.isSafeInteger(count)?'Factory summary · '+count+' '+label+(count===1?'':'s'):'Factory summary';
- }else heading.textContent='Factory read · '+result.returned+'/'+result.total_matching+' matches';evidence.append(heading);const badge=document.createElement('span');badge.className='web-evidence-icon';badge.innerHTML=hudIcon('factory');const link=document.createElement('a');link.href='https://fnb-system-staging.vercel.app/factory/warehouse/finished-goods';link.target='_blank';link.rel='noopener noreferrer';link.textContent='Factory · Finished Goods ↗';const stamp=document.createElement('span');stamp.textContent=`${message.evidence.scope} · ${message.evidence.as_of} · ${message.evidence.mode==='summary'?'Complete summary':message.evidence.returned+'/'+message.evidence.total_matching+' matches'}${Number.isInteger(message.evidence.unknown_minimum_count)?' · '+message.evidence.unknown_minimum_count+' unknown minimums':''}`;const note=document.createElement('p');note.textContent=message.evidence.limitations;evidence.append(badge,link,stamp,note);item.append(evidence);}if(message.evidence&&message.evidence.capability!=='read_factory_finished_goods')for(const entry of message.evidence.items||[message.evidence]){const detail=document.createElement('details');detail.className='web-evidence';const summary=document.createElement('summary');summary.textContent=entry.confirmation_required?'Draft preview — confirm in Pending actions':entry.knowledge?'Knowledge sources':'Authorized business evidence';const provenance=document.createElement('p');provenance.textContent=[entry.capability,entry.scope,entry.as_of,entry.limitations].filter(Boolean).join(' · ');detail.append(summary,provenance);for(const citation of entry.knowledge?.citations||[])appendKnowledgeCitation(detail,citation);if(typeof entry.source==='string'&&/^\/[a-z0-9][a-z0-9/_-]*$/i.test(entry.source)){const link=document.createElement('a');link.href='https://fnb-system-staging.vercel.app'+entry.source;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open source ↗';detail.append(link);}item.append(detail);}appendResponseDetails(item,message);messageList.appendChild(item);}
+ }else heading.textContent='Factory read · '+result.returned+'/'+result.total_matching+' matches';evidence.append(heading);const badge=document.createElement('span');badge.className='web-evidence-icon';badge.innerHTML=hudIcon('factory');const link=document.createElement('a');link.href='https://fnb-system-staging.vercel.app/factory/warehouse/finished-goods';link.target='_blank';link.rel='noopener noreferrer';link.textContent='Factory · Finished Goods ↗';const stamp=document.createElement('span');stamp.textContent=`${message.evidence.scope} · ${message.evidence.as_of} · ${message.evidence.mode==='summary'?'Complete summary':message.evidence.returned+'/'+message.evidence.total_matching+' matches'}${Number.isInteger(message.evidence.unknown_minimum_count)?' · '+message.evidence.unknown_minimum_count+' unknown minimums':''}`;const note=document.createElement('p');note.textContent=message.evidence.limitations;evidence.append(badge,link,stamp,note);item.append(evidence);}if(message.evidence&&message.evidence.capability!=='read_factory_finished_goods')for(const [evidenceIndex,entry] of (message.evidence.items||[message.evidence]).entries()){const detail=document.createElement('details');detail.className='web-evidence';const summary=document.createElement('summary');summary.textContent=entry.confirmation_required?'Draft preview — confirm in Pending actions':entry.knowledge?'Knowledge sources':message.evidence.investigation?.version===2?'Authorized business evidence '+(evidenceIndex+1):'Authorized business evidence';const provenance=document.createElement('p');provenance.textContent=[entry.capability,entry.scope,entry.as_of,entry.limitations].filter(Boolean).join(' · ');detail.append(summary,provenance);for(const citation of entry.knowledge?.citations||[])appendKnowledgeCitation(detail,citation);if(typeof entry.source==='string'&&/^\/[a-z0-9][a-z0-9/_-]*$/i.test(entry.source)){const link=document.createElement('a');link.href='https://fnb-system-staging.vercel.app'+entry.source;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open source ↗';detail.append(link);}item.append(detail);}appendInvestigation(item,message.evidence?.investigation);appendResponseDetails(item,message);messageList.appendChild(item);}
  scroller.scrollTop=prepend?previousTop+scroller.scrollHeight-previousHeight:reset&&mobileImmersive?0:reset||nearBottom?scroller.scrollHeight:previousTop;
 }
 // Same request/session identity boundary as the pilot. No remote engine is configured.
@@ -437,7 +453,7 @@ addEventListener('message',event=>{
   document.body.dataset.voiceState=d.state;
   const states={reconnecting:'thinking',connecting:'thinking',ending:'idle',suspended:'idle',interrupted:'listening',listening:'listening',transcribing:'thinking',executing:'executing',speaking:'speaking',error:'error'};window.FEEDX_AUDIO_LEVEL=0;if(states[d.state])setState(states[d.state]);else if(!activeRequest)setState('idle');return;}
  if(d.request_id!==activeRequest)return;
- if(d.type==='state'&&d.state==='executing'){activity(activeRequest,'executing',{at:Date.now()});setState('executing');showNotice('Checking authorized FeedX data…');}
+ if(d.type==='state'&&d.state==='executing'){activity(activeRequest,'executing',{at:Date.now()});setState('executing');showNotice(d.investigation?.steps?'Investigating · '+d.investigation.steps+' checks · '+d.investigation.sources+' source reads':'Checking authorized FeedX data…');}
  if(d.type==='state'&&d.state==='thinking'){activity(activeRequest,'processing',{at:Date.now(),prompt:currentSession.messages.find(m=>m.request_id===activeRequest)?.text});setState('thinking');showNotice('Thinking…');}
  if(d.type==='result'&&typeof d.reply==='string'){activity(activeRequest,'complete',{evidence:d.evidence,started:Date.parse(d.created_at),at:Date.parse(d.finished_at)});
   if(d.tool_state==='failed')activity(activeRequest,'failed',{operation:'text-read'});

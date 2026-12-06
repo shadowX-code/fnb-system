@@ -106,7 +106,7 @@ test('a Factory inventory question discovers receipts, ledger, jobs and BOM with
   'read_factory_raw_movements','read_factory_raw_control_evidence','read_factory_job_summary',
   'read_factory_recipe_versions','read_factory_operational_pipeline','read_factory_batch_lineage',
  ]);
- assert(result.analysis_contracts.find(topic=>topic.key==='job_and_versioned_bom').limitations.includes('no job-pinned version'));
+ assert(result.analysis_contracts.find(topic=>topic.key==='job_and_versioned_bom').limitations.includes('matching published SOP and recipe version'));
  assert(result.operations.some(op=>op.operation==='read_factory_raw_control_evidence'));
 });
 

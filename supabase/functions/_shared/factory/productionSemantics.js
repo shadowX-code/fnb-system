@@ -2,6 +2,7 @@ const balance={role:'Current material balance and minimum',operation:'read_facto
 const movements={role:'Posted raw-material events',operation:'read_factory_raw_movements',mode:'list',join:'Match material ID or SKU, batch and recorded business date. Use movement reference type and ID to identify the originating record.'};
 const receipts={role:'Completed receiving line evidence',operation:'read_factory_raw_control_evidence',mode:'list',join:'Match material ID, receipt number and batch where both sources expose them. Align received date, item and UOM before comparing quantities.'};
 const jobs={role:'Job order status and planned date',operation:'read_factory_job_summary',mode:'list',join:'Match job number or product SKU. Planned dates differ from manufacture or movement dates.'};
+const pinned={role:'Job-specific pinned BOM and completed production usage',operation:'read_factory_job_summary',mode:'material_evidence',join:'Verify the exact job reference, saved SOP identity/version and its immutable recipe version. Match the recorded production by job ID and material usage by material ID and unit.'};
 const bom={role:'Saved product recipe versions',operation:'read_factory_recipe_versions',mode:'list',join:'Use the product identity and the exact recipe version pinned by the job when exposed. Current recipe does not establish historical job requirements.'};
 const pipeline={role:'Dated production pipeline',operation:'read_factory_operational_pipeline',join:'Use operational date and job identity; sum neither bounded stage rows nor quantities across units.'};
 const lineage={role:'Finished-good batch raw material usage and receipt lineage',operation:'read_factory_batch_lineage',join:'Requires the verified finished-good batch balance ID; match usage by material, batch and receiving reference.'};
@@ -28,6 +29,6 @@ export const jobRecipeRelationship={
  grain:'Job × finished-good SKU × pinned BOM version; actual usage by batch and material',
  dimensions:['job_reference','finished_good_sku','recipe_version','batch','material_sku','unit'],
  time_basis:'Job planned date, actual manufacture date, and recipe version are separate coordinates.',basis:'production_job_and_recipe_authorities',
- dependencies:[jobs,bom,pipeline,lineage,movements],
- limitations:'The Assistant job and recipe READs expose job headers and recipe versions, with no job-pinned version or BOM ingredient quantities. Without a verified link, do not attribute usage or forecast demand to the current BOM.',
+ dependencies:[jobs,pinned,bom,pipeline,lineage,movements],
+ limitations:'An exact job can expose historical ingredients only through an authorized, matching published SOP and recipe version. Completion usage has separate source authority. Without a verified pin, do not attribute usage or forecast demand from the current BOM.',
 };

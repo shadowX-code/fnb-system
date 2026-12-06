@@ -108,6 +108,24 @@ function previousScope(history,prompt){
  return null;
 }
 
+// A drill-down may narrow to a month that the current source actually
+// returned for the resolved outlet. It may never expand the requested period.
+function verifiedDrilldown(args,scope,evidence,outletId){
+ const candidate=typeof args.month==='string'&&/^20\d\d-(?:0[1-9]|1[0-2])-01$/u.test(args.month)
+  ?period(Number(args.month.slice(0,4)),Number(args.month.slice(5,7)))
+  :Number.isInteger(args.year)&&Number.isInteger(args.month)&&args.month>=1&&args.month<=12?period(args.year,args.month):null;
+ if(!candidate||candidate.from<scope.from||candidate.to>scope.to)return null;
+ const source=evidence.some(item=>{
+  const outlet=item.resolved_scope?.outlet?.id||item.outlet?.id||item.report?.outlet?.id;
+  const window=evidencePeriod(item);
+  if((outletId&&outlet!==outletId)||outcomeFor(item)!=='SUCCESS'||window?.year!==candidate.year)return false;
+  if(window.month===candidate.month&&item.report?.financials)
+   return Object.values(item.report.financials).some(value=>value.presence==='present');
+  return item.aggregate_complete===true&&item.monthly_totals?.some(row=>row.month===candidate.month&&Number.isFinite(row.amount));
+ });
+ return source?candidate:null;
+}
+
 function namedBrands(rows,text){
  return rows.filter(row=>whole(text,row.name)||whole(text,row.code)||whole(text,row.id));
 }
@@ -143,11 +161,13 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    ]).filter(Boolean));
    return covered.size?requested.filter(row=>!covered.has(row.id)).map(row=>row.name):[];
   },
-  async bind(operation,args,text=wording,{preset=false,hasPlan=false,currentEvidence=[]}={}){
+  async bind(operation,args,text=wording,{preset=false,hasPlan=false,currentEvidence=[],adaptive=false}={}){
    const properties=operation.tool.parameters.properties;
    const result={...args};
    const current=currentEvidence.length?previousScope({turns:[{evidence:{items:currentEvidence}}]},text):null;
-   const scope=current?.owner&&!(await prior())?current:await prior();
+   const retained=await prior();
+   const scope=adaptive&&current?.periods.length===1&&(current?.outlets.length===1||!properties.outlet_id)?current:
+    current?.owner&&!retained?current:retained;
    const onePeriod=scope?.periods.length===1?scope.periods[0]:null;
    let resolved={};
    if(properties.outlet_id&&!preset){
@@ -208,6 +228,14 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     }
    }
    const explicit=!preset?explicitPeriods(text,onePeriod,now):[];
+   if(adaptive&&properties.operational_date&&!preset){
+    const exact=explicit.filter(value=>value.date);
+    const today=/\b(?:today|hari ini)\b|今天/iu.test(text)?new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(now):null;
+    const date=exact.length===1?exact[0].date:today;
+    if(!date)throw new AssistantError('period_scope_required',409);
+    result.operational_date=date;
+    resolved.period={from:date,to:date,year:Number(date.slice(0,4))};
+   }
    if(!preset&&(needsPeriod(properties,result)||explicit.length&&['year','month','from','to'].some(key=>properties[key])||
     properties.from&&properties.to&&follow&&onePeriod)){
     if(unsupportedWindow.test(text)&&!explicit.some(row=>row.date))throw new AssistantError('period_scope_required',409);
@@ -217,7 +245,9 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     const inferredCurrentYear=!follow&&!explicit.length&&result.mode?.endsWith('_year')&&
      /\b(?:current|latest|most recent|monthly|by month|each month)\b|按月|逐月|bulanan/iu.test(text);
     const available=explicit.length?explicit:inferredCurrentYear?[malaysiaPeriod('year',now)]:scope?.periods||[];
-    const selected=available.length===1?available[0]:null;
+    let selected=available.length===1?available[0]:null;
+    if(adaptive&&selected&&!selected.month&&properties.month&&!String(result.mode||'').endsWith('_year'))
+     selected=verifiedDrilldown(result,selected,currentEvidence,result.outlet_id)||selected;
     if(properties.from&&properties.to&&dateRange.length&&dateRange.length<=2){
      if(dateRange.length===1&&/\b(?:from|since|until|through|before|after)\s+20\d\d-/iu.test(text))
       throw new AssistantError('period_scope_required',409);
@@ -252,7 +282,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
      resolved.period=selected;
     }else if(follow||scope?.periodUnresolved||/\b(?:recent|latest|most recent)\b/iu.test(text)){
      if(follow||result.from||result.to||result.year||result.month)throw new AssistantError('period_scope_required',409);
-    }else if(properties.outlet_id||properties.brand_id){
+    }else if(adaptive||properties.outlet_id||properties.brand_id){
      // Date coordinates invented by the provider are not business context.
      throw new AssistantError('period_scope_required',409);
     }

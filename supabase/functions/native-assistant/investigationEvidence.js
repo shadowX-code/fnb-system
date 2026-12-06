@@ -17,6 +17,9 @@ export function evidenceStatus(evidence){
   if(evidence.metric_comparison_error||evidence.metric_evidence.some(entry=>entry.status!=='available'))return 'partial_coverage';
   return 'verified';
  }
+ if(evidence.job&&evidence.pinned_bom&&evidence.production_usage){
+  return evidence.pinned_bom.status==='recorded'&&evidence.production_usage.status==='recorded'?'verified':'partial_coverage';
+ }
  const measures=Object.values(evidence.report?.financials||{});
  if(evidence.closing_stock?.status==='unavailable'||measures.length&&measures.every(value=>value?.presence==='missing'))return 'missing_data';
  if(evidence.closing_stock?.status==='partial'||evidence.period_complete===false||measures.some(value=>value?.presence==='missing'||value?.presence==='partial'))return 'partial_coverage';
@@ -53,16 +56,23 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
   zh:'没有匹配记录仅适用于已核查的筛选条件，不能证明没有问题。',
   ms:'Tiada rekod sepadan hanya terpakai kepada penapis yang disemak. Ini tidak mengesahkan bahawa tiada masalah.',
  }[language];
+ const limit=['investigation_limit','investigation_budget','context_limit'].includes(reason)&&{
+  en:'The investigation reached its execution limit. The remaining checks are unresolved.',
+  zh:'本次调查已达到执行上限，其余检查仍未核实。',
+  ms:'Siasatan mencapai had pelaksanaan. Semakan selebihnya belum selesai.',
+ }[language];
  const outlets=missingOutlets.length&&{en:'No verified result for: ',zh:'尚未核实的门店：',ms:'Tiada hasil yang disahkan untuk: '}[language]+missingOutlets.join(', ')+'.';
- return [summary.length?claimLabel[language].partial:claimLabel[language].none,...summary,coverage,note,outlets,why].filter(Boolean).join('\n');
+ return [summary.length?claimLabel[language].partial:claimLabel[language].none,...summary,coverage,note,outlets,limit,why].filter(Boolean).join('\n');
 }
 
-export function investigationRecord(attempts,confirmed,reason){
- if(!attempts.length&&!reason)return null;
- return {version:1,status:reason?(confirmed.length?'partial':'unavailable'):'complete',
-  ...(reason?{reason}:{}),scope_blocked:!confirmed.length&&attempts.some(a=>
+export function investigationRecord(attempts,confirmed,reason,runtime,running=false){
+ if(!attempts.length&&!reason&&!runtime)return null;
+ return {version:runtime?2:1,status:running?'running':reason?(confirmed.length?'partial':'unavailable'):'complete',
+  ...(reason?{reason}:{}),...(runtime?{runtime}:{}),scope_blocked:!confirmed.length&&attempts.some(a=>
    ['unresolved_scope','invalid_filter','denied'].includes(a.status)),
-  steps:attempts.slice(0,5).map(({operation,status,code,outcome,validation})=>({
+  steps:attempts.slice(0,runtime?7:5).map(({operation,status,code,outcome,validation,decision,evidence_id,elapsed_ms})=>({
    operation,status,outcome,...code?{code}:{},...(validation?.field?{field:validation.field}:{}),
+   ...(decision?{purpose:decision.purpose,based_on:decision.based_on,question:decision.question}:{}),
+   ...(evidence_id?{evidence_id}:{}),...(Number.isFinite(elapsed_ms)?{elapsed_ms}:{}),
   }))};
 }

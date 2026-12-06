@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-12-06 — Native Assistant Adaptive Investigation
+
+Analytical Text requests on Staging can choose and revise authorized READs using the outcome of each previous check. The private investigation record links verified evidence, gaps and usage to the Assistant reply. The Network inspector shows the signed-in browser’s recent progress counts. Factory also exposes exact historical job BOM and production usage evidence when the respective sources are authorized and agree. No temporary environments were created. [Adaptive Investigation](docs/architecture/trusted-authorities.md#adaptive-investigation)
+
 ## 2026-12-06 — Native Assistant Business Semantic Layer
 
 Staging Phase 2 adds domain-owned analytical metadata to the existing READ contracts and serves matching definitions and authorized source relationships on demand. Finance distinguishes Purchase Ratio, published stock prerequisites and operational profitability. Factory discovery links the movement ledger, receiving, material balance, jobs and BOM with explicit coverage limits. Testing uses the canonical Staging environment. No temporary environments were created. [Business Semantic Layer](docs/architecture/trusted-authorities.md#business-semantic-layer)
