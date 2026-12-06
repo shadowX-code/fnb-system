@@ -126,6 +126,7 @@ export function DecisionModal({ row, onClose, onSaved, progress, saveLabel = 'Re
     <div className="space-y-4 text-sm">
       {sourceState?.updated && <section role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3">
         <strong>Source Updated</strong>
+        {sourceState.employer_changed && <p className="mt-1">The previous review belongs to a different Legal Employer. Reconcile this date under the verified employer before recording a decision.</p>}
         <p className="mt-1">Review the changes, then reconcile this date. Previous decisions and evidence remain in history; no hours are approved automatically.</p>
         <ul className="mt-2 space-y-1">{sourceChanges(sourceState.changes).map((change, index) => <li key={index}>{change}</li>)}</ul>
       </section>}

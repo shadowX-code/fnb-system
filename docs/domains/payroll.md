@@ -1126,14 +1126,11 @@ Manage Statutory Setup presents one shared Effective Payroll Month above five St
 
 A cross-employer transfer requires effective-dated pay under the new Legal Employer. People Change Employment offers Keep existing pay, Change pay or Configure later for a verified employer transfer. Operators with scoped Payroll setup permission can confirm pay on the transfer date or a later date for an existing profile. The People assignment and pay confirmation commit together. Deferral saves employment and leaves employer pay for Payroll setup. Payroll Profiles checks the latest effective pay revision against the current employer and keeps the earlier employer and terms in History. Confirm Employer Pay allows an authorized operator to review and reuse the terms through the append-only compensation command. It checks the employer against People on the confirmed date and does not carry the former employer’s contract reference or cost outlet.
 
-An open Human Payroll Run can show recorded clocks for verified member dates awaiting employer-scoped pay. These rows are read-only attendance evidence with the actual outlet and recorded timestamps. They do not enter Time Review decisions, Evidence Sync counts or earnings until the normal preparation authority resolves the pay setup.
+The detailed Human Payroll reads can show published roster and recorded clocks on verified member dates before payable time or employer-scoped pay is resolved. Evidence-only rows display the actual source without assigning payable minutes or offering approval. Ordinary Monthly days that resolve automatically can still display their source without a saved time version. PH stays a separate review. The compact Run Summary still uses the shared calculation and readiness projection. Missing expected detail has a scoped reload action, separate from a failed read or a period without evidence.
 
-Payroll Profiles includes scoped employees with a current Legal Employer, a
-Payroll Profile or historical employment employer evidence. Employment status
-and the known effective end date are displayed separately from pay/statutory
-readiness. Historical employer associations support profile discovery only;
-open and finalized Run membership still use the existing canonical period
-employment and frozen membership authorities.
+If the effective employer was corrected after a time review was saved, daily details show the current source and the outstanding review. For an open Run, an authorized reviewer may explicitly reconcile an unapproved prior-employer review when the dated People assignment, applicable compensation, current source and authority for both employers agree. The command appends an unapproved successor and preserves the original row and audit trail. Prior approvals and frozen evidence cannot be rebound this way. They require the established Payroll correction workflow.
+
+Payroll Profile employment badges use the effective People assignment on the current date. Verified assignments from Joined Date onward support discovery under former employers, where the registry shows historical status and hides current readiness and pay actions. Pre-join assignments, superseded revisions and pay history cannot establish employment membership. Open and finalized Run membership retains the canonical period employment and frozen membership authorities.
 
 `payroll_compensation_adjust` accepts explicit historical effective dates and
 appends corrections at the same date using a server-assigned revision. Original
