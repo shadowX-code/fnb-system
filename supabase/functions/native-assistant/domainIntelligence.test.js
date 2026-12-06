@@ -194,6 +194,7 @@ test('controlled guest themes omit identities, prose, untrusted labels and exclu
 test('multi-domain semantic discovery prunes disconnected dependencies',()=>{
  for(const [text,dependency] of [['equipment readiness','read_crew_task_snapshot'],['payroll readiness','read_legal_entities'],
   ['guest experience','read_crew_published_sop'],['customer response','read_marketing_usable_faq'],
+  ['equipment calibration','read_factory_processing_control'],['production quality','read_factory_calibration'],
   ['hiring needs','read_employee_directory'],['employment documents','read_published_contract_templates']]){
   assert(search(text).analysis_contracts.some(t=>t.dependencies.some(d=>d.operation===dependency)),text);
   assert(!JSON.stringify(search(text,[dependency])).includes(dependency));
@@ -222,4 +223,12 @@ test('do not attribute a published standard to customer observations or turn an 
  const args={mode:'summary',query:'operational risks'};
  assert.equal(owner.scopeTextArguments(args,'Assess operational risks across the company').query,'');
  assert.equal(owner.scopeTextArguments(args,'Across the company count people named Lin').query,args.query);
+});
+
+test('calibration history stays distinct from production checks and schedule',()=>{
+ const op=assistantQuery('read_factory_calibration');
+ const text=op.formatEvidence({total_matching:0,requested_scope:{register:'history',from:'2026-08-01',to:'2026-08-31'}});
+ assert.match(text,/date performed.*0 matching records.*cannot certify/);
+ assert.match(op.formatEvidence({total_matching:1,requested_scope:{register:'schedule'}}),/by due date/);
+ assert(search('Do equipment calibration records and production quality checks agree?').operations.slice(0,5).some(o=>o.operation===op.id));
 });

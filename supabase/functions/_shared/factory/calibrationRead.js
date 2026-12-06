@@ -9,7 +9,23 @@ const rpcFor={schedule:'factory_mesti_calibration_schedule',history:'factory_mes
 const dateFilter={...date,nullable:true};
 
 export const calibrationRead=collectionRead({
- id:'read_factory_calibration',module_id:'factory_mesti_calibration',label:'Equipment calibration schedule and record history',
+ id:'read_factory_calibration',discoveryTerms:['calibration','calibrated','equipment verification','校准','校準','penentukuran'],
+ analysisRelationships:{equipment_assurance:{
+  title:'Equipment calibration evidence',terms:['equipment calibration','calibration records','calibration history','calibrated equipment','calibration schedule','校准','penentukuran'],
+  definition:'A schedule describes requirements and due dates. Only dated calibration history records the performed check and its result.',
+  grain:'Equipment requirement or performed calibration',dimensions:['equipment','register','location','status'],
+  time_basis:'Schedule uses next due date. History uses the date calibrated.',basis:'calibration_register',
+  dependencies:[{operation:'read_factory_processing_control',role:'Separate production QC results',join:'Compare coverage only. Batch checks do not establish equipment calibration.'}],
+  limitations:'Without a verified equipment-to-batch link, neither source certifies the other. An empty month cannot establish noncompliance.',
+ }},
+ formatEvidence:e=>{
+  const a=e.requested_scope;
+  if(!Number.isSafeInteger(e.total_matching)||!a?.register)return null;
+  return [a.register==='history'?'Calibration history by date performed':'Calibration schedule by due date',a.from,a.to,
+   a.equipment,a.location,a.status,a.result,a.calibration_type,e.total_matching+' matching records',
+   'Production QC cannot certify calibration. Verify due dates and performed checks for the same equipment.'].filter(Boolean).join(' · ');
+ },
+ module_id:'factory_mesti_calibration',label:'Equipment calibration schedule and record history',
  permission:'factory_mesti_calibration.view',source:'/factory/mesti/calibration',rpc:rpcFor.schedule,
  scope:'The current Factory schedule or the separate dated calibration records under the same human authority. Neither setup nor verification is executed.',
  description:'Count or list current requirements and their source-calculated due status, or choose register=history for retained calibration results and verification status. Date filters apply to next due on the schedule and calibrated date in history. A scheduled requirement is not a completed calibration.',
