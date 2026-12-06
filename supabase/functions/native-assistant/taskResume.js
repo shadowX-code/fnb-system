@@ -15,7 +15,10 @@ function correctionYear(text){
 function nameCorrection(directory,text) {
  const words=entityKey(correctedOutletWording(text).replace(/[哦喔啊呀啦。！!]+$/u,'').trim());
  const exact=namedOutlets(directory,text).filter(o=>(' '+words+' ').includes(' '+entityKey(o.name)+' ')||words===entityKey(o.code));
- if(exact.length>1)throw new AssistantError('entity_ambiguous',409);
+ if(exact.length>1){
+  if(marker.test(text)||spelled.test(text))throw new AssistantError('entity_ambiguous',409);
+  return null;
+ }
  const letters=text.match(spelled)?.[0]?.replace(/[^a-z]/giu,'').toLowerCase();
  if(letters){
   const matches=directory.filter(o=>entityKey(o.code)===letters||entityKey(o.name).split(' ').includes(letters));
@@ -34,7 +37,8 @@ function nameCorrection(directory,text) {
 // Only user turns and canonical query evidence participate. Provider replies,
 // summaries and tool arguments can never supply an outlet or reporting period.
 export async function resumeScopedTask({prompt,history,planned,operationFor,caller,signal}){
- if(!history||!caller||typeof prompt!=='string'||prompt.length>180)return null;
+ if(!history||!caller||typeof prompt!=='string'||prompt.length>180||
+  /\b(?:compare|versus|against)\b|对比|對比|比较|比較|bandingkan/iu.test(prompt))return null;
  const recent=(await history())?.turns?.filter(t=>typeof t.prompt==='string'&&t.voice_input_available!==false).slice(-8)||[];
  const fragments=[];
  let anchor;

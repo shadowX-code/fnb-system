@@ -47,12 +47,19 @@ const purchaseComparisonRead=readContract({
  id:'read_purchase_comparison',module_id:'purchase-comparison',version:2,label:'Restaurant purchase comparison and monthly supplier purchases',
  permission:'purchase_comparison.view',retainedPermissions:analyticsPermissions,source:'/restaurant/purchases/comparison',
  scope:'One authorized Restaurant outlet and reporting year, with the original Sales Input, Purchase Input, Sales Channels, Suppliers, Tax Settings and Operating Expenses permission checks.',
- discoveryPhrases:['purchase comparison','monthly supplier purchases','annual supplier purchases','purchases by month','每月供应商采购','每個月的採購','采购对比','pembelian bulanan','belian mengikut bulan'],
+ discoveryPhrases:['purchase comparison','monthly supplier purchases','annual supplier purchases','purchases by month','supplier spend','supplier mix','purchase performance','purchasing performance','每月供应商采购','每個月的採購','采购对比','pembelian bulanan','belian mengikut bulan'],
  queryIntent:prompt=>supplierPurchaseIntent(prompt)==='supplier_year'?'recorded_purchases_by_month':null,
  resolveAnalyticalQuery:true,prepareArguments:prepareRecordedPurchases,followUp:followRecordedPurchases,
  resumeYear:(wording,args,year)=>args&&['supplier_year','supplier_month'].includes(args.mode)?{...args,month:year+args.month.slice(4)}:prepareRecordedPurchases(wording+' '+year),
  narrowerReads:{recorded_purchases_by_month:['read_purchase_records']},
- answerAmounts:purchaseAnswerAmounts,format:formatSupplierPurchases,formatFollowUpAnswer:formatSupplierRanking,fixedPageSize:purchasePageSize,
+ answerAmounts:purchaseAnswerAmounts,format:formatSupplierPurchases,
+ formatEvidence(e,prompt){
+  const outlet=e.resolved_scope?.outlet;
+  const named=outlet?.id===e.outlet?.id&&outlet?.name&&!e.outlet?.name?{...e,outlet}:e;
+  return [formatSupplierPurchases(named,prompt),formatSupplierRanking(named,prompt,{showRecordedLeader:true})]
+   .filter((part,i,parts)=>part&&parts.indexOf(part)===i).join('\n');
+ },
+formatFollowUpAnswer:formatSupplierRanking,fixedPageSize:purchasePageSize,
  description:'For monthly purchase amounts across a year, supplier spend by month, recorded annual total or months without entries use supplier_year; month in YYYY-MM-01 selects the year. Use supplier_month for only one month. Both return period and monthly totals without any sales requirement, plus largest supplier totals first; optionally filter by a recorded supplier name. Use efficiency only for net sales and purchase-efficiency analysis.',
  properties:{...supplierFilter,...purchaseOutletFields,month,mode:{type:'string',enum:['efficiency','supplier_month','supplier_year']}},
  normalizeArguments:a=>a&&typeof a==='object'&&!Array.isArray(a)?{mode:'efficiency',page:1,supplier_name:null,outlet_id:null,outlet_name:null,...a}:a,

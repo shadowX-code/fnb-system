@@ -40,13 +40,18 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
  const lastError=[...attempts].reverse().find(a=>a.code&&a.operation!=='find_business_queries');
  const why=lastError&&businessFailureReply(lastError.outcome,prompt,lastError.code);
  const missingMeasure=business.answerLimitation?.(prompt);
+ const coverage=confirmed.some(item=>['partial_coverage','missing_data'].includes(evidenceStatus(item)))&&{
+  en:'Missing records do not establish zero activity or a cause.',
+  zh:'缺少记录不能证明没有发生业务活动，也不能证明原因。',
+  ms:'Rekod yang tiada tidak mengesahkan aktiviti sifar atau puncanya.',
+ }[language];
  const note=reason==='unverified_empty'&&{
   en:'A result with no matching records only applies to the filters that were checked. It does not establish that there is no issue.',
   zh:'没有匹配记录仅适用于已核查的筛选条件，不能证明没有问题。',
   ms:'Tiada rekod sepadan hanya terpakai kepada penapis yang disemak. Ini tidak mengesahkan bahawa tiada masalah.',
  }[language];
  const outlets=missingOutlets.length&&{en:'No verified result for: ',zh:'尚未核实的门店：',ms:'Tiada hasil yang disahkan untuk: '}[language]+missingOutlets.join(', ')+'.';
- return [summary.length?claimLabel[language].partial:claimLabel[language].none,...summary,missingMeasure,note,outlets,why].filter(Boolean).join('\n');
+ return [summary.length?claimLabel[language].partial:claimLabel[language].none,...summary,missingMeasure,coverage,note,outlets,why].filter(Boolean).join('\n');
 }
 
 export function investigationRecord(attempts,confirmed,reason){

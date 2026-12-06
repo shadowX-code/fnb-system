@@ -86,7 +86,10 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
  const usesDiscovery=configuredTools.some(tool=>tool.name==='find_business_queries');
  const analytical=claim.kind==='turn'&&asksForAnalysis(claim.prompt);
  const answerLimitation=business?.answerLimitation?.(claim.prompt);
- const promptTools=goal?goal.flatMap(step=>step.tool?[step.tool]:[]):plan?.tool?[plan.tool]:usesDiscovery||analytical?business?.toolsForPrompt?.(claim.prompt,excluded)||[]:[];
+ const empirical=analytical||asksForMeasure(claim.prompt)||
+  /\b(?:compare|verify|check|find|report|show)\b|核实|核實|比较|比較|semak|bandingkan/iu.test(claim.prompt);
+
+ const promptTools=goal?goal.flatMap(step=>step.tool?[step.tool]:[]):plan?.tool?[plan.tool]:usesDiscovery||analytical||scopeContext&&empirical?business?.toolsForPrompt?.(claim.prompt,excluded)||[]:[];
  const guide=workflow&&business?.toolsForPrompt?.(claim.prompt,excluded).find(tool=>tool.name==='read_assistant_system_guidance');
  let matchingTools=promptTools;
  const discovered=new Set();
@@ -112,9 +115,12 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   const required=allowTools&&plan?.tool&&!confirmed.some(e=>e.capability===plan.operation)&&(!lastOutcome||workflow&&lastOutcome==='SUCCESS'||!attemptedRead&&lastDiscovery?.preferred_operation===plan.operation||['UNSUPPORTED','AMBIGUOUS'].includes(lastOutcome)&&exchanges.length<=2&&
    (lastOutcome!=='AMBIGUOUS'||recovery.pending(plan.operation)));
   const pending=pendingSteps();
+  const requireNamed=allowTools&&scopeContext&&empirical&&!recall&&!workflow&&!attemptedRead&&promptTools.length;
   const needsAnalysisRead=analytical&&promptTools.length&&!attemptedRead;
-  const choice=needsGuide?{type:'function',name:guide.name}:required?{type:'function',name:plan.tool.name}:pending.length===1?{type:'function',name:pending[0].operation}:pending.length||needsAnalysisRead?'required':goal?'none':'auto';
+  const choice=needsGuide?{type:'function',name:guide.name}:required?{type:'function',name:plan.tool.name}:pending.length===1?{type:'function',name:pending[0].operation}:
+   requireNamed&&promptTools.length===1?{type:'function',name:promptTools[0].name}:pending.length||needsAnalysisRead||requireNamed?'required':goal?'none':'auto';
   const coverage=goal?.map((step,i)=>({part:i+1,operation:step.tool?step.operation:undefined,outcome:step.tool?steps.get(step.operation)?.outcome||'pending':'unavailable'}));
+  const offered=requireNamed&&!goal&&!plan?tools.filter(tool=>promptTools.some(named=>named.name===tool.name)):tools;
   return {model:claim.model,instructions:claim.kind==='test'?'Reply with READY only.':instructions+businessEvidenceInstructions+domainQueryInstructions+resultFirstInstructions+answerStyle+(analytical?analysisInstructions:comparisonInstructions)+
    (goal?' For each requested part use its own scoped evidence. Report unavailable or unfinished parts explicitly. No result for one part can support another. Current read progress: '+JSON.stringify(coverage):'')+
    (plan?' Use the selected canonical operation. Translate item descriptions for lookup when necessary; use the current utterance and never guess identifiers or infer an alternate outlet.':'')+
@@ -122,7 +128,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    (scopeHint?' Verified prior scope for a follow-up (fresh evidence still required): '+JSON.stringify(scopeHint)+'. Preserve it unless the current user changed it. Never invent source identifiers or dates.':'')+
    (answerLimitation?' Unavailable measure: '+answerLimitation:'')+
    ' A zero filtered record count describes only that query. It cannot support absence of stock, receipts, business activity, or a problem outside the verified filters.',
-   input:[...previous,current,...exchanges],max_output_tokens:remaining,store:false,...(tools.length?{tools,tool_choice:choice,parallel_tool_calls:false}:{})};
+   input:[...previous,current,...exchanges],max_output_tokens:remaining,store:false,...(offered.length?{tools:offered,tool_choice:choice,parallel_tool_calls:false}:{})};
  };
  if(plan&&!plan.tool||goal&&goal.every(step=>!step.tool)){
   await onTool?.('failed');
@@ -324,10 +330,12 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    const unrecovered=attempts.some((entry,i)=>entry.code&&entry.operation!=='find_business_queries'&&
     (entry.code!=='tool_arguments_invalid'||!attempts.slice(i+1).some(later=>later.operation===entry.operation&&!later.code)));
    const empty=confirmed.some(item=>['verified_zero','no_match','empty_projection'].includes(evidenceStatus(item)));
+   const incompleteCoverage=confirmed.some(item=>['partial_coverage','missing_data'].includes(evidenceStatus(item)));
    const missingOutlets=await scopeContext?.missingOutlets(confirmed)||[];
    const reason=answerLimitation?'unsupported_measure':missingOutlets.length?'incomplete_scope':unrecovered?'source_unavailable':scopeContext&&analytical&&empty?'unverified_empty':
-    partialGoal?'incomplete_goal':!confirmed.length&&attempts.length?'source_unavailable':null;
-   if(reason&&confirmed.length&&scopeContext&&(answerLimitation||missingOutlets.length||unrecovered||analytical&&empty))reply=partial(reason,missingOutlets);
+    scopeContext&&empirical&&incompleteCoverage?'incomplete_coverage':partialGoal?'incomplete_goal':!confirmed.length&&attempts.length?'source_unavailable':null;
+   if(reason&&confirmed.length&&scopeContext&&(answerLimitation||missingOutlets.length||unrecovered||analytical&&empty||empirical&&incompleteCoverage))
+    reply=partial(reason,missingOutlets);
    if(answerLimitation&&!confirmed.length)reply=[reply,answerLimitation].join('\n');
    await metadata(reason);
    return {reply,input_tokens:inputTokens,output_tokens:outputTokens,latency_ms:Date.now()-started};

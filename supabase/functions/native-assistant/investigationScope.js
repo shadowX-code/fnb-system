@@ -40,7 +40,7 @@ function explicitPeriods(text,anchor,now){
   for(const m of text.matchAll(namedOnly))if(m[0].toLowerCase()!=='may'||/\bin\s*$/iu.test(text.slice(0,m.index)))
    add(m.index,period(anchor.year,months[m[1].toLowerCase().slice(0,3)]));
  }
- return unique(candidates.sort((a,b)=>a.index-b.index),row=>row.date||row.from);
+ return unique(candidates.sort((a,b)=>a.index-b.index),row=>row.date||row.from).map(({index,...scope})=>scope);
 }
 
 function evidencePeriod(evidence){

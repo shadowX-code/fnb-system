@@ -95,7 +95,8 @@ function includesMetricName(search,name){
 }
 
 function matchesResource(operation,query,search){
- return (operation.discoveryPhrases||[]).some(phrase=>matchesPhrase(phrase,query,search));
+ return (operation.discoveryPhrases||[]).some(phrase=>matchesPhrase(phrase,query,search))||
+  (operation.discoveryTerms||[]).some(term=>includesMetricName(search,term));
 }
 
 export function excludeCompetingQueries(operations,prompt){

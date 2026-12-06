@@ -30,7 +30,7 @@ function movementRead({ raw, id, module_id, label, rpc }) {
     id, module_id, label, version: 2, permission: module_id + '.view', source: raw ? '/factory/raw-materials/movements' : '/factory/warehouse/product-movements',
     scope: 'Factory shared warehouse. Posted movements under the current human account.',
     discoveryPhrases: raw
-      ? ['raw material history', 'raw ingredient movements', 'raw material movement', 'raw warehouse ledger', '原料出入库', 'pergerakan bahan mentah']
+      ? ['raw material history', 'raw ingredient movements', 'raw material movement', 'raw warehouse ledger', 'posted receipt movements', 'raw material receipts', '原料出入库', 'pergerakan bahan mentah']
       : ['finished goods history', 'finished product movements', '成品出入库', 'pergerakan produk siap'],
     description: 'Read dated ' + label + ' in Factory. Count matching ledger events or list them with signed quantities, recorded units and historical balance after posting. ' +
       'Use exact product/material code, displayed item name, batch number, business reference or movement type when supplied. ' +

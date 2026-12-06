@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {dispatch} from './handler.js';
-import {assistantQuery,createBusinessDispatcher} from './business.js';
+import {assistantQuery,createBusinessDispatcher,operations} from './business.js';
 import {createInvestigationScope} from './investigationScope.js';
 import {evidenceStatus} from './investigationEvidence.js';
 import {createEvidenceAccess} from './retainedEvidence.js';
@@ -72,7 +72,7 @@ function providerReply(...output){
 async function conversation(prompt,replies,{history=prior(),fixture=callerFixture(),permissions=access.permissions}={}){
  let saved;
  const payloads=[];
- const tools=[];
+ const tools=[],choices=[];
  const result=await dispatch({action:'respond',session_id:id,turn_id:id},{
   caller:fixture.caller,protectEvidence:true,access:{...access,permissions},get:key=>env[key],
   rpc:async(action,payload)=>{
@@ -87,6 +87,7 @@ async function conversation(prompt,replies,{history=prior(),fixture=callerFixtur
    assert.match(url,/api\.openai\.com/);
    const request=JSON.parse(body);
    tools.push(request.tools?.map(tool=>tool.name)||[]);
+   choices.push(request.tool_choice);
    const previous=request.input.at(-1);
    if(previous?.type==='function_call_output')payloads.push(JSON.parse(previous.output));
    const response=replies.shift();
@@ -94,25 +95,23 @@ async function conversation(prompt,replies,{history=prior(),fixture=callerFixtur
    return response();
   },
  });
- return {result,tools,payloads,reads:fixture.calls.filter(([name])=>name==='reporting_monthly_scope_financials').map(([,args])=>args)};
+ return {result,tools,choices,payloads,reads:fixture.calls.filter(([name])=>name==='reporting_monthly_scope_financials').map(([,args])=>args)};
 }
 
-test('audit COGS follow-up binds the verified JYMT month and preserves both authorized reads on incomplete synthesis',async()=>{
+test('audit COGS follow-up binds the verified JYMT month and preserves both stock periods on incomplete synthesis',async()=>{
  const prompt='For the highest-cost month you found at that outlet, investigate inventory-adjusted COGS. Check Purchase, Sales, prior and current Closing Stock.';
  const {result,reads,tools}=await conversation(prompt,[
   ()=>providerReply(call(finance.id,financeArgs,1)),
-  ()=>providerReply(call(finance.id,{...financeArgs,measure:'closing_stock'},2)),
   ()=>new Response(JSON.stringify({status:'incomplete',output:[],incomplete_details:{reason:'max_output_tokens'}})),
  ]);
  assert(tools[0].includes(finance.id));
- assert.deepEqual(reads.map(a=>[a.p_outlet_id,a.p_year,a.p_month]),[[jymt.id,2026,1],[jymt.id,2026,1],[jymt.id,2025,12]]);
- assert.equal(result.evidence.items.length,2);
- assert.deepEqual(result.evidence.items.map(read=>read.resolved_scope.outlet.id),[jymt.id,jymt.id]);
+ assert.deepEqual(reads.map(a=>[a.p_outlet_id,a.p_year,a.p_month]),[[jymt.id,2026,1],[jymt.id,2025,12]]);
+ assert.equal(result.evidence.resolved_scope.outlet.id,jymt.id);
  assert.equal(result.evidence.investigation.reason,'provider_reply_incomplete');
- assert.deepEqual(result.evidence.investigation.steps.map(step=>step.status),['verified','missing_data']);
+ assert.deepEqual(result.evidence.investigation.steps.map(step=>step.status),['verified']);
  assert.match(result.reply,/Partial result/);
  assert.match(result.reply,/2,000\.00/);
- assert.match(result.reply,/Published closing valuation unavailable/);
+ assert.equal((result.reply.match(/Published Closing Stock unavailable/g)||[]).length,2);
  assert.match(result.reply,/Inventory-adjusted COGS and its ratio are unavailable/);
  assert.equal(result.input_tokens,null);
  assert(!JSON.stringify(result.evidence).includes(unknown));
@@ -218,13 +217,15 @@ test('audit purchase question uses the bounded authorized year without discardin
  const {result,tools}=await conversation('Analyze JYMT Kopitiam monthly purchases in 2026 and explain the main cost drivers.',[
   ()=>providerReply(call(purchasing.id,{outlet_id:unknown,outlet_name:null,month:'2023-07-01',
    mode:'supplier_year',supplier_name:null,page:1},1)),
-  ()=>providerReply(message('Aroma Jati accounts for the RM1,000 recorded in January 2026. It is the only recorded purchase, so a monthly trend is unavailable.')),
+  ()=>providerReply(message('Aroma Jati accounts for RM1,000. There was no purchasing activity after January because of a supply chain issue.')),
  ],{history:{turns:[]}});
  assert(tools[0].includes(purchasing.id));
  assert.equal(result.evidence.requested_scope.month,'2026-01-01');
  assert.equal(result.evidence.resolved_scope.outlet.id,jymt.id);
  assert.equal(result.evidence.investigation.steps[0].status,'partial_coverage');
  assert.match(result.reply,/Aroma Jati/);
+ assert.match(result.reply,/Missing records do not establish zero activity or a cause/);
+ assert.doesNotMatch(result.reply,/supply chain issue/);
 });
 
 test('a Factory zero ledger count never supports a model claim that there was no inventory problem',async()=>{
@@ -239,4 +240,28 @@ test('a Factory zero ledger count never supports a model claim that there was no
  assert.equal(result.evidence.investigation.steps[0].status,'verified_zero');
  assert.match(result.reply,/only applies to the filters that were checked/);
  assert.doesNotMatch(result.reply,/no recent receipts/);
+});
+
+test('incomplete provider output preserves both successful outlet reads and their June coverage',async()=>{
+ const prompt='Compare JYMT Kopitiam and Friends Corner profitability for June 2026 on the same operating basis. Report available values and missing inputs.';
+ const {result,choices}=await conversation(prompt,[
+  ()=>providerReply(call(finance.id,{...financeArgs,outlet_id:jymt.id},1)),
+  ()=>providerReply(call(finance.id,{...financeArgs,outlet_id:friends.id},2)),
+  ()=>new Response(JSON.stringify({status:'incomplete',output:[]})),
+ ]);
+ assert.deepEqual(choices[0],{type:'function',name:finance.id});
+ assert.equal(result.evidence.items.length,2);
+ assert.equal(result.evidence.investigation.reason,'provider_reply_incomplete');
+ assert.match(result.reply,/JYMT Kopitiam · 2026-06/);
+ assert.match(result.reply,/Friends Corner · 2026-06/);
+ assert.match(result.reply,/900\.00/);
+});
+
+test('the full policy catalog exposes the source for the literal Staging audit paraphrases',()=>{
+ const permissions=Object.fromEntries(operations.map(op=>[op.permission,true]));
+ const connections=Object.fromEntries(operations.map(op=>[op.id,true]));
+ const full=createBusinessDispatcher({access:{admin:true,permissions},config:{enabled:true,capability_connections:connections}});
+ const names=prompt=>full.toolsForPrompt(prompt).map(tool=>tool.name);
+ assert(names('Compare JYMT Kopitiam and Friends Corner profitability for June 2026 on the same operating basis. Report only available values and state any missing inputs.').includes(finance.id));
+ assert(names('Find a Factory raw material stock issue, then check posted receipt movements and see what the evidence supports about open production jobs. Separate missing evidence from zero receipts.').includes('read_factory_raw_catalogue'));
 });

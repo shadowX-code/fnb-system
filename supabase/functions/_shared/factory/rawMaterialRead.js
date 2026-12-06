@@ -7,7 +7,7 @@ const {sku,uom}=stockQueryFields;
 
 export const rawMaterialRead=readContract({
  id:'read_factory_raw_catalogue',module_id:'factory_raw_inventory',label:'Raw Material Inventory stock and rankings',
- discoveryPhrases:['raw materials','raw material inventory'],
+ discoveryPhrases:['raw materials','raw material inventory','raw material stock','raw material shortages','factory inventory issue'],
  discoveryFamily:'factory_stock_catalogue',
  permission:'factory_raw_inventory.view',source:'/factory/raw-materials/inventory',version:2,
  scope:'Factory shared raw-material catalogue under current human permission and row visibility.',

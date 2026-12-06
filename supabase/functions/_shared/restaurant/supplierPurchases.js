@@ -147,8 +147,8 @@ const supplierRankingQuestion=prompt=>
  /\b(?:top|rank(?:ed|ing)?|most|biggest|highest|largest|terbanyak|tertinggi|paling (?:banyak|tinggi))\b|最多|最高|排名|排行/iu.test(prompt)
  ||/\b(?:who|which one) did we buy (?:the )?most from\b|跟谁买得最多|跟誰買得最多/iu.test(prompt);
 
-export function formatSupplierRanking(e,prompt,{medium='text'}={}){
- if(!supplierRankingQuestion(prompt))return null;
+export function formatSupplierRanking(e,prompt,{medium='text',showRecordedLeader=false}={}){
+ if(!showRecordedLeader&&!supplierRankingQuestion(prompt))return null;
  const scope=e.requested_scope||{};
  if(!['supplier_year','supplier_month','supplier_totals'].includes(scope.mode)||e.currency!=='MYR'||!e.outlet?.name||
   !/^20\d\d-(?:0[1-9]|1[0-2])-01$/u.test(scope.month)||Number(scope.month.slice(0,4))!==e.year||

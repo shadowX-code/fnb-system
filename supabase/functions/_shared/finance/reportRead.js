@@ -81,13 +81,15 @@ export const reportRead=readContract({
  id:'read_operational_financials',module_id:'finance_overview',version:3,
  related_module_ids:['finance_statements','finance_analysis','finance_costs','dashboard','outlet-pnl','sp-dashboard'],
  label:'Operational monthly financials',permission:'reports.view',scope:'Canonical Reporting authorized outlets, MYR',source:'/finance/overview',
- discoveryPhrases:['monthly financials','operational financials','operational revenue','outlet profitability','compare profitability','margin gap','operational EBITDA','management EBITDA','management profit','inventory-adjusted COGS','closing stock','closing stock valuation','published closing stock','monthly revenue','operational cost trend','monthly purchase-based COGS and OPEX','trend kos operasi','运营成本趋势','營運成本趨勢','published closing stock value','month-end stock valuation','nilai stok penutup','月末库存估值','hasil bulanan','laporan kewangan bulanan','月度营收','月度營收','月度财务','月度財務'],
+ discoveryTerms:['profitability','EBITDA'],
+ discoveryPhrases:['monthly financials','operational financials','operational revenue','outlet profitability','compare profitability','profitability','outlet operating profit','margin gap','operational EBITDA','management EBITDA','management profit','inventory-adjusted COGS','closing stock','closing stock valuation','published closing stock','monthly revenue','operational cost trend','monthly purchase-based COGS and OPEX','trend kos operasi','运营成本趋势','營運成本趨勢','published closing stock value','month-end stock valuation','nilai stok penutup','月末库存估值','hasil bulanan','laporan kewangan bulanan','月度营收','月度營收','月度财务','月度財務'],
  queryIntent:prompt=>closingRequest(prompt)?'closing_stock':costTrendIntent(prompt),
  ownsMeasureList:ownsCostMeasureList,
  explicitMeasure:prompt=>closingRequest(prompt)||costTrendIntent(prompt)||
   /\b(?:cogs|profitability|operational financials|revenue|ebitda|opex|purchase ratio)\b/iu.test(prompt),
  relativeComparison(args,prompt,scope){
-  if(args.measure!=='closing_stock'||!/(?:prior|previous)\s+and\s+current|opening\s+and\s+closing|上月.{0,5}本月/iu.test(prompt))return null;
+  if(!['closing_stock','financials'].includes(args.measure)||!/closing stock|库存|庫存|stok penutup/iu.test(prompt)||
+   !/(?:prior|previous)\s+and\s+current|opening\s+and\s+closing|上月.{0,5}本月/iu.test(prompt))return null;
   const previous=new Date(Date.UTC(scope.year,scope.month-2,1));
   return {year:previous.getUTCFullYear(),month:previous.getUTCMonth()+1};
  },
@@ -144,11 +146,18 @@ export const reportRead=readContract({
    ['Revenue','Purchase-based cost','Recorded operating expenses','Management EBITDA'];
   const missing=zh?'无可用数据':ms?'tiada data':'unavailable';
   const money=new Intl.NumberFormat('en-MY',{style:'currency',currency:'MYR',minimumFractionDigits:2});
+  const needsClosing=/closing stock|opening stock|期末库存|期末庫存|stok penutup/iu.test(prompt);
   return [e.comparison_report,e.report].filter(Boolean).map(report=>{
-   const values=Object.keys(financialMeasures).map((key,index)=>{
+   const values=report===e.comparison_report&&needsClosing?[]:Object.keys(financialMeasures).map((key,index)=>{
     const value=report.financials?.[key];
     return labels[index]+' '+(value?.presence==='present'&&Number.isFinite(value.amount)?money.format(value.amount):missing);
    });
+   if(needsClosing){
+    const closing=publishedClosing(report);
+    const label=zh?'已发布期末库存估值':ms?'Nilai stok penutup diterbitkan':'Published Closing Stock';
+    values.push(label+' '+(closing.status==='complete'?money.format(closing.amount):closing.amount==null?missing:
+     money.format(closing.amount)+' ('+({complete:'complete',partial:zh?'部分':ms?'separa':'partial'}[closing.status]||missing)+')'));
+   }
    return report.outlet.name+' · '+reportMonth(report)+' — '+values.join(', ')+'.';
   }).join('\n');
  },
