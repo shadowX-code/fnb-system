@@ -132,6 +132,7 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
   const selectedSummary = rows.find((row) => row.id === employeeId);
   const employeeDetail = detail?.key === detailKey ? detail : null;
   const detailData = employeeDetail?.data;
+  const reloadEmployeeEvidence = () => { setDetail(null); setDetailRevision(value => value + 1); };
   const selected = selectedSummary && detailData ? (() => {
     const preparation = detailData.preparation?.results?.[0];
     const projection = preparation?.projection;
@@ -330,7 +331,7 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
       title={reviewHours ? `Time & Attendance · ${selected.name}` : selected.name}
       onClose={reviewHours ? closeTimeReview : () => setEmployeeId("")}>
       {employeeDetail?.error ? <div role="alert"><p>{employeeDetail.error.message || 'Unable to load employee evidence.'}</p>
-        <button className="btn-secondary mt-3" type="button" onClick={() => { setDetail(null); setDetailRevision(value => value + 1); }}>Retry</button></div>
+        <button className="btn-secondary mt-3" type="button" onClick={reloadEmployeeEvidence}>Retry</button></div>
         : <p role="status">{returningFromSave ? 'Updating saved Payroll evidence…' : 'Loading employee evidence…'}</p>}
     </Modal>}
     {selected && (!usesSummary || detailData) && !reviewHours && !pcbDraft && !adjustment && !paySetup && <Modal title={selected.name} description={`${month} · Monthly Payroll review. Pay changes use effective-dated Payroll compensation history.`}
@@ -410,7 +411,8 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
         {active && permissions.recalculate && calculationErrors[selected.id] && <div role="alert" className="text-rose-700">{calculationErrors[selected.id]} <button className="btn-secondary" type="button" disabled={busy} onClick={() => retryCalculation(selected.id)}>Retry Calculation</button></div>}
         {error && <p role="alert" className="text-rose-700">{error}</p>}
       </div></Modal>}
-    {selected && reviewHours && (!usesSummary || detailData) && <PayrollPayableTimeReview employee={selected} runId={run.id} month={month} canManage={active && permissions.review_time} canViewLeave={canViewLeave} onClose={closeTimeReview} onDecisionSaved={timeDecisionSaved} onOpenSynchronization={active && permissions.syncTime && unsynchronizedDays > 0 ? openEvidenceSync : undefined} />}
+    {selected && reviewHours && (!usesSummary || detailData) && <PayrollPayableTimeReview employee={selected} runId={run.id} month={month} canManage={active && permissions.review_time} canViewLeave={canViewLeave} onClose={closeTimeReview} onDecisionSaved={timeDecisionSaved}
+      onReloadEvidence={usesSummary ? reloadEmployeeEvidence : undefined} onOpenSynchronization={active && permissions.syncTime && unsynchronizedDays > 0 ? openEvidenceSync : undefined} />}
     {pcbDraft && <Modal title={pcbDraft.correcting ? "Correct PCB / MTD" : "Confirm PCB / MTD"} description="The confirmed amount is statutory evidence for this employee and period." onClose={() => !busy && setPcbDraft(null)}
       footer={<><button className="btn-secondary" type="button" onClick={() => setPcbDraft(null)}>Cancel</button><button className="btn-primary" type="button" disabled={busy || pcbDraft.amount === "" || Number(pcbDraft.amount) < 0 || !pcbDraft.reason.trim()} onClick={savePcb}>{pcbDraft.correcting ? "Save correction" : "Confirm PCB"}</button></>}>
       <div className="space-y-3"><AdminFormField label="Confirmed PCB (RM)" required><input className="control" type="number" min="0" step="0.01" value={pcbDraft.amount} onChange={(event) => setPcbDraft((old) => ({ ...old, amount: event.target.value }))} /></AdminFormField>

@@ -18,6 +18,22 @@ const data = {
     {component_id:'d',effective_from:'2020-01-01',is_active:true,amount:50}]}],
 };
 describe('Payroll employee registry',()=>{
+  it('keeps verified former-employer history separate from current payroll status', () => {
+    const registry = {...data, legal_entities:[...data.legal_entities,{id:'prior',name:'Prior Employer'}],
+      employees:[{...data.employees[0],employment_status:'active',legal_entity_ids:['le','prior'],
+        registry_employment:{state:'resolved',legal_entity_id:'le',status:'active',verified_employer_ids:['le','prior']}}]};
+    const {rerender} = render(<ProfilesTab data={registry} entityId="prior" permissions={{setup:true}} reload={vi.fn()} />);
+    expect(screen.getByText('Former Employer')).toBeTruthy();
+    expect(screen.getByText('Historical')).toBeTruthy();
+    expect(screen.queryByText(/2,000.00/)).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'View Employee One payroll setup'}));
+    expect(screen.queryByRole('button',{name:'Edit Pay'})).toBeNull();
+    const corrected = {...registry, employees:[{...registry.employees[0],
+      registry_employment:{...registry.employees[0].registry_employment,verified_employer_ids:['le']}}]};
+    rerender(<ProfilesTab data={corrected} entityId="prior" reload={vi.fn()} />);
+    expect(screen.queryByText('Employee One')).toBeNull();
+  });
+
   it('keeps prior employer pay in history and requires confirmation for the current employer', () => {
     const transferred = {...data, legal_entities: [...data.legal_entities, {id:'old', name:'Previous Employer'}],
       profiles: [{...data.profiles[0], compensation:[{...base, id:'old-pay', legal_entity_id:'old'}],

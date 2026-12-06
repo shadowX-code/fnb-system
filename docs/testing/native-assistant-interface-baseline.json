@@ -270,7 +270,7 @@
     "docs/domains/guest-ai.md": "d436aafcf4b6be0da888e3652ef548e6cd871e02108997b2515c8bc0ba48b717",
     "docs/domains/inventory-and-assets.md": "42c9f1c0944ff484c14eef0055a0376618ba0aa565e23688a7c4e89e53335185",
     "docs/domains/marketing.md": "c1e2efef13e498115931fa2b36bc5851adcdeeb88f2d9d9267a790f0ff09dc15",
-    "docs/domains/payroll.md": "b44508a0929f68889597845ecfa9152f15491551c62475cb676a38e473b38a1a",
+    "docs/domains/payroll.md": "812bc94777eec37337340ada32dd8a8054b29167c825b55fe756a381dbb685dd",
     "docs/domains/people-identity-rbac.md": "0ec0f37682402ad915bb84c94fa2892fa3001527018375d5fbf79ed15d1015de",
     "docs/domains/recruitment.md": "4cd5d733a36f7987967bb7f35354c2de9151bd38ae8b3c4f62d0770a2a15f440",
     "docs/domains/restaurant-finance-and-purchasing.md": "7954ea36db16ef0d88c7a7fbf4a5ad3f828c88433be6240c0111ce9cdcd9a71c",
@@ -1166,6 +1166,7 @@
     "supabase/migrations/20261204121813_finished_goods_product_images.sql": "5b49968a29971e84d964cbc61e99d0ebf1dfa41f71d6a26fd46c761b5d7a010c",
     "supabase/migrations/20261205113141_payroll_unpriced_attendance_read.sql": "ac2d4b1e63536292f8165f47dc6da372a27cbf11c1d4730a0ee841addfb995e3",
     "supabase/migrations/20261205123815_payroll_scope_resolution_read_performance.sql": "aa78ed2b1122514760c7ff10fefc7be073b3dfa2da13009b1d3f203e1cd06183",
-    "supabase/migrations/20261205135318_payroll_summary_reuse_day_evidence.sql": "edf15aff0041f99d217fd26dc17349e4d1fa8da64e49002d64b2f42b62b6ef09"
+    "supabase/migrations/20261205135318_payroll_summary_reuse_day_evidence.sql": "edf15aff0041f99d217fd26dc17349e4d1fa8da64e49002d64b2f42b62b6ef09",
+    "supabase/migrations/20261206051112_payroll_employer_attribution_and_daily_evidence.sql": "68e18ead3d69b1cd1cc6c89dee784ed78123139c5951e607d0b9372141e51d68"
   }
 }

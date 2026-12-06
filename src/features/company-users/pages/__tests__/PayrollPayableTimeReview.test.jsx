@@ -232,10 +232,31 @@ it.each([25, 17])('shows all %s unsynchronized Monthly dates without offering to
 });
 
 it('fails closed when the run has exceptions but daily details are unavailable', () => {
+  const reload = vi.fn();
   render(<PayrollPayableTimeReview employee={{...employee,time:[],timeExceptionCount:17}}
-    month="2026-10" onClose={()=>{}} />);
+    month="2026-10" onClose={()=>{}} onReloadEvidence={reload} />);
   expect(screen.getByText(/Evidence incomplete/)).toBeTruthy();
+  expect(screen.queryByText(/No roster, attendance/)).toBeNull();
   expect(screen.queryByText(/Time & Attendance — Ready/)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Reload daily evidence'}));
+  expect(reload).toHaveBeenCalledOnce();
+});
+
+it('offers explicit reconciliation only for eligible employer changes and never approves display-only evidence', () => {
+  const source = { ...row, id:'source', work_date:'2026-11-18', status:'source_only', approved_minutes:null,
+    review_state:{required:false,automatic:true,state:'ready'}, source_state:null };
+  const drift = { ...row, id:'saved', work_date:'2026-11-17', approved_minutes:null,
+    review_state:{required:true,state:'source_updated'}, source_state:{updated:true,employer_changed:true,can_rebind:true,fingerprint:'live'} };
+  const protectedRow = { ...drift, id:'protected',work_date:'2026-11-19',
+    source_state:{...drift.source_state,can_rebind:false} };
+  render(<PayrollPayableTimeReview employee={{...employee,time:[source,drift,protectedRow],timeExceptionCount:2}}
+    month="2026-11" runId="run" canManage onClose={()=>{}} onDecisionSaved={vi.fn()} />);
+  expect(screen.getByText('Resolved automatically')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Correct Decision'})).toBeNull();
+  expect(screen.getByText('Payroll correction required')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Review source changes'}));
+  expect(screen.getByRole('button',{name:'Reconcile & Review'})).toBeTruthy();
+  expect(screen.getByText(/previous review belongs to a different Legal Employer/)).toBeTruthy();
 });
 
 it('shows a newer published roster alongside the bound roster in Draft review only', () => {

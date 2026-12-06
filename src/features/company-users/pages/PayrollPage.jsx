@@ -92,31 +92,48 @@ export function ProfilesTab({ data, permissions = {}, reload, entityId, onEntity
   const [statusFilter, setStatusFilter] = useState("all");
   const [employmentFilter, setEmploymentFilter] = useState("all");
   const selected = data.profiles?.find((profile) => profile.employee_id === selectedId);
-  const selectedEmployee = data.employees?.find((employee) => employee.id === selectedId);
   const entities = data.legal_entities || [];
-  const rows = (data.employees || []).map((employee) => ({ ...employee,
-    profile: (data.profiles || []).find((profile) => profile.employee_id === employee.id) || null }));
+  const profiles = new Map((data.profiles || []).map(profile => [profile.employee_id, profile]));
+  const rows = (data.employees || []).map(employee => {
+    const employment = employee.registry_employment;
+    const employer = employment?.state === "resolved" ? employment.legal_entity_id : employee.legal_entity_id;
+    const history = employment?.verified_employer_ids ?? employee.legal_entity_ids;
+    const historical = employer !== entityFilter && history?.includes(entityFilter);
+    return { ...employee, profile: profiles.get(employee.id), legal_entity_id: employer,
+      historical, inScope: employer === entityFilter || historical,
+      workplace: employment?.state === "resolved" ? employment.workplace : employee.workplace,
+      employment_status: historical ? (!employment && !employer && ["resigned", "terminated"].includes(employee.employment_status)
+        ? employee.employment_status : "former_employer")
+        : employment?.state === "resolved" ? employment.status : employment?.state || employee.employment_status,
+      employment_end_date: historical && employment ? null : employment?.end_date ?? employee.employment_end_date };
+  });
+  const selectedEmployee = rows.find(row => row.id === selectedId && row.inScope);
   const currentPay = (row) => {
+    if (row.historical || (row.registry_employment && row.employment_status !== "active")) return null;
     const pay = effective(row.profile?.compensation);
     return row.legal_entity_id && pay?.legal_entity_id === row.legal_entity_id ? pay : null;
   };
   const setupState = (row) => {
+    if (row.historical || ["resigned", "terminated", "ended"].includes(row.employment_status)) return "Historical";
+    if (row.registry_employment?.state === "unresolved") return "Employment Unverified";
+    if (row.registry_employment?.state === "not_started") return "Not Started";
     if (!currentPay(row)) return "Setup Required";
     return row.profile.statutory_setup?.status === "Complete" ? "Ready" : row.profile.statutory_setup?.status || "Setup Required";
   };
-  const visibleRows = rows.filter((row) => (row.legal_entity_id === entityFilter || row.legal_entity_ids?.includes(entityFilter))
+  const visibleRows = rows.filter((row) => row.inScope
     && (employmentFilter === "all" || row.employment_status === employmentFilter)
     && (statusFilter === "all" || setupState(row) === statusFilter)
     && (!search.trim() || `${row.name} ${row.employee_code || ""}`.toLowerCase().includes(search.trim().toLowerCase())));
   const columns = [
-    { key: "employee", header: "Employee", render: (row) => <div className="min-w-28 max-w-48"><strong>{row.name}</strong><div className="text-xs text-text-secondary">{[row.employee_code, row.workplace].filter(Boolean).join(" · ") || "—"}</div></div> },
-    { key: "employment", header: "Employment Status", render: row => <div><Badge tone="neutral">{label(row.employment_status || "active")}</Badge>{["resigned", "terminated"].includes(row.employment_status) && <small className="block text-text-secondary">{row.employment_end_date ? `Ended ${registryDate(row.employment_end_date)}` : "End date unverified"}</small>}</div> },
+    { key: "employee", header: "Employee", render: (row) => <div className="min-w-28 max-w-48"><strong>{row.name}</strong><div className="text-xs text-text-secondary">{[row.employee_code, !row.historical && row.workplace].filter(Boolean).join(" · ") || "—"}</div></div> },
+    { key: "employment", header: "Employment Status", render: row => <div><Badge tone="neutral">{label(row.employment_status || "Unverified")}</Badge>{["resigned", "terminated", "ended"].includes(row.employment_status) && <small className="block text-text-secondary">{row.employment_end_date ? `Ended ${registryDate(row.employment_end_date)}` : "End date unverified"}</small>}</div> },
     { key: "joined", header: "Joined", className: "hidden 2xl:table-cell whitespace-nowrap", headerClassName: "hidden 2xl:table-cell", render: row => registryDate(row.joined_date) },
     { key: "basis", header: "Pay Basis", className: "hidden lg:table-cell", headerClassName: "hidden lg:table-cell", render: (row) => label(currentPay(row)?.pay_basis || "Not set") },
     { key: "rate", header: "Current Pay", align: "right", render: (row) => { const c = currentPay(row); return c ? <strong className="tabular-nums">{money(c.basic_salary || c.hourly_rate, c.currency)}{c.pay_basis === "hourly" ? " / hour" : ""}</strong> : "—"; } },
     ...["epf", "socso", "lindung", "eis", "pcb"].map(scheme => ({ key: scheme, header: statutoryName(scheme), className: "hidden xl:table-cell text-center", headerClassName: "hidden xl:table-cell text-center",
-      render: row => <RegistryScheme scheme={scheme} state={row.profile?.statutory_setup?.display_schemes?.[scheme]} /> })),
+      render: row => row.historical ? "—" : <RegistryScheme scheme={scheme} state={row.profile?.statutory_setup?.display_schemes?.[scheme]} /> })),
     { key: "components", header: "Components", className: "hidden xl:table-cell", headerClassName: "hidden xl:table-cell", render: row => {
+      if (row.historical) return "—";
       const active = [...new Set((row.profile?.recurring || []).map(v => v.component_id))].map(id => ({
         value: componentTimeline(row.profile.recurring.filter(v => v.component_id === id), today()).current,
         definition: data.components?.find(c => c.id === id),
@@ -127,14 +144,15 @@ export function ProfilesTab({ data, permissions = {}, reload, entityId, onEntity
         <span className="whitespace-nowrap tabular-nums">{deductions ? `+${earnings} / −${deductions}` : `${active.length} active`}</span>
       </InfoTooltip> : <span className="text-text-secondary">None</span>;
     } },
-    { key: "pay_change", header: "Last Pay Change", className: "hidden 2xl:table-cell whitespace-nowrap", headerClassName: "hidden 2xl:table-cell", render: row => registryDate(lastPayChange(row.profile?.compensation, today())) },
-    { key: "status", header: "Status", render: (row) => <Badge tone={setupState(row) === "Ready" ? "success" : "warning"}>{setupState(row)}</Badge> },
+    { key: "pay_change", header: "Last Pay Change", className: "hidden 2xl:table-cell whitespace-nowrap", headerClassName: "hidden 2xl:table-cell", render: row => row.historical ? "—" : registryDate(lastPayChange(row.profile?.compensation, today())) },
+    { key: "status", header: "Status", render: (row) => <Badge tone={setupState(row) === "Ready" ? "success" : row.historical ? "neutral" : "warning"}>{setupState(row)}</Badge> },
     { key: "open", header: "Action", align: "right", render: (row) => <RecordViewAction label={`View ${row.name} payroll setup`} onClick={() => setSelectedId(row.id)} /> },
   ];
   const versions = selected?.compensation || [];
   const selectedRow = { ...selectedEmployee, profile: selected };
   const current = currentPay(selectedRow);
-  const employerPayRequired = Boolean(selectedEmployee?.legal_entity_id && effective(versions) && !current);
+  const employerPayRequired = Boolean(selectedEmployee?.legal_entity_id && !selectedEmployee.historical
+    && ["active", undefined].includes(selectedEmployee.employment_status) && effective(versions) && !current);
   const upcoming = versions.filter((item) => item.legal_entity_id === selectedEmployee?.legal_entity_id
     && item.effective_from > today()).sort((a, b) => a.effective_from.localeCompare(b.effective_from));
   const statutory = selected?.statutory_setup;
@@ -143,12 +161,14 @@ export function ProfilesTab({ data, permissions = {}, reload, entityId, onEntity
     <AdminFilterToolbar ariaLabel="Payroll employee filters"
       outlet={<SelectField label="Legal Entity" value={entityFilter} onChange={(value) => { setEntityFilter(value); setSelectedId(""); }} options={entities.map((item) => ({ value: item.id, label: item.display_name || item.name }))} />}
       search={<AdminSearchField label="Search" value={search} onChange={setSearch} placeholder="Employee name or code" />}
-      filters={<><SelectField label="Employment Status" value={employmentFilter} onChange={setEmploymentFilter} options={[{value:"all",label:"All"}, ...["active", "resigned", "terminated"].map(value=>({value,label:label(value)}))]} /><SelectField label="Status" value={statusFilter} onChange={setStatusFilter} options={[{ value: "all", label: "All" }, ...["Ready", "Scheduled Change", "Confirmation Required", "Setup Required"].map((value) => ({ value, label: value }))]} /></>}
+      filters={<><SelectField label="Employment Status" value={employmentFilter} onChange={setEmploymentFilter} options={[{value:"all",label:"All"}, ...["active", "resigned", "terminated", "ended", "former_employer", "not_started", "unresolved"].map(value=>({value,label:label(value)}))]} /><SelectField label="Status" value={statusFilter} onChange={setStatusFilter} options={[{ value: "all", label: "All" }, ...["Ready", "Scheduled Change", "Confirmation Required", "Setup Required", "Historical", "Employment Unverified", "Not Started"].map((value) => ({ value, label: value }))]} /></>}
       primaryActions={permissions.setup && permissions.statutory && rows.some((row) => !row.profile) ? <button className="btn-primary" type="button" onClick={() => { setSetupEmployeeId(""); setForm("create"); }}><Plus size={16} /> Set Up Employee</button> : null} />
     <Card>{visibleRows.length ? <DataTable columns={columns} rows={visibleRows} getRowKey={(row) => row.id}
       density="compact" tableClassName="!min-w-0" onRowClick={(row) => setSelectedId(row.id)} /> : <div className="p-8 text-center text-sm text-text-secondary">No employees match these filters.</div>}</Card>
-    <Drawer open={Boolean(selectedEmployee) && !form} title={selectedEmployee?.name} eyebrow="Payroll employee" description={`${entityName(entities, selectedEmployee?.legal_entity_id)} · ${selectedEmployee?.workplace || "Workplace not set"}`} onClose={() => setSelectedId("")}
-      footer={selectedEmployee ? <div className="flex flex-wrap justify-end gap-2">{selected ? <>
+    <Drawer open={Boolean(selectedEmployee) && !form} title={selectedEmployee?.name} eyebrow="Payroll employee" description={selectedEmployee?.historical
+      ? `${entityName(entities, entityFilter)} · Employment history`
+      : `${entityName(entities, selectedEmployee?.legal_entity_id)} · ${selectedEmployee?.workplace || "Workplace not set"}`} onClose={() => setSelectedId("")}
+      footer={selectedEmployee && !selectedEmployee.historical ? <div className="flex flex-wrap justify-end gap-2">{selected ? <>
         {permissions.setup && <button className="btn-secondary" type="button" onClick={() => setForm("compensation")}>{employerPayRequired ? "Confirm Employer Pay" : "Edit Pay"}</button>}
         {permissions.statutory && <button className="btn-secondary" type="button" onClick={() => setForm("statutory")}>Manage Statutory Setup</button>}
         {permissions.statutory && <details className="text-sm"><summary>Advanced compliance</summary><button className="btn-secondary" type="button" onClick={() => setForm("ph_profile")}>PH Pay Profile</button></details>}
@@ -157,9 +177,10 @@ export function ProfilesTab({ data, permissions = {}, reload, entityId, onEntity
       {selectedEmployee && <div className="space-y-5">
       <Badge tone={setupState(selectedRow) === "Ready" ? "success" : "warning"}>{setupState(selectedRow)}</Badge>
       {employerPayRequired && <p className="text-sm text-text-secondary">Confirm pay for {entityName(entities, selectedEmployee.legal_entity_id)} from the verified effective date. Previous employer pay is available in History.</p>}
-      {!selected && <p className="text-sm text-text-secondary">Pay has not been set up for this employee. Open Set Up Employee to create the first effective-dated profile.</p>}
+      {!selected && !selectedEmployee.historical && <p className="text-sm text-text-secondary">Pay has not been set up for this employee. Open Set Up Employee to create the first effective-dated profile.</p>}
+      {selectedEmployee.historical && <p className="text-sm text-text-secondary">Historical employment at this Legal Employer. Current pay and setup are managed under the current employer.</p>}
       {selected && <>
-      <div className="grid gap-5 border-y border-border py-4 lg:grid-cols-2">
+      {!selectedEmployee.historical && <div className="grid gap-5 border-y border-border py-4 lg:grid-cols-2">
         <section><h4 className="font-bold">Employment & Pay</h4>
           <p className="mt-2 text-xl font-bold tabular-nums">{current ? money(current.basic_salary || current.hourly_rate, current.currency) : "Setup required"}</p>
           <p className="text-sm text-text-secondary">{current ? `${label(current.pay_basis)}${current.pay_basis === "hourly" ? " / hour" : ""} · from ${current.effective_from}` : "—"}</p>
@@ -177,14 +198,14 @@ export function ProfilesTab({ data, permissions = {}, reload, entityId, onEntity
           {["epf","socso","eis"].filter(key=>statutory?.display_schemes?.[key]?.state === "setup_required").map(key=>
             <p key={key} className="mt-2 text-xs text-amber-700">{statutoryName(key)} · {statutorySetupHelp(statutory.display_schemes[key].issue,statutory.evidence)}</p>)}
         </section>
-      </div>
+      </div>}
       <div className="grid gap-5 lg:grid-cols-2">
         <section><h4 className="mb-2 font-bold">History</h4>
-          <div className="divide-y divide-border rounded-xl border border-border">{versions.map((item) =>
+          <div className="divide-y divide-border rounded-xl border border-border">{versions.filter(item => !selectedEmployee.historical || item.legal_entity_id === entityFilter).map((item) =>
             <div key={item.id} className="flex justify-between gap-3 px-3 py-2 text-sm"><span>{item.effective_from} · {label(item.pay_basis)}<small className="block text-text-muted">{entityName(entities, item.legal_entity_id)} · {item.reason}</small></span>
               <strong>{money(item.basic_salary || item.hourly_rate, item.currency)}{item.pay_basis === "hourly" ? " / hour" : ""}</strong></div>)}</div></section>
-        <section><h4 className="mb-2 font-bold">Recurring allowances & deductions</h4>
-          <ComponentSummary profile={selected} components={data.components || []} date={today()} /></section>
+        {!selectedEmployee.historical && <section><h4 className="mb-2 font-bold">Recurring allowances & deductions</h4>
+          <ComponentSummary profile={selected} components={data.components || []} date={today()} /></section>}
       </div>
       </>}
       </div>}
