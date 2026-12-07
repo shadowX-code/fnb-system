@@ -24,6 +24,7 @@ export async function purchaseOutlet(caller,a,signal){
  await permittedOutlet(caller,a.outlet_id,signal);
  return {id:a.outlet_id};
 }
+const namedMonth=/\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|januari|februari|mac|mei|jun|julai|ogos|oktober|november|disember)\.?\s+20\d{2}\b|\b20\d{2}[-年](?:0?[1-9]|1[0-2])(?:月|\b)/iu;
 export function supplierPurchaseIntent(prompt){
  // Other FeedX authorities own purchase orders, Factory receipts and financial statements.
  if(/\b(?:factory|warehouse|purchase orders?|invoices?|payments?|accounts payable|cogs|gross profit|kilang|pesanan belian|invois|bayaran)\b|工厂|工廠|采购订单|採購訂單|付款|发票|發票|应付账|應付帳/iu.test(prompt))return null;
@@ -34,7 +35,7 @@ export function supplierPurchaseIntent(prompt){
  const year=/\b20\d{2}\b/u.test(prompt);
  const supplierSpend=suppliers&&/\b(?:spend|spent|spending)\b/iu.test(prompt);
  if((!purchase&&!supplierSpend)||(!series&&!year&&(!suppliers||!total)))return null;
- return series||year?'supplier_year':'supplier_month';
+ return namedMonth.test(prompt)||!series&&!year?'supplier_month':'supplier_year';
 }
 function recordedPurchasePeriod(prompt){
  const years=[...new Set(prompt.match(/\b20\d{2}\b/gu)||[])];
@@ -158,7 +159,7 @@ function monthRanges(months,label,range){
 
 const supplierRankingQuestion=prompt=>
  /\b(?:supplier|suppliers|vendor|vendors|pembekal)\b|供[应應]商/iu.test(prompt)&&
- /\b(?:top|rank(?:ed|ing)?|most|biggest|highest|largest|terbanyak|tertinggi|paling (?:banyak|tinggi))\b|最多|最高|排名|排行/iu.test(prompt)
+ /\b(?:top|rank(?:ed|ing)?|most|biggest|highest|largest|led|leading|terbanyak|tertinggi|paling (?:banyak|tinggi))\b|最多|最高|排名|排行/iu.test(prompt)
  ||/\b(?:who|which one) did we buy (?:the )?most from\b|跟谁买得最多|跟誰買得最多/iu.test(prompt);
 
 export function formatSupplierRanking(e,prompt,{medium='text',showRecordedLeader=false}={}){

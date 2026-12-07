@@ -1,3 +1,4 @@
+import {sumAmount} from './analytics.js';
 import {recordPageRead} from '../assistant/recordPageRead.js';
 
 export const salesInputRead=recordPageRead({outletScope:true,scope:'One authorized Restaurant outlet under current user permission and RLS.',
@@ -13,17 +14,25 @@ export const salesInputRead=recordPageRead({outletScope:true,scope:'One authoriz
  boundArguments(a,prompt){
   return a.mode==='summary'&&/supporting|driv(?:er|ing)|breakdown|channel|来源|明细/iu.test(prompt)?{mode:'list'}:{};
  },
+ project(data,args){
+  const rows=data.rows;
+  if(args.mode!=='list'||args.page!==1||data.grouping||!rows.length||rows.length!==data.total_matching||
+     rows.some(row=>row.amount==null||!Number.isFinite(Number(row.amount))))return data;
+  return {...data,recorded_sales_total:Math.round(sumAmount(rows)*100)/100};
+ },
+ answerAmounts:e=>[e.recorded_sales_total,...(e.rows||[]).filter(row=>row.amount!=null).map(row=>Number(row.amount))],
  formatEvidence(e){
   if(!e.rows?.length)return null;
   const fmt=new Intl.NumberFormat('en-MY',{style:'currency',currency:'MYR'});
   const entries=e.rows.slice(0,5).filter(r=>r.amount!=null&&Number.isFinite(Number(r.amount)));
   return entries.length?[e.resolved_scope?.outlet?.name,e.requested_scope.month,
+   ...Number.isFinite(e.recorded_sales_total)?['Recorded signed sales '+fmt.format(e.recorded_sales_total)]:[],
    ...entries.map(r=>(r.channel_name||'Unlabelled channel')+' '+fmt.format(Number(r.amount))),
    entries.length+'/'+e.total_matching+' signed entries. Reporting owns adjusted net revenue.'].filter(Boolean).join(' · '):null;
  },
  table:'sales_records',source:'/restaurant/sales/input',calendarMonth:true,filters:{channel:'channel_name'},
  fields:['id','outlet_id','year','month','channel_id','channel_name','amount','updated_at'],
- description:'Use list to inspect signed channel amounts. Summary reports the number of entries only. An optional channel selects the exact recorded channel label. Amount is the recorded signed MYR entry, not monthly revenue. Reporting owns revenue and Sales Comparison owns gross/net channel breakdowns.'});
+ description:'Use list for recorded signed sales amounts. A complete first page includes recorded_sales_total in MYR. Summary counts entries only. An optional channel selects the exact recorded channel label. Amount is the recorded signed MYR entry, not monthly revenue. Reporting owns revenue and Sales Comparison owns gross/net channel breakdowns.'});
 export const wasteRead=recordPageRead({outletScope:true,scope:'One authorized Restaurant outlet under current user permission and RLS.',
  id:'read_inventory_waste',module_id:'inventory_waste',permission:'inventory_waste.view',label:'inventory waste records',
  table:'inventory_waste_records',source:'/restaurant/inventory/waste',dateField:'waste_date',filters:{waste_type:'waste_type'},

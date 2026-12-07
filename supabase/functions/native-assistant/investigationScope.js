@@ -1,5 +1,6 @@
 import {AssistantError} from '../_shared/assistantError.js';
 import {entityKey,joinSpelledLetters,namedOutlets,outletDirectory,readBrandContext,resolveOutlet} from '../_shared/assistant/entityResolution.js';
+import {uuid} from '../_shared/assistant/readContract.js';
 import {malaysiaPeriod} from '../_shared/restaurant/assistantBusinessPeriod.js';
 import {correctedOutletWording,outcomeFor} from './businessQuery.js';
 
@@ -216,6 +217,29 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
  };
  const outletRows=()=>outlets??=outletDirectory(caller,signal);
  const brandContext=()=>brands??=readBrandContext(caller,signal,{organizationNames:true});
+ async function checkDirectoryIdentity(operation,args,text,currentEvidence){
+  if(!operation.directoryIdentity||operation.id==='read_outlet_directory')return;
+  for(const field of ['name','code']){
+   const value=args[field];
+   if(typeof value!=='string'||!value.trim())continue;
+   const cue=field==='name'?['named','called','name is','bernama']:['code','code is','kod'];
+   if(cue.some(prefix=>whole(text,prefix+' '+value))&&
+    !['outlet','branch','cawangan'].some(entity=>cue.some(prefix=>whole(text,entity+' '+prefix+' '+value))))continue;
+   const recent=currentEvidence.flatMap(item=>item.resolved_scope?.outlet?[item.resolved_scope.outlet]:[]);
+   const remembered=recent.length?recent:(await prior())?.outlets||[];
+   const directory=whole(text,value)?await outletRows().catch(error=>{
+    if(['business_read_denied','business_read_unavailable','entity_scope_required'].includes(error.code))return [];
+    throw error;
+   }):[];
+   if([...remembered,...directory].some(outlet=>[outlet.name,outlet.code].some(name=>entityKey(name)===entityKey(value))))
+    scopeConflict(field,{[field]:null});
+  }
+ }
+ function canonicalOutletArguments(result,directory){
+  if(typeof result.outlet_id!=='string'||new RegExp(uuid.pattern).test(result.outlet_id))return;
+  const matches=directory.filter(outlet=>entityKey(outlet.code)===entityKey(joinSpelledLetters(result.outlet_id)));
+  if(matches.length===1)result.outlet_id=matches[0].id;
+ }
  const describe=async()=>{
   const scope=await prior();
   if(!scope)return null;
@@ -227,9 +251,10 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
   describe,
   // Voice keeps model filters. Resolve aliases only to the same canonical
   // identity, and reject contradictions with explicitly stated scope.
-  async validate(operation,args){
+  async validate(operation,args,{currentEvidence=[]}={}){
    const result={...args},resolved={};
    const fields=operation.tool.parameters.properties;
+   await checkDirectoryIdentity(operation,result,wording,currentEvidence);
    if(operation.id==='read_outlet_directory'&&(args.name||args.code)){
     const [named,other]=namedOutlets(await outletRows(),wording);
     if(named&&!other&&(args.name&&entityKey(joinSpelledLetters(args.name))!==entityKey(named.name)||
@@ -238,22 +263,23 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    }
    if(fields.outlet_id&&(args.outlet_id||args.outlet_name)){
     const directory=await outletRows();
+    canonicalOutletArguments(result,directory);
     const named=namedOutlets(directory,wording);
     const priorOutlets=!named.length&&sameEntity&&!correction?(await prior())?.outlets||[]:[];
     const expected=named.length?named:priorOutlets.filter(row=>directory.some(value=>value.id===row.id));
     const expectedName=expected.length===1?{outlet_name:expected[0].name,outlet_code:expected[0].code}:{};
     // A guessed ID must not turn an authorized named scope into an access denial.
-    if(expected.length===1&&args.outlet_id&&args.outlet_id!==expected[0].id)
+    if(expected.length===1&&result.outlet_id&&result.outlet_id!==expected[0].id)
      scopeConflict('outlet',expectedName);
     let outlet;
-    try{outlet=await resolveOutlet(caller,args,signal);}
+    try{outlet=await resolveOutlet(caller,result,signal);}
     catch(error){
      if(expected.length===1&&['entity_ambiguous','entity_unresolved'].includes(error.code))scopeConflict('outlet',expectedName);
      throw error;
     }
     if(!outlet&&expected.length===1)scopeConflict('outlet',expectedName);
     if(!outlet)throw new AssistantError('entity_unresolved',409);
-    if(args.outlet_id&&args.outlet_id!==outlet.id||expected.length&&!expected.some(row=>row.id===outlet.id))
+    if(result.outlet_id&&result.outlet_id!==outlet.id||expected.length&&!expected.some(row=>row.id===outlet.id))
      scopeConflict('outlet',expectedName);
     result.outlet_id=outlet.id;
     if(supports(fields,'outlet_name'))result.outlet_name=null;
@@ -301,6 +327,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
   async bind(operation,args,text=wording,{preset=false,hasPlan=false,currentEvidence=[],adaptive=false}={}){
    const properties=operation.tool.parameters.properties;
    const result={...args};
+   if(!preset)await checkDirectoryIdentity(operation,result,text,currentEvidence);
    const current=currentEvidence.length?previousScope({turns:[{evidence:{items:currentEvidence}}]},text):null;
    const retained=follow?await prior():null;
    const scope=adaptive&&current?.periods.length===1&&(current?.outlets.length===1||!properties.outlet_id)?current:
@@ -324,6 +351,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    let resolved={};
    if(properties.outlet_id&&!preset){
     const directory=await outletRows();
+    canonicalOutletArguments(result,directory);
     const named=namedOutlets(directory,text);
     const priorOutlets=scope?.outlets.filter(prev=>directory.some(row=>row.id===prev.id))||[];
     const proposedName=entityKey(joinSpelledLetters(result.outlet_name));

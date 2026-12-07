@@ -478,7 +478,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
      if(plan?.page||plan?.followUp)args=plan.page?.args||plan.followUp;
      if(modelDriven&&scopeContext){
       await permitted(caller,operation.permission,signal);
-      const scoped=await scopeContext.validate(operation,args);
+      const scoped=await scopeContext.validate(operation,args,{currentEvidence});
       args=scoped.args;
       resolvedScope=scoped.resolved;
      }else if(scopeContext){
@@ -575,6 +575,9 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
        [...related.retainedPermissions||[],...related.knowledge?.additional_permissions||[]].every(permission=>access?.permissions?.[permission]===true);
      }}));
     if(operation.kind==='READ')verifyReadEvidence(operation.moduleInterface,id,evidence,normalized);
+    const outlet=resolvedScope?.outlet;
+    if(outlet&&evidence.outlet?.id===outlet.id&&!evidence.outlet.name)
+     evidence.outlet={...outlet,...evidence.outlet};
     if(groupBy&&!evidence.grouping)evidence.grouping=groupRecords(evidence.rows,evidence.aggregate_complete===true?(evidence.total_matching??evidence.total_count):null,groupBy,20);
     // A grouping read has already validated the original page. Keep only
     // the requested aggregate, not incidental record identities, in history.

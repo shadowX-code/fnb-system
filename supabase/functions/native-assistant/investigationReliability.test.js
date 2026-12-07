@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {dispatch} from './handler.js';
 import {assistantQuery,createBusinessDispatcher,operations} from './business.js';
+import {supplierPurchaseIntent} from '../_shared/restaurant/supplierPurchases.js';
 import {createInvestigationScope} from './investigationScope.js';
 import {evidenceStatus} from './investigationEvidence.js';
 import {createEvidenceAccess} from './retainedEvidence.js';
@@ -452,4 +453,40 @@ test('programme knowledge projects only the currently authorized common agreemen
  await assert.rejects(op.execute(caller,args),{code:'business_read_unavailable'});
  allow=false;
  await assert.rejects(op.execute(caller,args),{code:'business_read_denied'});
+});
+
+
+test('a directory count keeps its own identity scope in Voice and Text',async()=>{
+ const equipment=assistantQuery('read_factory_equipment');
+ const make=prompt=>createInvestigationScope(prompt,callerFixture());
+ const filters={name:friends.name,code:null,mode:'summary',page:1};
+ const mixed=make('How many current assets are at Friends Corner, and how many Factory equipment records are there?');
+ for(const check of [mixed.bind,mixed.validate]){
+  await assert.rejects(check(equipment,filters),error=>
+   error.code==='scope_conflict'&&error.diagnostic.scope_conflict.expected.name===null);
+  assert.equal((await check(equipment,{...filters,name:null})).args.name,null);
+ }
+ const explicit=make('How many Factory equipment records are named Friends Corner?');
+ assert.equal((await explicit.validate(equipment,filters)).args.name,friends.name);
+});
+
+test('named-month purchase ranking selects the monthly owner and preserves exact authorized code',async()=>{
+ const prompt='For JYMT Kopitiam in January 2026, which supplier had the highest recorded purchase amount?';
+ assert.equal(supplierPurchaseIntent(prompt),'supplier_month');
+ assert.equal(supplierPurchaseIntent('Rank suppliers by recorded purchases at JYMT Kopitiam during 2026.'),'supplier_year');
+ const scope=createInvestigationScope(prompt,callerFixture());
+ const args={...financeArgs,outlet_id:'JYMT'};
+ assert.equal((await scope.validate(finance,args)).args.outlet_id,jymt.id);
+ assert.equal((await scope.bind(finance,args)).args.outlet_id,jymt.id);
+ await assert.rejects(scope.validate(finance,{...args,outlet_id:'FC'}),{code:'scope_conflict'});
+});
+
+test('signed Sales Input total requires every matching amount on the authorized page',()=>{
+ const sales=assistantQuery('read_sales_records');
+ const data={rows:[{amount:43000},{amount:-1000}],total_matching:2};
+ const args={mode:'list',page:1};
+ assert.equal(sales.project(data,args).recorded_sales_total,42000);
+ assert.equal(sales.project({...data,total_matching:3},args).recorded_sales_total,undefined);
+ assert.equal(sales.project({...data,rows:[{amount:0},{amount:null}]},args).recorded_sales_total,undefined);
+ assert.equal(sales.project(data,{...args,mode:'summary'}).recorded_sales_total,undefined);
 });

@@ -9,13 +9,16 @@ const labels='supplier:suppliers(name,category),category:purchase_categories(nam
 export const purchaseInputRead=readContract({
  id:'read_purchase_records',module_id:'purchase-input',version:3,label:'Restaurant monthly purchase entries and supplier totals',
  permission:'purchase_input.view',source:'/restaurant/purchases/input',scope:'Entered purchase rows for one authorized Restaurant outlet and calendar month.',
+ discoveryTerms:['recorded purchases','supplier ranking','leading supplier','top supplier'],
  discoveryPhrases:['purchase input','purchase entries','recorded purchase amounts','采购录入','采购金额','rekod pembelian','本月供应商采购额','本月供應商採購額','pembelian pembekal bulan ini'],
  boundArguments(a,prompt){
   if(a.supplier_name?.trim())return {mode:'supplier_totals',sort:'id'};
   if(a.mode==='summary'&&/\b(?:risk|risks|drivers?|costs?|amounts?|composition|spend|belanja|risiko)\b|成本|金额|风险/iu.test(prompt))return {mode:'list'};
   return a.mode==='list'?{}:{sort:'id'};
  },
- formatEvidence(evidence){
+ formatEvidence(evidence,prompt){
+  if(evidence.requested_scope.mode==='supplier_totals')
+   return formatSupplierPurchases(evidence,prompt,{evidenceOnly:true});
   const [row]=evidence.rows||[];
   if(evidence.entry_count!==1||evidence.requested_scope.mode!=='list'||!row?.category_name||!row.supplier_name)return null;
   const amount=Number(row.amount);
@@ -28,7 +31,7 @@ export const purchaseInputRead=readContract({
  queryIntent:prompt=>supplierPurchaseIntent(prompt)==='supplier_month'?'monthly_supplier_purchases':null,
  narrowerOffer:{en:'I can check recorded supplier purchases for one outlet and month. Which month would you like?',zh:'我可以按门店查看一个月已记录的供应商采购额。您想查哪个月？',ms:'Saya boleh semak pembelian pembekal yang direkodkan untuk satu cawangan dan satu bulan. Bulan mana yang anda mahu semak?'},
  description:'Count or list Restaurant Purchase Input entries for an outlet and calendar month. Use amount_desc or amount_asc to rank individual entries before paging; id preserves the existing stable row order. Use supplier and category labels when recorded. For the total purchases per supplier or all suppliers for one month, use supplier_totals with optional recorded supplier_name. Amounts are MYR; these are recorded purchases, not payments or inventory-adjusted costs.',
- properties:{...supplierFilter,...purchaseOutletFields,month,mode:{type:'string',enum:['list','summary','supplier_totals'],description:'list for entries with category and supplier. supplier_totals for category totals or named supplier_name. summary counts only.'},sort:{type:'string',enum:['id','amount_desc','amount_asc']}},
+ properties:{...supplierFilter,...purchaseOutletFields,month,mode:{type:'string',enum:['list','summary','supplier_totals'],description:'list for entries with category and supplier. supplier_totals for total MYR and ranked suppliers, with supplier_name null for all suppliers. summary counts entries only.'},sort:{type:'string',enum:['id','amount_desc','amount_asc']}},
  normalizeArguments:args=>args&&typeof args==='object'&&!Array.isArray(args)?{page:1,mode:'list',sort:'id',supplier_name:null,outlet_id:null,outlet_name:null,...args}:args,
  check(args){
   validatePurchaseScope(args);

@@ -79,7 +79,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
  const analytical=claim.kind==='turn'&&(asksForAnalysis(claim.prompt)||adaptive&&depth!=='quick');
  const investigation=adaptive&&scopeContext&&!recall&&!preparedCorrection&&(!workflow||analytical)&&!pageRequest(claim.prompt)&&
   (analytical||/^Quick\s*·/iu.test(original))?createAdaptiveInvestigation(key,depth):null;
- const historical=investigation&&followUp?await priorInvestigationEvidence(history):[];
+ const historical=investigation&&followUp?await priorInvestigationEvidence(history,business,claim.prompt):[];
  const continuation=investigation&&followUp&&/^(?:continue investigation\s*·|continue\b|resume\b|继续|繼續|teruskan)/iu.test(original);
  const priorSource=continuation&&historical[0]?.operation;
  let previous=(claim.assembled?.recent||recentContext(claim.context)).flatMap(x=>[{role:'user',content:x.prompt},{role:'assistant',content:x.reply}]);
@@ -201,8 +201,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
        item.resolved_scope?.period?.from===scopeHint.periods[0].from&&item.resolved_scope.period.to===scopeHint.periods[0].to||
        item.requested_scope?.mode==='list'&&item.aggregate_complete===true&&item.rows?.length===item.total_matching&&
        Number.isSafeInteger(item.total_matching))))return false;
-   // Once a scoped read repeats, offer untried paths or discovery instead.
-   if(attempts.some(a=>a.operation===id&&['reused','denied','unavailable'].includes(a.status))&&!targets.includes(id))return false;
+   // A duplicate blocks that request, not a different mode or scope at the same owner.
+   if(attempts.some(a=>a.operation===id&&['denied','unavailable'].includes(a.status))&&!targets.includes(id))return false;
    if(availablePopulation.includes(id)&&confirmed.some(item=>item.capability===id&&item.requested_scope?.mode==='summary')&&!targets.includes(id))return false;
    // A missing scope is not repaired by guessing another filter. Reoffer
    // the owner only after another authorized read contributes evidence.
@@ -212,7 +212,9 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    return confirmed.length||business.permitsInitialRead?.(id,scopeContext)!==false;
   };
   const remainingTargets=targets.filter(eligible);
-  const candidates=remainingTargets.length?remainingTargets:[...new Set([...preferred,...catalog.keys()])].filter(eligible);
+  const candidates=remainingTargets.length?remainingTargets:[...new Set([...preferred,...catalog.keys()])].filter(eligible)
+   .sort((a,b)=>Number(attempts.some(step=>step.operation===a&&step.status==='reused'))-
+    Number(attempts.some(step=>step.operation===b&&step.status==='reused')));
   const offered=candidates.map(id=>catalog.get(id)).filter(Boolean).slice(0,5);
   const topics=!exchanges.length&&(depth==='deep'||!offered.length)?business.investigationIndex?.():null;
   const directory=resources&&!exchanges.length&&(!offered.length||depth==='deep'&&offered.length<3)?business.resourceIndex():null;

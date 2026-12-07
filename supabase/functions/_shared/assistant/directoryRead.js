@@ -7,8 +7,8 @@ export function directoryRead({id,module_id,label,table,fields,select=fields.joi
  const states=activeFlag?['active','inactive']:statusValues;
  const status=states?{status:{type:'string',enum:['all',...states]}}:{};
  return readContract({
-  id,module_id,label,permission,source,scope,version:2,countOnlySummary:true,voiceVocabulary,
-  description:'Count or list '+label+' in the authorized directory. Supply an exact name'+(code?' or business code':'')+' if desired.'+
+  id,module_id,label,permission,source,scope,version:2,countOnlySummary:true,voiceVocabulary,directoryIdentity:true,
+  description:'Count or list '+label+' in the authorized directory. Supply an exact name'+(code?' or business code':'')+' of a '+label+' record. Leave identity filters null for the whole directory.'+
    (activeFlag?' Active and inactive filter the same activity flag used by the Admin directory.':'')+
    ' Counts represent directory entries. A count is independent of the size of the page.',
   properties:{page,mode:{type:'string',enum:['list','summary']},name:{type:'string',nullable:true,maxLength:120},
