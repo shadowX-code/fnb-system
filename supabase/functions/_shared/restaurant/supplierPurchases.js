@@ -32,7 +32,8 @@ export function supplierPurchaseIntent(prompt){
  const series=/\b(?:monthly|each month|every month|by month|month.by.month|annual(?:ly)?|yearly|this year|last year|bulanan|setiap bulan|mengikut bulan|tahunan|tahun ini|sepanjang tahun)\b|每个?月|每個月|逐月|按月|全年|一年|年度|[这這][个個]?年|今年|本年|去年/iu.test(prompt);
  const total=/\b(?:how much|total|spend|spent|amounts?|jumlah|amaun|berapa)\b|金额|金額|多少|总额|總額|合计|合計/iu.test(prompt);
  const year=/\b20\d{2}\b/u.test(prompt);
- if(!purchase||(!series&&!year&&(!suppliers||!total)))return null;
+ const supplierSpend=suppliers&&/\b(?:spend|spent|spending)\b/iu.test(prompt);
+ if((!purchase&&!supplierSpend)||(!series&&!year&&(!suppliers||!total)))return null;
  return series||year?'supplier_year':'supplier_month';
 }
 function recordedPurchasePeriod(prompt){

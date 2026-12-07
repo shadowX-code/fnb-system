@@ -58,7 +58,7 @@ export async function resolveOutlet(caller,{outlet_id,outlet_name},signal){
   return (await sourceRows(outlets().eq('id',outlet_id).limit(2),signal))[0]||null;
  }
  if(!outlet_name)return null;
- const value=outlet_name.normalize('NFKC').trim();
+ const value=joinSpelledLetters(outlet_name).normalize('NFKC').trim();
  for(const field of ['name','code']){
   const rows=await sourceRows(exactName(outlets(),field,value).limit(2),signal);
   if(rows.length>1)throw new AssistantError('entity_ambiguous',409);

@@ -1,5 +1,5 @@
 import {AssistantError} from '../_shared/assistantError.js';
-import {entityKey,namedOutlets,outletDirectory,readBrandContext,resolveOutlet} from '../_shared/assistant/entityResolution.js';
+import {entityKey,joinSpelledLetters,namedOutlets,outletDirectory,readBrandContext,resolveOutlet} from '../_shared/assistant/entityResolution.js';
 import {malaysiaPeriod} from '../_shared/restaurant/assistantBusinessPeriod.js';
 import {correctedOutletWording,outcomeFor} from './businessQuery.js';
 
@@ -15,7 +15,11 @@ const dateParts=(year,month,day)=>[year,String(month).padStart(2,'0'),String(day
 const period=(year,month)=>month?{year,month,from:dateParts(year,month,1),to:dateParts(year,month,new Date(Date.UTC(year,month,0)).getUTCDate())}:{year,from:dateParts(year,1,1),to:dateParts(year,12,31)};
 const unique=(items,key)=>[...new Map(items.map(item=>[key(item),item])).values()];
 const scopeChange=/\b(?:switch to|change (?:the |my )?(?:outlet|brand|organization|period)|i meant|instead|different (?:outlet|brand|month|period))\b|更正|改[为為]|换成|換成|maksud saya/iu;
-export const isScopeCorrection=prompt=>scopeChange.test(prompt)||correctedOutletWording(prompt)!==String(prompt||'').trim();
+export const isScopeCorrection=prompt=>{
+ const text=String(prompt||'').trim();
+ return scopeChange.test(text)||correctedOutletWording(text)!==text||
+  (text.length<=180&&/^\s*[a-z][\s\p{Pd},.][a-z][\s\p{Pd},.]/iu.test(text)&&joinSpelledLetters(text)!==text);
+};
 const whole=(utterance,value)=>Boolean(value&&(' '+entityKey(utterance)+' ').includes(' '+entityKey(value)+' '));
 const unsupportedWindow=/\b(?:q[1-4]|quarter|weeks?|year to date|ytd)\b|季度|suku/iu;
 const comparison=/\b(?:compar\w*|versus|vs|between|prior\s+and|current\s+and|bandingkan)\b|对比|對比|比较|比較/iu;
@@ -226,6 +230,12 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
   async validate(operation,args){
    const result={...args},resolved={};
    const fields=operation.tool.parameters.properties;
+   if(operation.id==='read_outlet_directory'&&(args.name||args.code)){
+    const [named,other]=namedOutlets(await outletRows(),wording);
+    if(named&&!other&&(args.name&&entityKey(joinSpelledLetters(args.name))!==entityKey(named.name)||
+      args.code&&entityKey(joinSpelledLetters(args.code))!==entityKey(named.code)))
+     scopeConflict('outlet',{outlet_name:named.name,outlet_code:named.code});
+   }
    if(fields.outlet_id&&(args.outlet_id||args.outlet_name)){
     const outlet=await resolveOutlet(caller,args,signal);
     if(!outlet)throw new AssistantError('entity_unresolved',409);
@@ -302,8 +312,9 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     const directory=await outletRows();
     const named=namedOutlets(directory,text);
     const priorOutlets=scope?.outlets.filter(prev=>directory.some(row=>row.id===prev.id))||[];
-    const proposed=directory.find(row=>result.outlet_name?
-     [row.name,row.code].some(value=>entityKey(value)===entityKey(result.outlet_name)):row.id===result.outlet_id);
+    const proposedName=entityKey(joinSpelledLetters(result.outlet_name));
+    const proposed=directory.find(row=>proposedName?
+     [row.name,row.code].some(value=>entityKey(value)===proposedName):row.id===result.outlet_id);
     if(correction&&result.outlet_name&&!proposed&&!named.length)throw new AssistantError('entity_scope_required',409);
     const chosen=named.length===1?named[0]:named.find(row=>row.id===proposed?.id)||
      (!named.length&&proposed&&whole(text,proposed.id)?proposed:null);

@@ -287,7 +287,7 @@ test('SDK waits for the saved transcript before letting the model choose the res
  assert.deepEqual(responses,[]);
  settle({force_business_discovery:true});
  await new Promise(resolve=>setImmediate(resolve));
- assert.deepEqual(responses,[{turnId:'new-turn',inputUnavailable:false}]);
+ assert.deepEqual(responses,[{turnId:'new-turn',prompt:'F-R-I-E-N-D-S.',inputUnavailable:false}]);
  await h.close();
 });
 
@@ -305,6 +305,6 @@ test('an interrupted pending transcript is saved for context without requesting 
  settle({force_business_discovery:true});
  await new Promise(resolve=>setImmediate(resolve));
  assert(rows.some(row=>row[0]==='1'&&row[1]==='interrupted'));
- assert.deepEqual(responses,[{turnId:'2',inputUnavailable:false}]);
+ assert.deepEqual(responses,[{turnId:'2',prompt:'2026',inputUnavailable:false}]);
  await h.close();
 });

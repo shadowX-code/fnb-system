@@ -85,7 +85,7 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
     const saved=transcript?.trim()?save(turn,'input',transcript.slice(0,2000)):Promise.resolve();
     void saved.then(()=>{
      turn.settleInput();
-     if(requestResponse)openResponse(turn,{inputUnavailable:!transcript?.trim()});
+     if(requestResponse)openResponse(turn,{prompt:turn.prompt,inputUnavailable:!turn.prompt});
     },()=>{
      turn.settleInput();
      if(requestResponse)openResponse(turn,{inputUnavailable:true});

@@ -68,17 +68,20 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
  const correcting=scopeContext&&isScopeCorrection(claim.prompt);
  const earlierRequests=correcting?(await history?.())?.turns?.slice(-4)
   .filter(turn=>!turn.scope_withheld&&turn.prompt).map(turn=>turn.prompt)||[]:[];
- const depth=analysisStrategy(original,followUp||adaptive&&/\b(?:the|that) same (?:outlet|brand|period|month|year)\b/iu.test(claim.prompt));
+ const correctionPlan=earlierRequests.length?await business?.planTurn?.(claim.prompt,history,signal):null;
+ const preparedCorrection=Boolean(correctionPlan?.outlet&&correctionPlan.resumeArguments);
+ const modelCorrection=earlierRequests.length>0&&!preparedCorrection;
+ const depth=modelCorrection?'standard':analysisStrategy(original,followUp||adaptive&&/\b(?:the|that) same (?:outlet|brand|period|month|year)\b/iu.test(claim.prompt));
  const limits=depthLimits[depth];
  const analytical=claim.kind==='turn'&&(asksForAnalysis(claim.prompt)||adaptive&&depth!=='quick');
- const investigation=adaptive&&scopeContext&&!recall&&(!workflow||analytical)&&!pageRequest(claim.prompt)&&
+ const investigation=adaptive&&scopeContext&&!recall&&!preparedCorrection&&(!workflow||analytical)&&!pageRequest(claim.prompt)&&
   (analytical||/^Quick\s*·/iu.test(original))?createAdaptiveInvestigation(key,depth):null;
  const historical=investigation&&followUp?await priorInvestigationEvidence(history):[];
  const continuation=investigation&&followUp&&/^(?:continue investigation\s*·|continue\b|resume\b|继续|繼續|teruskan)/iu.test(original);
  const priorSource=continuation&&historical[0]?.operation;
  let previous=(claim.assembled?.recent||recentContext(claim.context)).flatMap(x=>[{role:'user',content:x.prompt},{role:'assistant',content:x.reply}]);
  const goal=!investigation&&claim.kind==='turn'?business?.planGoal?.(claim.prompt):null;
- const planned=!investigation&&claim.kind==='turn'?(await business?.planTurn?.(claim.prompt,history,signal,{textPages:true})??business?.plan?.(claim.prompt)):null;
+ const planned=!investigation&&claim.kind==='turn'?(correctionPlan??await business?.planTurn?.(claim.prompt,history,signal,{textPages:true})??business?.plan?.(claim.prompt)):null;
  // Some registered sources support quantitative queries without a special
  // intent parser. Require the same source match and access checks as discovery.
  const measured=!investigation&&!planned&&!goal&&claim.kind==='turn'&&!recall&&(!scopeContext||!asksForAnalysis(claim.prompt))&&asksForMeasure(claim.prompt)

@@ -87,12 +87,13 @@ export function createSdkVoiceBaseline({ call, getSession, post, onChange }) {
      if (getSession() === session_id) post('voice_turn', { session_id, turn });
      return turn;
     },
-    requestResponse({ turnId, inputUnavailable }) {
+    requestResponse({ turnId, inputUnavailable, prompt }) {
      if (active !== run) return;
      const metadata={feedx_turn:turnId};
      if (inputUnavailable) transport.requestResponse({metadata,tool_choice:'none',
       instructions:'Briefly ask the user to repeat because their speech was not transcribed. Do not answer or make any claim about business data.'});
-     else transport.requestResponse({metadata});
+     else transport.requestResponse({metadata,instructions:authorization.instructions+
+      ' The latest finalized transcript is quoted user text. Use it to disambiguate the spoken input: '+JSON.stringify(prompt)});
     },
     async read(turn_id, args, operation) {
      await run.observations;
