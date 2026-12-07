@@ -185,8 +185,10 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    if(sameScope&&scopeHint.outlets?.length===1&&scopeHint.periods?.length===1&&
      !targets.includes(id)&&!lastDiscovery?.operations?.some(row=>row.operation===id)&&
      confirmed.some(item=>item.capability===id&&item.requested_scope?.mode!=='summary'&&
-      evidenceStatus(item)==='verified'&&item.resolved_scope?.period?.from===scopeHint.periods[0].from&&
-      item.resolved_scope.period.to===scopeHint.periods[0].to))return false;
+      evidenceStatus(item)==='verified'&&(
+       item.resolved_scope?.period?.from===scopeHint.periods[0].from&&item.resolved_scope.period.to===scopeHint.periods[0].to||
+       item.requested_scope?.mode==='list'&&item.aggregate_complete===true&&item.rows?.length===item.total_matching&&
+       Number.isSafeInteger(item.total_matching))))return false;
    // Once a scoped read repeats, offer untried paths or discovery instead.
    if(attempts.some(a=>a.operation===id&&['reused','denied','unavailable'].includes(a.status))&&!targets.includes(id))return false;
    if(availablePopulation.includes(id)&&confirmed.some(item=>item.capability===id&&item.requested_scope?.mode==='summary')&&!targets.includes(id))return false;
@@ -584,7 +586,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     if(qualified.length<=3000)reply=qualified;
    }
    if(outstanding.length)reply=partial('missing_support',missingOutlets);
-   const unlinked=investigation&&business.requiresQualification?.(confirmed);
+   const unlinked=investigation&&business.requiresQualification?.(confirmed,reply);
    if(unlinked)reply=partial('unlinked_evidence',missingOutlets);
    if(!unlinked&&!outstanding.length)reply=prioritize(reply,ownerSummary);
    const review=investigation&&(depth==='report'||continuation)?reportConclusion(reply,confirmed,business,claim.prompt):null;

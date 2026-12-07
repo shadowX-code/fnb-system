@@ -575,8 +575,8 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   },
   formatFollowUpAnswer(id,evidence,prompt,options){return assistantQuery(id).formatFollowUpAnswer?.(evidence,prompt,options)||null;},
   permitsInitialRead(id,scope){return scope.permitsInitialRead?.(assistantQuery(id))??true;},
-  requiresQualification(items){
-   return items.some(e=>assistantQuery(e.capability).requiresQualification?.(items));
+  requiresQualification(items,reply){
+   return items.some(e=>assistantQuery(e.capability).requiresQualification?.(items,reply));
   },
   reportContext(e,prompt,language){
    const owner=assistantQuery(e.capability);

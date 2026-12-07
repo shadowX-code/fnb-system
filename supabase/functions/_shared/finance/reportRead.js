@@ -298,9 +298,11 @@ export const reportRead=readContract({
   }
   throw new AssistantError('business_result_limit',413);
  },
- project:data=>({...data,limitations:'Operational reporting only. Preserve missing/partial source indicators. A comparison needs recorded values from both periods; missing data is not zero.'}),
+ project:data=>({...data,limitations:'net_profit means management EBITDA, not net profit. Preserve missing/partial source indicators. A comparison needs recorded values from both periods; missing data is not zero.'}),
+ requiresQualification:(items,reply='')=>items.some(e=>e.report?.financials?.net_profit)&&
+  /\b(?:net profit|net income|statutory profit|untung bersih|keuntungan bersih)\b|净利润|淨利潤/iu.test(reply),
  authoritativeSummary:(e,prompt)=>e.requested_scope?.measure==='financials'&&e.report?.financial_completeness==='complete'&&
-  !e.comparison_report&&/\b(?:trace|largest (?:cost|contribution)|operating earnings|what explains)\b/iu.test(prompt),
+  !e.comparison_report&&/\b(?:trace|largest (?:cost|contribution)|(?:operating|management) earnings|what explains)\b/iu.test(prompt),
  formatEvidence(e,prompt=''){
   if(e.outlet_coverage)return reviewSummary(e,prompt);
   if(e.metric_evidence)return formatMetricEvidence(e,prompt);

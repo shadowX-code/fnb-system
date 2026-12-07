@@ -159,6 +159,7 @@ export function discoveryScopeQuestion(candidates,reply,prompt){
 export function businessFailureReply(status,prompt='',code){
  const language=businessReplyLanguage(prompt);
  const chinese=language==='zh',malay=language==='ms';
+ if(code==='business_result_limit')return chinese?'其余结果超出本次查询的容量。请缩小范围。':malay?'Hasil selebihnya melebihi had saiz. Kecilkan skop semakan.':'Additional evidence exceeded the result size limit. Narrow the scope to check it separately.';
  if(code==='capability_disconnected')return chinese?'这项查询的 AI 访问已关闭。':malay?'Akses AI untuk pertanyaan ini dimatikan.':'AI access for this query is disabled.';
  if(code==='period_scope_required')return chinese?'请确认您要查询的月份或日期范围。':malay?'Bulan atau julat tarikh yang mana?':'Which month or date range should I check?';
  if(code==='tool_arguments_invalid')return chinese?'所选筛选条件不适用于此数据。':malay?'Penapis ini tidak sah untuk sumber ini.':'These filters are not valid for this source.';

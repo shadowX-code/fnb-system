@@ -351,6 +351,14 @@ test('structured answers preserve multilingual text while reporting only bounded
   assert.throws(()=>answer(s,refs),err=>err.code==='provider_reply_invalid'&&JSON.stringify(err.diagnostic)===JSON.stringify({answer_field:field}));
 });
 
+test('compatibility field names cannot relabel management EBITDA as net profit',async()=>{
+ const f=fixture();
+ const out=await play('Analyze profitability at Friends Corner for January 2026.',n=>n===1?
+  read(n,finance,reported(friends.id)):final([facts('Net profit was MYR 41,000.',[1])]),{f});
+ assert.match(out.result.reply,/Management EBITDA/i);
+ assert.doesNotMatch(out.result.reply,/Net profit/i);
+});
+
 test('a follow-up offers the matched metric owner alongside requested supporting records',async()=>{
  const f=fixture();
  const history=async()=>({turns:[{state:'completed',evidence:{capability:sales,source:'sales_records',requested_scope:{month:'2026-01-01'},outlet:jymt}}]});
