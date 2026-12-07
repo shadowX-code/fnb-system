@@ -600,7 +600,9 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
      ...(withOutcome?{query_outcome:'UNSUPPORTED'}:{}),operation:id,operation_label:operation.label,
      parameters:queryTool(operation).parameters,description:operation.tool.description,
      validation:error.diagnostic?.validation||{reason:'invalid_combination'},
-     instruction:'Retry using the schema, operation description and validation fields. Preserve explicit supported filters. No business result or action was produced.'};
+     instruction:modelDriven&&error.diagnostic?.validation?.reason==='unexpected_field'?
+      'Retry with only these allowed argument names: '+Object.keys(queryTool(operation).parameters.properties).join(', ')+'. Keep the verified entity and period. No data was read.':
+      'Retry using the schema, operation description and validation fields. Preserve explicit supported filters. No business result or action was produced.'};
     throw error;
    }
   },
