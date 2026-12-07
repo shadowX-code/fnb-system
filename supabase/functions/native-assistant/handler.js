@@ -12,7 +12,7 @@ import {createGrokSession,grokReady,grokVoices} from './grokVoice.js';
 import {finishedGoodsRead} from '../_shared/factory/finishedGoodsRead.js';
 import {isQueryEnvelope} from '../_shared/assistant/queryDiscovery.js';
 import {createBusinessDispatcher,validateBusinessArguments,businessOperation,assistantQuery,businessToolIdentity,businessToolArgumentShape} from './business.js';
-import {failureOutcome} from './businessQuery.js';
+import {asksForAnalysis,failureOutcome} from './businessQuery.js';
 import {partialInvestigationReply} from './investigationEvidence.js';
 import {toolProgressKeys,toolRequestKey} from '../_shared/assistant/queryRecovery.js';
 import {realtimeModel,realtimeTranscriptionModel,realtimeReady,realtimeVoices,transcriptionPrompt,voiceInstructions} from './realtime.js';
@@ -182,7 +182,7 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
    const saved=await guardedTurn(voiceHistory(args));
    const hint=args.provider==='openai'&&args.step==='input'&&args.text&&saved?.voice_input_available
     ?business.voiceDiscoveryHint(args.text):null;
-   return hint?{...saved,read_discovery_hint:hint}:saved;
+   return hint?{...saved,read_discovery_hint:hint,...business.workspaceRead(args.text)?.name===hint?{read_discovery_required:true}:{}}:saved;
   }
   if(action==='realtime_tool'){
    let stage = 'authorization',turn,settlement,result;
@@ -229,7 +229,11 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
     const owner=evidence.capability||evidence.operation||identity.operation;
     const pending=outlets.length?business.supportingChecks?.([...saved,evidence],transcript,outlets)
      ?.filter(check=>check.operation===owner).map(check=>check.outlet_name).filter(Boolean):[];
-    result=pending?.length?{...evidence,remaining_requested_outlets:[...new Set(pending)],
+    const spoken=execution.modelDriven&&execution.scopeContext&&!saved.length&&!pending?.length&&evidence.query_outcome==='SUCCESS'&&
+     !asksForAnalysis(transcript)&&business.workspaceRead(transcript)?.name===evidence.capability&&
+     business.authoritativeSummary(evidence,transcript)&&await execution.scopeContext?.singleWorkspaceScope()
+      ?business.formatPartial(evidence.capability,evidence,transcript):null;
+    result=spoken?{...evidence,spoken_summary:spoken}:pending?.length?{...evidence,remaining_requested_outlets:[...new Set(pending)],
      scope_instruction:'This result only covers its shown filters. Check other explicitly requested scopes using their own filters.'}:evidence;
     return result;
    } catch(error) {

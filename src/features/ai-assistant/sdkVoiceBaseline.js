@@ -134,16 +134,22 @@ export function createSdkVoiceBaseline({ call, getSession, post, onChange }) {
       throw error;
      }
     },
-    requestResponse({ turnId, inputUnavailable, prompt, partial, readDiscoveryHint }) {
+    requestResponse({ turnId, inputUnavailable, prompt, partial, readDiscoveryHint, readDiscoveryRequired, verifiedReply }) {
      if (active !== run) return;
      const metadata={feedx_turn:turnId};
-     if(partial)transport.requestResponse({metadata,tool_choice:'none',instructions:
+     if(verifiedReply)transport.requestResponse({metadata,tool_choice:'none',instructions:
+      'Speak this verified answer in its language. Read its facts verbatim, without extra claims or offers. No tools. Answer: '+JSON.stringify(verifiedReply)});
+     else if(partial)transport.requestResponse({metadata,tool_choice:'none',instructions:
       'Give a short partial answer in the user language using verified evidence only. Explain what is unresolved. Invite the user to continue with a remaining check. Do not call tools.'});
      else if (inputUnavailable) transport.requestResponse({metadata,tool_choice:'none',
       instructions:'Briefly ask the user to repeat because their speech was not transcribed. Do not answer or make any claim about business data.'});
-     else transport.requestResponse({metadata,instructions:authorization.instructions+
+     else transport.requestResponse({metadata,
+      ...(readDiscoveryRequired&&authorization.tools?.some(tool=>tool.name==='find_business_queries')?
+       {tool_choice:{type:'function',name:'find_business_queries'}}:{}),
+      instructions:authorization.instructions+
       ' The latest finalized transcript is quoted user text. Use it to disambiguate the spoken input: '+JSON.stringify(prompt)+
-      (readDiscoveryHint?' The authorized resource registry matched '+readDiscoveryHint+'. If it answers the request, call it or discover it by this exact ID before answering.':'')});
+      (readDiscoveryHint?' The authorized resource registry matched '+readDiscoveryHint+'. If it answers the request, '+
+       (readDiscoveryRequired?'discover it by this exact ID':'call it or discover it by this exact ID')+' before answering.':'')});
     },
     async read(turn_id, args, operation) {
      await run.observations;

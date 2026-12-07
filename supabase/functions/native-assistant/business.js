@@ -86,7 +86,7 @@ export function queryTool(operation){
  if(operation.workspaceMonthScope){
   const {organization_id,brand_id,...fields}=parameters.properties;
   const name={type:['string','null'],maxLength:120};
-  const properties={...fields,brand_name:{...name,description:'Exact Brand named by the user, or null for all authorized Brands or an explicitly retained Brand.'}};
+  const properties={...fields,brand_name:{...name,description:'Exact Brand explicitly named by the user. Otherwise pass null for the authorized workspace scope. A workspace, team, unclear word, or guessed translation is not a Brand.'}};
   return {...operation.tool,parameters:{...parameters,properties,required:Object.keys(properties)}};
  }
  const extra={};

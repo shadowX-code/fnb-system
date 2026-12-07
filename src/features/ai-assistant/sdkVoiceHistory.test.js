@@ -336,3 +336,21 @@ test('a Voice budget stop requests one synthesis and the next utterance starts f
  assert(writes.some(row=>row.step==='complete'&&row.text==='Verified partial. Ask to continue.'));
  assert.equal(reads,2);
 });
+
+test('a verified spoken result keeps its current-transcript discovery and concludes once',async()=>{
+ const responses=[];
+ const history=createSdkVoiceHistory({id:()=> 'turn',state(){},trace(){},
+  write:async(_id,step)=>step==='input'?{read_discovery_hint:'read_example',read_discovery_required:true}:undefined,
+  read:async()=>({query_outcome:'SUCCESS',spoken_summary:'Verified zero items.'}),
+  requestResponse:request=>responses.push(request)});
+ history.resume('Check the workspace.');
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(responses[0].readDiscoveryRequired,true);
+ history.receive({type:'response.created',response:{id:'tool'}});
+ const complete=await history.tool({},'tool','read_example');
+ history.conclude(complete.conclude);
+ history.conclude(complete.conclude);
+ assert.deepEqual(responses[1],{turnId:'turn',verifiedReply:'Verified zero items.'});
+ assert.equal(responses.length,2);
+ await history.close();
+});

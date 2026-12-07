@@ -118,7 +118,9 @@ test('Voice can find a named review workspace through the saved transcript after
  assert.deepEqual(createBusinessDispatcher({config,access}).voiceTools().map(tool=>tool.name),['find_business_queries','run_business_query']);
  for(const prompt of ['可以帮我检查看目前在 marketing 那里有什么 content planning 是需要我 review 的吗？',input.text]){
   input.text=prompt;
-  assert.equal((await dispatch(input,deps)).read_discovery_hint,planner);
+  const saved=await dispatch(input,deps);
+  assert.equal(saved.read_discovery_hint,planner);
+  assert.equal(saved.read_discovery_required,true);
   const result=await lookup();
   assert(result.operations.some(row=>row.operation===planner));
   assert.equal(result.search_origin,'user_turn');

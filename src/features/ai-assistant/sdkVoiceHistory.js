@@ -88,7 +88,8 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
     void saved.then(result=>{
      turn.settleInput();
      if(requestResponse)openResponse(turn,{prompt:turn.prompt,inputUnavailable:!turn.prompt,
-      ...(result?.read_discovery_hint?{readDiscoveryHint:result.read_discovery_hint}:{})});
+      ...(result?.read_discovery_hint?{readDiscoveryHint:result.read_discovery_hint}:{}),
+      ...(result?.read_discovery_required?{readDiscoveryRequired:true}:{})});
     },()=>{
      turn.settleInput();
      if(requestResponse)openResponse(turn,{inputUnavailable:true});
@@ -175,6 +176,10 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
      cached||await read(turn.id,args,operation);
     if (!ownsTurn()) return { stale: true };
     turn.recovery.after(operation,args,result);
+    if(result.spoken_summary){
+     turn.verifiedReply=result.spoken_summary;
+     return {result,conclude:turn.id};
+    }
     if(result.execution_limit){
      turn.partial=result.partial_reply;
      return {result,conclude:turn.id};
@@ -212,7 +217,7 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
   conclude(turnId){
    if(current?.id!==turnId||current.finished||current.concluding)return;
    current.concluding=true;
-   requestResponse({turnId,partial:true});
+   requestResponse(current.verifiedReply?{turnId,verifiedReply:current.verifiedReply}:{turnId,partial:true});
   },
   pending(){return current&&!current.finished?{prompt:current.prompt,concluding:current.concluding,resumed:current.resumed}:null;},
   resume(prompt){
