@@ -73,7 +73,7 @@ const permit = { value: "director_general_permit", label: "Director General perm
 const legalBases = {
   salary_advance: [{ value: "interest_free_advance", label: "Interest-free wage advance under section 22" }],
   staff_loan_repayment: [written, permit, { value: "registered_cooperative_loan", label: "Registered co-operative loan" }],
-  other_authorized_deduction: [permit, { value: "employer_overpayment", label: "Employer wage overpayment (previous three months)" }],
+  other_authorized_deduction: [permit],
 };
 
 export function deductionSaveReason(reason, authorization, entityId) {
@@ -83,8 +83,7 @@ export function deductionSaveReason(reason, authorization, entityId) {
 }
 
 function RecordDeductionEvidence({ component, amount, recurring, onRecord, onClose }) {
-  const basisOptions = (legalBases[component.code] || [written])
-    .filter(option => !recurring || option.value !== "employer_overpayment");
+  const basisOptions = legalBases[component.code] || [written];
   const [basis, setBasis] = useState(basisOptions.length === 1 ? basisOptions[0].value : "");
   const [proof, setProof] = useState({});
   const permitBasis = basis === permit.value;
@@ -92,11 +91,10 @@ function RecordDeductionEvidence({ component, amount, recurring, onRecord, onClo
   const needsRequest = basis === written.value || basis === "registered_cooperative_loan"
     || (permitBasis && proof.permit_requires_request === "yes");
   const hostel = component.code === "hostel_deduction";
-  const overpayment = basis === "employer_overpayment";
   const valid = basis && proof.confirmed && Number(amount) > 0
     && (!needsPermission || proof.permission?.trim()) && (!needsRequest || proof.request?.trim())
     && (!permitBasis || proof.permit_requires_request)
-    && (!hostel || proof.certificate?.trim()) && (!overpayment || proof.overpaid_on);
+    && (!hostel || proof.certificate?.trim());
   const change = (key, value) => setProof(previous => ({ ...previous, [key]: value }));
   const referenceField = (key, label, required = true) => <AdminFormField label={label} required={required}>
     <input className="control" value={proof[key] || ""} onChange={event => change(key, event.target.value)} />
@@ -108,8 +106,7 @@ function RecordDeductionEvidence({ component, amount, recurring, onRecord, onClo
     if (needsRequest) evidence.request = proof.request.trim();
     if (permitBasis) evidence.permit_requires_request = proof.permit_requires_request === "yes";
     if (hostel) evidence.certificate = proof.certificate.trim();
-    if (overpayment) evidence.overpaid_on = proof.overpaid_on;
-    if (!overpayment && proof.authorization_through) evidence.authorization_through = proof.authorization_through;
+    if (proof.authorization_through) evidence.authorization_through = proof.authorization_through;
     onRecord(evidence);
   };
   return <Modal title="Record supporting evidence" onClose={onClose}
@@ -120,23 +117,19 @@ function RecordDeductionEvidence({ component, amount, recurring, onRecord, onClo
         options={basisOptions} onChange={value => { setBasis(value); setProof({}); }} />
         : <p className="text-sm text-text-secondary">{basisOptions[0].label}</p>}
       {basis && <>
-        {referenceField("record", overpayment ? "Original payroll payment reference"
-          : basis === "interest_free_advance" ? "Wage advance record reference" : "Charge or obligation reference", false)}
-        {overpayment && <DatePickerField label="Date wages were overpaid" required
-          value={proof.overpaid_on || ""} onChange={value => change("overpaid_on", value)} />}
+        {referenceField("record", basis === "interest_free_advance" ? "Wage advance record reference" : "Charge or obligation reference", false)}
         {needsPermission && referenceField("permission", "Prior Labour Department permission reference")}
         {permitBasis && <SelectField label="Does the permit require a written employee request?" required
           value={proof.permit_requires_request || ""} onChange={value => change("permit_requires_request", value)}
           options={[{ value: "yes", label: "Yes" }, { value: "no", label: "No" }]} />}
         {needsRequest && referenceField("request", "Employee written request reference")}
         {hostel && referenceField("certificate", "Accommodation certificate reference")}
-        {!overpayment && <DatePickerField label="Documented repeat coverage through (optional)"
-          value={proof.authorization_through || ""} onChange={value => change("authorization_through", value)} />}
+        <DatePickerField label="Documented repeat coverage through (optional)"
+          value={proof.authorization_through || ""} onChange={value => change("authorization_through", value)} />
         <label className="flex items-start gap-2 text-sm">
           <input className="mt-1" type="checkbox" checked={Boolean(proof.confirmed)}
             onChange={event => change("confirmed", event.target.checked)} />
-          <span>{overpayment ? "I verified the employer’s payroll error and that this amount is still owed."
-            : "I verified the original evidence and any conditions for this deduction."}{" "}
+          <span>I verified the original evidence and any conditions for this deduction.{" "}
             {recurring ? "The documents cover this recurring amount for each applicable pay period." : "The amount is authorized for this deduction."}</span>
         </label>
       </>}

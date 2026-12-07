@@ -12,6 +12,11 @@ declare
   allowance uuid;
   advance uuid;
   purchase uuid;
+  other uuid;
+  overpayment uuid:=gen_random_uuid();
+  replacement uuid:=gen_random_uuid();
+  overpayment_result jsonb;
+  phase_baseline jsonb;
   ordinary_id uuid:=gen_random_uuid();
   result jsonb;
   before_leave jsonb;
@@ -68,6 +73,46 @@ begin
     perform public.payroll_recurring_adjust(profile,purchase,'2026-05-01',25,true,'Staff Purchase without permission');
     raise exception 'Unverified Staff Purchase was accepted';
   exception when invalid_parameter_value then null; end;
+
+  select id into strict other from public.payroll_component_definitions where code='other_authorized_deduction';
+  perform public.payroll_employee_recalculate(run,worker);
+  phase_baseline:=public.payroll_statutory_project(run,worker);
+  begin
+    perform public.payroll_draft_adjustment_save(gen_random_uuid(),run,worker,'add',null,other,751,'QA ordinary words and no lawful basis');
+    raise exception 'Unclassified Other Deduction was accepted';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.payroll_draft_adjustment_save(gen_random_uuid(),run,worker,'add',null,other,751,'QA stale payment','2025-12-31'::date);
+    raise exception 'Out-of-window wage overpayment was accepted';
+  exception when invalid_parameter_value then null; end;
+  assert public.payroll_draft_adjustment_save(overpayment,run,worker,'add',null,other,751,
+    'QA prior employer overpayment. Unpaid leave is only documentation.',date '2026-03-20')=overpayment;
+  assert public.payroll_draft_adjustment_save(overpayment,run,worker,'add',null,other,751,
+    'QA prior employer overpayment. Unpaid leave is only documentation.',date '2026-03-20')=overpayment;
+  assert exists(select 1 from public.payroll_run_component_adjustments where id=overpayment and actor_employee_id=actor
+    and feedx_integrations.payroll_deduction_evidence(reason)->>'reference_source'='payroll_internal');
+  begin
+    perform public.payroll_draft_adjustment_save(gen_random_uuid(),run,worker,'add',null,other,751,
+      'Payroll deduction '||jsonb_build_object('legal_basis','employer_overpayment','confirmed',true,
+       'employer',entity,'limit',751,'overpaid_on','2026-03-20','record','QA external reference','reason','QA duplicate')::text);
+    raise exception 'Same dated payment was accepted with a different reference';
+  exception when invalid_parameter_value then null; end;
+  perform public.payroll_employee_recalculate(run,worker);
+  overpayment_result:=public.payroll_statutory_project(run,worker);
+  assert (overpayment_result->>'net_pay')::numeric=(phase_baseline->>'net_pay')::numeric-751;
+  assert overpayment_result->'lines'=phase_baseline->'lines';
+  assert overpayment_result->>'gross_earnings'=phase_baseline->>'gross_earnings';
+  assert public.payroll_draft_payslip_read(run,worker)->'deductions' @> '[{"label":"Other Authorized Deduction","amount":751}]';
+  assert jsonb_array_length(public.payroll_run_summary_read(run)->'changed_rows')=1;
+  assert public.payroll_draft_adjustment_save(replacement,run,worker,'edit',overpayment,other,725,
+    'QA corrected amount still owed',date '2026-03-20')=replacement;
+  perform public.payroll_employee_recalculate(run,worker);
+  assert (public.payroll_statutory_project(run,worker)->>'net_pay')::numeric=(phase_baseline->>'net_pay')::numeric-725;
+  perform public.payroll_draft_adjustment_save(gen_random_uuid(),run,worker,'remove',replacement,null,null,'QA remove overpayment');
+  perform public.payroll_employee_recalculate(run,worker);
+  assert public.payroll_statutory_project(run,worker)->>'net_pay'=phase_baseline->>'net_pay';
+  perform set_config('feedx.qa_other_deduction_result',jsonb_build_object('amount',751,'net_before',phase_baseline->>'net_pay',
+    'net_after',overpayment_result->>'net_pay','gross',phase_baseline->>'gross_earnings','payslip',true,'edit_and_removal',true)::text,true);
 
   assert not exists(select 1 from public.crew_leave_requests where employee_id=worker);
   assert not exists(select 1 from public.crew_approved_leaves where employee_id=worker);

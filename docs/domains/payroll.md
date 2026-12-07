@@ -662,8 +662,10 @@ transaction reference, reviewer and timestamp automatically.
   under section 24(4)(d). Employer-provided hostel rental follows section
   24(4)(e) and needs the accommodation certificate and applicable charge limit.
 - Other Deduction supports a verified employer-error wage overpayment under
-  section 24(2)(a) as a one-off deduction. The source payment must fall within the
-  previous three wage months and cannot be deducted twice. Other permit-based
+  section 24(2)(a) as a one-off deduction. Choose Other Deduction — Wage overpayment, enter the
+  original wage payment date and save. The date must fall within the previous
+  three wage months, and the same payment cannot be deducted twice. The save
+  records the operator confirmation and generates the reference. Other permit-based
   charges use a purpose-specific section 24(7) permit and a written request
   when that permit requires one.
 

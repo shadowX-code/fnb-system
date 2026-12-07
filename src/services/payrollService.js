@@ -195,7 +195,7 @@ export const payrollService = {
     p_action: input.action || "add", p_adjustment_id: input.adjustmentId || null,
     p_component_id: input.componentId || null, p_amount: input.amount === "" ? null : Number(input.amount),
     p_remark: input.reason || null,
-    ...(input.authorizationId ? { p_authorization_id: input.authorizationId } : {}),
+    ...(input.overpaidOn ? { p_overpaid_on: input.overpaidOn } : input.authorizationId ? { p_authorization_id: input.authorizationId } : {}),
   }),
   readFinalizedRecord: (runId) => command("payroll_finalized_record_read", { p_run_id: runId }),
   readRunEntry: (runId) => command("payroll_run_entry_read", { p_run_id: runId }),
