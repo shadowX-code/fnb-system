@@ -1,5 +1,5 @@
 import {AssistantError} from '../_shared/assistantError.js';
-import {entityKey,namedOutlets,outletDirectory,readBrandContext} from '../_shared/assistant/entityResolution.js';
+import {entityKey,namedOutlets,outletDirectory,readBrandContext,resolveOutlet} from '../_shared/assistant/entityResolution.js';
 import {malaysiaPeriod} from '../_shared/restaurant/assistantBusinessPeriod.js';
 import {correctedOutletWording,outcomeFor} from './businessQuery.js';
 
@@ -8,13 +8,14 @@ export const isScopeFollowUp=prompt=>reference.test(prompt||'');
 const populationPhrase=/\b(?:(?:company|business|organisation|organization|enterprise)[- ]wide|across (?:all |the |our )?(?:business|company|departments|organisation|organization|teams|functions)|(?:entire|whole) (?:business|company|organisation|organization))\b|全公司/iu;
 export const companyScope=prompt=>populationPhrase.test(prompt);
 const allOutlets=/\b(?:all|every|across)\s+(?:authorized\s+|my\s+|the\s+)*(?:outlets|branches)\b|所有门店|所有門店|semua cawangan/iu;
-const relative=/\b(?:this|current|last|previous) (?:calendar )?(?:month|year)\b|\bbulan (?:ini|lepas)\b|\btahun (?:ini|lepas)\b|本月|上[个個]?月|[这這][个個]?月|今年|去年|本年|上年/giu;
+const relative=/\b(?:this|current|last|previous) (?:calendar )?(?:month|year)\b|\bbulan (?:ini|lepas)\b|\btahun (?:ini|lepas)\b|本月|上[个個]?月|[这這][个個]?月|[这這][个個]?年|今年|去年|本年|上年/giu;
 const monthNames='january|januari|jan|february|februari|feb|march|mac|mar|april|apr|may|mei|june|jun|july|julai|jul|august|ogos|aug|september|sept|sep|october|oktober|oct|november|nov|december|disember|dec';
 const months=Object.fromEntries(['jan januari','feb februari','mar mac','apr','may mei','jun','jul','aug ogo','sep','oct okt','nov','dec dis'].flatMap((names,i)=>names.split(' ').map(name=>[name,i+1])));
 const dateParts=(year,month,day)=>[year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
 const period=(year,month)=>month?{year,month,from:dateParts(year,month,1),to:dateParts(year,month,new Date(Date.UTC(year,month,0)).getUTCDate())}:{year,from:dateParts(year,1,1),to:dateParts(year,12,31)};
 const unique=(items,key)=>[...new Map(items.map(item=>[key(item),item])).values()];
 const scopeChange=/\b(?:switch to|change (?:the |my )?(?:outlet|brand|organization|period)|i meant|instead|different (?:outlet|brand|month|period))\b|更正|改[为為]|换成|換成|maksud saya/iu;
+export const isScopeCorrection=prompt=>scopeChange.test(prompt)||correctedOutletWording(prompt)!==String(prompt||'').trim();
 const whole=(utterance,value)=>Boolean(value&&(' '+entityKey(utterance)+' ').includes(' '+entityKey(value)+' '));
 const unsupportedWindow=/\b(?:q[1-4]|quarter|weeks?|year to date|ytd)\b|季度|suku/iu;
 const comparison=/\b(?:compar\w*|versus|vs|between|prior\s+and|current\s+and|bandingkan)\b|对比|對比|比较|比較/iu;
@@ -70,6 +71,21 @@ function evidencePeriod(evidence){
  if(raw.from&&raw.to)return {from:raw.from,to:raw.to,year:Number(raw.from.slice(0,4))};
  if(Number.isInteger(raw.year))return period(raw.year);
  return null;
+}
+
+export function scopeConflict(field,expected){
+ throw new AssistantError('scope_conflict',409,{scope_conflict:{field,expected}});
+}
+
+function requestPeriod(args,operation){
+ if(operation.calendarMonthArgument&&args[operation.calendarMonthArgument])
+  return evidencePeriod({requested_scope:{month:args[operation.calendarMonthArgument]}});
+ return evidencePeriod({requested_scope:args});
+}
+
+function assertPeriod(proposed,expected){
+ if(proposed&&expected&&(proposed.from!==expected.from||proposed.to!==expected.to))
+  scopeConflict('period',{from:expected.from,to:expected.to});
 }
 
 function referencedMonth(prompt,evidence,base){
@@ -183,7 +199,17 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
  // time window only when the company review itself refers to that window.
  const populationReview=companyScope(wording)&&!/\b(?:(?:same|that|previous|earlier) (?:month|period|year|quarter|week|window)|continue|as before|follow[- ]?up)\b/iu.test(wording);
  let saved,outlets,brands;
- const prior=()=>saved??=Promise.resolve(history?.()).then(snapshot=>populationReview?null:previousScope(snapshot,wording,follow));
+ const correction=isScopeCorrection(prompt);
+ const sameEntity=/\b(?:same|that) (?:outlet|branch|brand|organization)\b|同一(?:家|门店|門店|品牌)|cawangan yang sama/iu.test(prompt);
+ const prior=()=>saved??=Promise.resolve(history?.()).then(snapshot=>{
+  if(populationReview||correction&&!sameEntity)return null;
+  const previous=previousScope(snapshot,wording,follow);
+  return correction&&previous?{...previous,periods:[],single:null,measure:null}:previous;
+ });
+ const priorRequestedPeriods=async()=>{
+  const preceding=(await history?.())?.turns?.at(-1);
+  return preceding?.scope_withheld||!preceding?.prompt?[]:explicitPeriods(preceding.prompt,null,now);
+ };
  const outletRows=()=>outlets??=outletDirectory(caller,signal);
  const brandContext=()=>brands??=readBrandContext(caller,signal,{organizationNames:true});
  const describe=async()=>{
@@ -195,6 +221,41 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
  };
  return {
   describe,
+  // Voice keeps model filters. Resolve aliases only to the same canonical
+  // identity, and reject contradictions with explicitly stated scope.
+  async validate(operation,args){
+   const result={...args},resolved={};
+   const fields=operation.tool.parameters.properties;
+   if(fields.outlet_id&&(args.outlet_id||args.outlet_name)){
+    const outlet=await resolveOutlet(caller,args,signal);
+    if(!outlet)throw new AssistantError('entity_unresolved',409);
+    const named=namedOutlets(await outletRows(),wording);
+    if(args.outlet_id&&args.outlet_id!==outlet.id||named.length&&!named.some(row=>row.id===outlet.id))
+     scopeConflict('outlet',named.length===1?{outlet_name:named[0].name}:{});
+    result.outlet_id=outlet.id;
+    if(supports(fields,'outlet_name'))result.outlet_name=null;
+    else delete result.outlet_name;
+    resolved.outlet=outlet;
+   }
+   if(fields.brand_id||fields.organization_id){
+    const directory=await brandContext();
+    const brands=namedBrands(directory.brands,wording);
+    const organization=directory.organizations.find(row=>whole(wording,row.id)||whole(wording,row.name));
+    if(brands.length===1&&args.brand_id&&args.brand_id!==brands[0].id)
+     scopeConflict('brand',{brand_name:brands[0].name});
+    if(organization&&args.organization_id&&args.organization_id!==organization.id)
+     scopeConflict('organization',{organization_name:organization.name});
+   }
+   const proposed=requestPeriod(result,operation);
+   let expected=explicitPeriods(wording,null,now);
+   if(!expected.length&&correction)expected=await priorRequestedPeriods();
+   if(proposed&&expected.length===1&&!expected[0].date)assertPeriod(proposed,expected[0]);
+   if(proposed&&expected.length===2&&expected.every(row=>row.date)&&fields.from&&fields.to)
+    assertPeriod(proposed,{from:expected[0].date,to:expected[1].date});
+   if(proposed)resolved.period=proposed;
+   if(result.measure!=null)resolved.measure=result.measure;
+   return {args:result,resolved};
+  },
   // Required single-month contracts cannot establish a year. Offer them
   // again after a result supplies an authorized month for a drill-down.
   permitsInitialRead(operation){
@@ -217,10 +278,16 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    const properties=operation.tool.parameters.properties;
    const result={...args};
    const current=currentEvidence.length?previousScope({turns:[{evidence:{items:currentEvidence}}]},text):null;
-   const retained=await prior();
+   const retained=follow?await prior():null;
    const scope=adaptive&&current?.periods.length===1&&(current?.outlets.length===1||!properties.outlet_id)?current:
     current?.owner&&!retained?current:retained;
-   if(adaptive&&!preset&&operation.bindNamedScope)Object.assign(result,await operation.bindNamedScope(caller,text,signal));
+   if(adaptive&&!preset&&operation.bindNamedScope){
+    const binding=await operation.bindNamedScope(caller,text,signal);
+    for(const [field,value] of Object.entries(binding||{})){
+     if(result[field]!=null&&result[field]!==value)scopeConflict(field,{});
+    }
+    Object.assign(result,binding);
+   }
    if(adaptive&&!preset&&operation.populationSummary&&(populationReview||freshPopulation||!follow&&/\b(?:group(?:ed)? by|rank|most common)\b/iu.test(text)&&!scopeChange.test(text))){
     // An unrelated prior topic or an invented filter cannot narrow a population review.
     for(const key of operation.populationFilters||[])if(!whole(text.replace(populationPhrase,' '),String(result[key]||'').replaceAll('_',' ')))result[key]=null;
@@ -235,8 +302,9 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     const directory=await outletRows();
     const named=namedOutlets(directory,text);
     const priorOutlets=scope?.outlets.filter(prev=>directory.some(row=>row.id===prev.id))||[];
-    const proposed=directory.find(row=>row.id===result.outlet_id||
-     result.outlet_name&&[row.name,row.code].some(value=>entityKey(value)===entityKey(result.outlet_name)));
+    const proposed=directory.find(row=>result.outlet_name?
+     [row.name,row.code].some(value=>entityKey(value)===entityKey(result.outlet_name)):row.id===result.outlet_id);
+    if(correction&&result.outlet_name&&!proposed&&!named.length)throw new AssistantError('entity_scope_required',409);
     const chosen=named.length===1?named[0]:named.find(row=>row.id===proposed?.id)||
      (!named.length&&proposed&&whole(text,proposed.id)?proposed:null);
     if(!proposed&&result.outlet_name&&whole(text,result.outlet_name)&&named.length)
@@ -266,6 +334,8 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
      resolved.outlet=proposed;
     }else if(chosen||!named.length&&!changed&&priorOutlets.length===1){
      const outlet=chosen||priorOutlets[0];
+     if((result.outlet_id&&result.outlet_id!==outlet.id)||(proposed&&proposed.id!==outlet.id))
+      scopeConflict('outlet',{outlet_name:outlet.name});
      result.outlet_id=outlet.id;
      if(supports(properties,'outlet_name'))result.outlet_name=null;
      else delete result.outlet_name;
@@ -274,6 +344,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
      throw new AssistantError('entity_scope_required',409);
     }else if(result.outlet_id||result.outlet_name){
      // An exact current utterance name still goes through the owning resolver.
+     if(correction&&!proposed)throw new AssistantError('entity_scope_required',409);
      if(!result.outlet_name||!whole(text,result.outlet_name))throw new AssistantError('entity_unresolved',409);
     }else if(!allOutlets.test(text)&&!(hasPlan&&result.outlet_scope==='each_outlet')&&operation.kind==='READ'){
      throw new AssistantError('entity_scope_required',409);
@@ -289,6 +360,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
      (!named.length&&!explicitOrg&&!explicitBrand&&!scopeChange.test(text)&&scope?.brands.length===1?directory.brands.find(row=>row.id===scope.brands[0].id):null);
     if(properties.brand_id){
      if(!brand||explicitOrg&&brand.organization_id!==explicitOrg.id)throw new AssistantError(named.length>1?'entity_ambiguous':'entity_unresolved',409);
+     if(result.brand_id&&result.brand_id!==brand.id)scopeConflict('brand',{brand_name:brand.name});
      result.brand_id=brand.id;
      if(supports(properties,'brand_name'))result.brand_name=null;
      else delete result.brand_name;
@@ -298,6 +370,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
      const organization=explicitOrg?.id||brand?.organization_id||
       (!scopeChange.test(text)&&scope?.organizations.length===1&&directory.organizations.some(row=>row.id===scope.organizations[0].id)?scope.organizations[0].id:null);
      if(!organization)throw new AssistantError('entity_scope_required',409);
+     if(result.organization_id&&result.organization_id!==organization)scopeConflict('organization',{});
      result.organization_id=organization;
      resolved.organization_id=organization;
     }
@@ -345,7 +418,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
      /\b(?:current|latest|most recent|monthly|by month|each month)\b|按月|逐月|bulanan/iu.test(text);
     const recent=adaptive&&!explicit.length&&!follow&&/\b(?:recent|recently|most recent)\b|近期|最近|terkini/iu.test(text);
     const latest=recent?malaysiaPeriod('previous_month',now):null;
-    const available=explicit.length?explicit:latest?[{...latest,month:Number(latest.from.slice(5,7)),basis:'last completed calendar month'}]:inferredCurrentYear?[malaysiaPeriod('year',now)]:scope?.periods||[];
+    const available=explicit.length?explicit:correction?await priorRequestedPeriods():latest?[{...latest,month:Number(latest.from.slice(5,7)),basis:'last completed calendar month'}]:inferredCurrentYear?[malaysiaPeriod('year',now)]:scope?.periods||[];
     let selected=available.length===1?available[0]:null;
     if(adaptive&&explicitMonths.length===2&&!dateRange.length&&!properties.compare_month){
      selected=explicitMonths.find(p=>result.month===p.from||result.month===p.month&&result.year===p.year||
@@ -384,7 +457,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
       if(!selected.month&&!annualField&&(!operation.annualMode||result.mode!==operation.annualMode))
        throw new AssistantError('period_scope_required',409);
       if(selected.month&&!comparison.test(text)&&result.mode?.endsWith('_year')&&properties.mode?.enum?.includes('supplier_month'))
-       result.mode='supplier_month';
+       scopeConflict('period',{from:selected.from,to:selected.to});
       result.month=annualField?null:selected.month?selected.from:dateParts(selected.year,1,1);
      }
      if(properties.from&&properties.to){result.from=selected.from;result.to=selected.to;}
@@ -396,8 +469,11 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
      throw new AssistantError('period_scope_required',409);
     }
    }
-   if(!preset&&scope?.owner===operation.id&&scope.measure&&properties.measure&&
-    !operation.explicitMeasure?.(text)&&!whole(text,String(result.measure||'').replaceAll('_',' ')))result.measure=scope.measure;
+   if(!preset&&resolved.period&&resolved.period.from&&resolved.period.to&&
+    // Four dates allow intentional reads of each individually requested window.
+    explicit.length<=2)assertPeriod(requestPeriod(args,operation),resolved.period);
+   if(!preset&&scope?.owner===operation.id&&scope.measure&&properties.measure&&result.measure==null&&
+    !operation.explicitMeasure?.(text))result.measure=scope.measure;
    if(adaptive&&!preset&&follow&&!scopeChange.test(text)&&scope?.single?.capability===operation.id&&operation.followUpArguments)
     Object.assign(result,operation.followUpArguments(scope.single,text));
    if(adaptive&&!preset&&operation.boundArguments)Object.assign(result,operation.boundArguments(result,text,resolved));

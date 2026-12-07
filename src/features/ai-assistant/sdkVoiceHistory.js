@@ -1,6 +1,8 @@
 import {createQueryRecovery} from '../../../supabase/functions/_shared/assistant/queryRecovery.js';
 
 const toolFailureReasons = {
+ scope_conflict: 'The tool arguments conflict with the requested business scope.',
+ period_scope_required: 'This read requires a supported reporting period.',
  business_read_denied: 'Current user permissions or scope deny this read.',
  factory_read_denied: 'Current user permissions or scope deny this read.',
  capability_disconnected: 'AI access for this capability is disabled.',
@@ -64,7 +66,7 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
    finish(current, 'interrupted', '', 'provider_cancelled');
   if (type === 'input_audio_buffer.committed' && item_id && !inputs.has(item_id)) {
    if(requestResponse && current && !current.responseRequested)finish(current, 'interrupted', '', 'provider_cancelled');
-   current = { id: id(), number: inputs.size + 1, recovery:createQueryRecovery() };
+   current = { id: id(), number: inputs.size + 1, recovery:createQueryRecovery({modelDriven:true}) };
    current.inputReady = new Promise(resolve => { current.settleInput = resolve; });
    inputs.set(item_id, current);
    activity({ turn_id: current.id, phase: 'processing' });
@@ -81,9 +83,9 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
     turn.inputHandled=true;
     turn.prompt=transcript?.trim()?transcript.slice(0,2000):undefined;
     const saved=transcript?.trim()?save(turn,'input',transcript.slice(0,2000)):Promise.resolve();
-    void saved.then(result=>{
+    void saved.then(()=>{
      turn.settleInput();
-     if(requestResponse)openResponse(turn,{forceDiscovery:result?.force_business_discovery===true,inputUnavailable:!transcript?.trim()});
+     if(requestResponse)openResponse(turn,{inputUnavailable:!transcript?.trim()});
     },()=>{
      turn.settleInput();
      if(requestResponse)openResponse(turn,{inputUnavailable:true});
@@ -134,11 +136,6 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
    finish(turn, incomplete ? 'unfinished' : 'failed', text, reason, owner);
    return;
   }
-  if(turn.unresolvedDiscovery&&!/[?？]\s*$/u.test(text)){
-   trace('business_discovery_incomplete',turn.number,owner.number);
-   finish(turn,'unfinished',text,'provider_incomplete',owner);
-   return;
-  }
   finish(turn, text ? 'complete' : 'unavailable', text, text ? 'provider_completed' : 'missing_assistant_transcript', owner);
  }
 
@@ -168,8 +165,6 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
     const result = turn.recovery.before(operation,args) || await read(turn.id, args, operation);
     if (!ownsTurn()) return { stale: true };
     turn.recovery.after(operation,args,result);
-    if(result.discovery_only)turn.unresolvedDiscovery=['read','refine_search','select_match','confirm_scope'].includes(result.next_step?.kind);
-    else if(result.query_outcome&&result.error!=='discovery_unresolved')turn.unresolvedDiscovery=false;
     activity({ ...tool, label: result.operation_label, phase: result.error || result.no_evidence ? 'failed' : 'complete' });
     trace('business_tool_finished', turn.number, owner.number, result.error || (result.discovery_only ? 'discovery' : 'returned'));
     return { result, ...includePrompt&&turn.prompt?{prompt:turn.prompt}:{} };
@@ -186,11 +181,12 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
      : toolFailureReasons[code] || 'The tool request did not finish successfully.';
     const instruction=code==='tool_not_allowed'&&operation==='run_business_query'
      ? 'Discover the intended domain with find_business_queries and use a returned operation ID and schema. No business read occurred.'
-     : 'Briefly explain the actual failure in the user’s language. Do not switch domains, invent evidence, or retry automatically.';
+     : denied?'Explain the permission limitation. Do not retry this denied read.':
+      'Use an authorized source or correct the arguments and retry if useful. Clarify only if the requested scope cannot be verified.';
     const result={ error:code,operation:capability,operation_label:label,reason,
-     query_outcome:error.diagnostic?.query_outcome||(denied?'UNAUTHORIZED':'EXECUTION_ERROR'),no_evidence:true,instruction };
+     query_outcome:error.diagnostic?.query_outcome||(denied?'UNAUTHORIZED':'EXECUTION_ERROR'),no_evidence:true,instruction,
+     ...(error.diagnostic?.scope_conflict?{scope_conflict:error.diagnostic.scope_conflict}:{}) };
     turn.recovery.after(operation,args,result);
-    turn.unresolvedDiscovery=false;
     return {result};
    } finally {
     turn.toolPending = false;

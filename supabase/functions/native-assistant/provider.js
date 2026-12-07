@@ -1,6 +1,6 @@
 import {analysisStrategy,compactResult,depthLimits,objectiveText,observation,signature,topicBrief} from './analysisStrategy.js';
 import {createAdaptiveInvestigation,investigationRead,normalizeDecision,investigationDiscovery,investigationInstructions,investigationLimits,investigationOutput,investigationTool,priorInvestigationEvidence} from './adaptiveInvestigation.js';
-import {isScopeFollowUp} from './investigationScope.js';
+import {isScopeCorrection,isScopeFollowUp} from './investigationScope.js';
 import {citedExcerpts,evidenceStatus,investigationRecord,partialInvestigationReply,reportConclusion} from './investigationEvidence.js';
 import {answerStyle,businessResultForAnswer,exposesExecution,presentationText} from '../_shared/assistant/answerComposition.js';
 import {asksWorkflow} from '../_shared/assistant/workflowGuidance.js';
@@ -65,6 +65,9 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
  const scopeHint=scopeContext&&await scopeContext.describe();
  const workflow=claim.kind==='turn'&&asksWorkflow(claim.prompt);
  const followUp=Boolean(scopeHint&&(isScopeFollowUp(claim.prompt)||/^Continue investigation\s*·/iu.test(original)));
+ const correcting=scopeContext&&isScopeCorrection(claim.prompt);
+ const earlierRequests=correcting?(await history?.())?.turns?.slice(-4)
+  .filter(turn=>!turn.scope_withheld&&turn.prompt).map(turn=>turn.prompt)||[]:[];
  const depth=analysisStrategy(original,followUp||adaptive&&/\b(?:the|that) same (?:outlet|brand|period|month|year)\b/iu.test(claim.prompt));
  const limits=depthLimits[depth];
  const analytical=claim.kind==='turn'&&(asksForAnalysis(claim.prompt)||adaptive&&depth!=='quick');
@@ -92,7 +95,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   contextual=Boolean(prior&&(prior.capability===plan?.operation||goal?.some(step=>step.operation===prior.capability)));
  }
  if(sourceTurn&&!recall)previous=contextual?previous.slice(-2):[];
- const current={role:'user',content:claim.prompt};
+ const current={role:'user',content:earlierRequests.length?
+  JSON.stringify({prior_user_requests:earlierRequests,latest_user_correction:claim.prompt}):claim.prompt};
  const exchanges=[], discoveryOutputs=[];
  const excluded=business?.excludedForPrompt?.(claim.prompt)||new Set();
  const configuredTools=(business?.tools||[]).filter(tool=>!excluded.has(tool.name)&&(!measured||
@@ -415,8 +419,9 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     }catch(error){
      if(controller.signal.aborted)throw error;
      await onTool?.('failed');
-     if(!['business_read_denied','business_read_unavailable','capability_disconnected','factory_read_denied','action_not_authorized','business_result_limit','inventory_unavailable','inventory_scope_changed','inventory_result_limit','inventory_detail_ambiguous','asset_outlet_required','asset_outlet_unresolved','knowledge_scope_required','knowledge_scope_unresolved','entity_unresolved','entity_ambiguous','entity_scope_required','period_scope_required','tool_arguments_invalid','tool_not_allowed'].includes(error.code))throw error;
-     evidence={error:error.code,...businessToolIdentity(tool,args),no_evidence:true,query_outcome:failureOutcome(error.code)};
+     if(!['business_read_denied','business_read_unavailable','capability_disconnected','factory_read_denied','action_not_authorized','business_result_limit','inventory_unavailable','inventory_scope_changed','inventory_result_limit','inventory_detail_ambiguous','asset_outlet_required','asset_outlet_unresolved','knowledge_scope_required','knowledge_scope_unresolved','entity_unresolved','entity_ambiguous','entity_scope_required','period_scope_required','scope_conflict','tool_arguments_invalid','tool_not_allowed'].includes(error.code))throw error;
+     evidence={error:error.code,...businessToolIdentity(tool,args),no_evidence:true,query_outcome:failureOutcome(error.code),
+      ...(error.diagnostic?.scope_conflict?{scope_conflict:error.diagnostic.scope_conflict,instruction:'The read did not run. Correct the conflicting arguments or clarify the requested scope.'}:{})};
     }
     lastOutcome=evidence.query_outcome||outcomeFor(evidence);
     const status=evidenceStatus(evidence);
@@ -555,7 +560,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     diagnostics.answer_failure=!reply?'no_valid_findings':reply.length>3000?'rendered_length':'protected_text';
    if(!reply||reply.includes(key)||reply.length>3000||claim.kind==='test'&&reply!=='READY')throw new AssistantError('provider_reply_invalid',502);
    const unrecovered=attempts.some((entry,i)=>entry.code&&entry.operation!=='find_business_queries'&&
-    (entry.code!=='tool_arguments_invalid'||!attempts.slice(i+1).some(later=>later.operation===entry.operation&&later.evidence_id)));
+    (!['tool_arguments_invalid','scope_conflict'].includes(entry.code)||!attempts.slice(i+1).some(later=>later.operation===entry.operation&&later.evidence_id)));
    const empty=confirmed.some(item=>['verified_zero','no_match','empty_projection'].includes(evidenceStatus(item)));
    const incompleteCoverage=confirmed.some(item=>['partial_coverage','missing_data'].includes(evidenceStatus(item)));
    const missingOutlets=await scopeContext?.missingOutlets(confirmed)||[];

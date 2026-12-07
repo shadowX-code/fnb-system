@@ -253,7 +253,7 @@ test('transport loss preserves observed transcript deltas and its distinct termi
  assert.deepEqual(steps.at(-1),['turn','unfinished','实际部分',{reason:'transport_disconnected'}]);
 });
 
-test('a Voice discovery miss permits only one distinct retry and does not save the unsupported conclusion as complete',async()=>{
+test('Voice allows distinct discovery attempts and saves the final provider transcript',async()=>{
  const writes=[],searches=[];
  const h=createSdkVoiceHistory({id:()=> 'turn',state(){},trace(){},
   write:async(...args)=>writes.push(args),
@@ -263,18 +263,18 @@ test('a Voice discovery miss permits only one distinct retry and does not save t
  for(const [id,search] of [['first','supplier'],['second','sales'],['third','expense']]){
   h.receive({type:'response.created',response:{id}});
   const {result}=await h.tool({search,page:1},id,'find_business_queries');
-  if(id==='third')assert.equal(result.error,'discovery_unresolved');
+  if(id==='third')assert.equal(result.next_step.kind,'refine_search');
   h.receive({type:'response.done',response:{id,status:'completed',output:[{type:'function_call'}]}});
  }
  h.receive({type:'response.created',response:{id:'answer'}});
- h.receive({type:'response.done',response:{id:'answer',status:'completed',output:[{role:'assistant',content:[{type:'output_audio',transcript:'No purchases exist.'}]}]}});
+ h.receive({type:'response.done',response:{id:'answer',status:'completed',output:[{role:'assistant',content:[{type:'output_audio',transcript:'I could not find an authorized purchase source.'}]}]}});
  await h.close();
- assert.deepEqual(searches,['supplier','sales']);
- assert.equal(writes.at(-1)[1],'unfinished');
- assert.equal(writes.at(-1)[2],'No purchases exist.');
+ assert.deepEqual(searches,['supplier','sales','expense']);
+ assert.equal(writes.at(-1)[1],'complete');
+ assert.equal(writes.at(-1)[2],'I could not find an authorized purchase source.');
 });
 
-test('SDK waits for the saved transcript before requesting one forced discovery response',async()=>{
+test('SDK waits for the saved transcript before letting the model choose the response',async()=>{
  let settle;
  const persisted=new Promise(resolve=>{settle=resolve;});
  const responses=[];
@@ -287,7 +287,7 @@ test('SDK waits for the saved transcript before requesting one forced discovery 
  assert.deepEqual(responses,[]);
  settle({force_business_discovery:true});
  await new Promise(resolve=>setImmediate(resolve));
- assert.deepEqual(responses,[{turnId:'new-turn',forceDiscovery:true,inputUnavailable:false}]);
+ assert.deepEqual(responses,[{turnId:'new-turn',inputUnavailable:false}]);
  await h.close();
 });
 
@@ -305,6 +305,6 @@ test('an interrupted pending transcript is saved for context without requesting 
  settle({force_business_discovery:true});
  await new Promise(resolve=>setImmediate(resolve));
  assert(rows.some(row=>row[0]==='1'&&row[1]==='interrupted'));
- assert.deepEqual(responses,[{turnId:'2',forceDiscovery:true,inputUnavailable:false}]);
+ assert.deepEqual(responses,[{turnId:'2',inputUnavailable:false}]);
  await h.close();
 });

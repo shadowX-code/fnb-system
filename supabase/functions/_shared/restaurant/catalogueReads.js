@@ -38,7 +38,7 @@ export const restaurantCatalogueReads=[
  stockCheckRead,
  orderRead,
  directoryRead({id:'read_outlet_directory',module_id:'outlets',label:'outlet directory',permission:'outlets.view',
-  source:'/restaurant/operations/outlets',scope:'Current human outlet scope and RLS.',table:'outlets',activeFlag:'is_active',
+  source:'/restaurant/operations/outlets',scope:'Current human outlet scope and RLS.',table:'outlets',activeFlag:'is_active',code:'code',
   fields:['id','name','code','status','is_active','updated_at']}),
  directoryRead({id:'read_sales_channels',module_id:'sales-channels',label:'sales channels',permission:'sales_channels.view',
   source:'/restaurant/sales/channels',scope:'Canonical shared catalogue under human permission and RLS.',table:'sales_channels',activeFlag:'is_active',

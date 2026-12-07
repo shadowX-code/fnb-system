@@ -178,22 +178,22 @@ test('saved Voice failure and correction replay through the authorized read, wit
  const deps={access,get:()=>undefined,reserveRealtime:async()=>{},rpc:async action=>action==='history'?{turns:[...context,{request_id:id,voice_input_available:true,prompt}]}:{config},
   voiceHistory:async command=>{saved.push(command.evidence);return {evidence:command.evidence};},get caller(){return caller;}};
  const find=()=>dispatch({action:'realtime_tool',provider:'openai',request_id:id,session_id:id,turn_id:id,operation:'find_business_queries',arguments:{search:'supplier',page:1}},deps);
+ const run=()=>dispatch({action:'realtime_tool',provider:'openai',request_id:id,session_id:id,turn_id:id,operation:owner.id,arguments:{outlet_name:'Example Shop',mode:'supplier_year',month:'2026-01-01'}},deps);
  prompt='你帮我查看French Shop这间门店在今年的那个purchase，帮我分析一下。';
  const unclear=await find();
- assert.equal(unclear.preferred_operation,owner.id);assert(unclear.discovery_only);assert(!caller.tables.includes('purchase_records'));
+ assert(unclear.operations.some(row=>row.operation===owner.id));assert(unclear.discovery_only);assert(!caller.tables.includes('purchase_records'));
  context.push({state:'completed',prompt},{state:'completed',prompt:'你看不到门店的采购数据吗？'});
  prompt='我是说Example Shop哦';
- const corrected=await find();
- assert.equal(corrected.capability,owner.id);assert.match(corrected.answer_hint,/RM 15,949\.00/);
+ const corrected=await run();
+ assert.equal(corrected.capability,owner.id);assert.equal(corrected.recorded_total,15949);
  assert.equal(saved.length,1);
  context.splice(0,context.length,{state:'completed',tool_state:'completed',evidence:corrected});
  prompt='monthly breakdown';
- const detail=await find();
+ const detail=await run();
  assert.deepEqual(detail.monthly_totals.map(m=>m.amount),[...amounts,null,null,null,null,null,null]);
- assert.match(detail.answer_hint,/January RM 5,859\.00.*June RM 900\.00.*July to December/);
  for(const question of ['Show Example Shop monthly supplier purchases for 2026','列出 Example Shop 2026 年每个月的 supplier 采购金额','Berapa jumlah pembelian pembekal setiap bulan di Example Shop pada 2026?']){
   caller=scopedCaller({entries:rows});prompt=question;
-  const voice=await find();
+  const voice=await run();
   const textEvidence=[];
   const business=createBusinessDispatcher({caller,access,config});
   const text=await generateText({kind:'turn',model:'unused',prompt},'unused',{business,transport:()=>assert.fail('No provider call'),
@@ -202,14 +202,14 @@ test('saved Voice failure and correction replay through the authorized read, wit
   assert.deepEqual(voice.monthly_totals,textEvidence[0].monthly_totals);
  }
  config.capability_connections[owner.id]=false;
- const disabled=await find();assert.equal(disabled.error,'capability_disconnected');
+ await assert.rejects(run(),{code:'capability_disconnected'});
  config.capability_connections[owner.id]=true;
  access.permissions[owner.permission]=false;
- assert.equal((await find()).error,'business_read_denied');
+ await assert.rejects(run(),{code:'business_read_denied'});
  access.permissions[owner.permission]=true;
- caller=scopedCaller({entries:[]});assert.equal((await find()).query_outcome,'NO_MATCH');
- caller=scopedCaller({deny:'suppliers.view'});await assert.rejects(find(),{code:'business_read_denied'});
- caller=scopedCaller({extra:1});await assert.rejects(find(),{code:'business_result_limit'});
+ caller=scopedCaller({entries:[]});assert.equal((await run()).query_outcome,'NO_MATCH');
+ caller=scopedCaller({deny:'suppliers.view'});await assert.rejects(run(),{code:'business_read_denied'});
+ caller=scopedCaller({extra:1});await assert.rejects(run(),{code:'business_result_limit'});
 });
 
 test('the interrupted v104 Voice sequence retains corrections and resumes across any new lease',async()=>{
@@ -237,14 +237,14 @@ test('the interrupted v104 Voice sequence retains corrections and resumes across
    voiceHistory:async p=>p.step==='input'?conversation.at(-1):(writes.push(p.evidence),{evidence:p.evidence})};
   const lease={provider:'openai',request_id:id,session_id:id,turn_id:id};
   const saved=await dispatch({action:'realtime_turn',...lease,step:'input',text:turns[i].prompt},deps);
-  assert.equal(saved.force_business_discovery,true,turns[i].prompt);
-  const result=await dispatch({action:'realtime_tool',...lease,operation:'find_business_queries',arguments:{search:'French Corner',page:1}},deps);
+  assert.equal(saved.prompt,turns[i].prompt);
+  assert.equal(saved.force_business_discovery,undefined);
+  const result=await dispatch({action:'realtime_tool',...lease,operation:owner.id,arguments:{outlet_name:actual.name,mode:'supplier_year',month:'2026-01-01'}},deps);
   assert.equal(result.recorded_total,15949);
   assert.equal(result.entry_count,18);
   assert.deepEqual(result.monthly_totals.slice(0,6).map(r=>r.amount),amounts);
   assert.equal(result.outlet.name,actual.name);
   assert.equal(writes.length,1);
-  assert.match(result.answer_hint,/15,949.*18.*5,859.*900/s);
  }
  const business=createBusinessDispatcher({caller:base,config,access});
  const text=await generateText({kind:'turn',model:'unused',prompt:turns.at(-1).prompt},'unused',{

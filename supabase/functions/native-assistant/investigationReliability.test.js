@@ -21,7 +21,7 @@ const config={enabled:true,provider:'openai',credential_ref:'native-assistant-op
 const env={NATIVE_ASSISTANT_APPROVED_USE:'native-assistant-phase1a',NATIVE_ASSISTANT_APPROVAL_REFERENCE:'fixture',
  NATIVE_ASSISTANT_OPENAI_API_KEY:'fixture-key',NATIVE_ASSISTANT_MODELS:config.model};
 const id='81000000-0000-4000-8000-000000000001';
-const financeArgs={year:2023,month:9,outlet_id:unknown,compare_year:null,compare_month:null,measure:'financials'};
+const financeArgs={year:2026,month:1,outlet_id:jymt.id,compare_year:null,compare_month:null,measure:'financials'};
 const annual={
  capability:purchasing.id,source:purchasing.source,version:purchasing.version,outlet:jymt,year:2026,
  requested_scope:{outlet_id:jymt.id,mode:'supplier_year',month:'2026-01-01'},aggregate_complete:true,period_complete:false,
@@ -101,7 +101,7 @@ async function conversation(prompt,replies,{history=prior(),fixture=callerFixtur
 test('audit COGS follow-up binds the verified JYMT month and preserves both stock periods on incomplete synthesis',async()=>{
  const prompt='For the highest-cost month you found at that outlet, investigate inventory-adjusted COGS. Check Purchase, Sales, prior and current Closing Stock.';
  const {result,reads,tools}=await conversation(prompt,[
-  ()=>providerReply(call(finance.id,financeArgs,1)),
+  ()=>providerReply(call(finance.id,{...financeArgs,measure:'inventory_adjusted_cogs'},1)),
   ()=>new Response(JSON.stringify({status:'incomplete',output:[],incomplete_details:{reason:'max_output_tokens'}})),
  ]);
  assert(tools[0].includes(finance.id));
@@ -124,7 +124,7 @@ test('paraphrased Purchase Ratio carries a verified outlet and switches only the
   requested_scope:{outlet_id:jymt.id,year:2026,month:1,measure:'purchase_ratio'}};
  const prompt='What share of revenue went to purchases at that outlet in June?';
  const {result,reads,payloads}=await conversation(prompt,[
-  ()=>providerReply(call(finance.id,financeArgs,1)),
+  ()=>providerReply(call(finance.id,{...financeArgs,month:6,measure:'purchase_ratio'},1)),
   ()=>providerReply(message('The purchase ratio for JYMT in June was 0%.')),
  ],{history:prior(saved)});
  assert.deepEqual(reads.map(a=>[a.p_outlet_id,a.p_year,a.p_month]),[[jymt.id,2026,6]]);
@@ -138,8 +138,8 @@ test('profitability wording discovers Finance and validates both named scopes an
  const prompt='Compare JYMT Kopitiam and Friends Corner profitability in June 2026. Explain the underlying drivers of the margin gap.';
  const fixture=callerFixture({failFinance:true});
  const {result,reads,tools}=await conversation(prompt,[
-  ()=>providerReply(call(finance.id,{...financeArgs,outlet_id:jymt.id},1)),
-  ()=>providerReply(call(finance.id,{...financeArgs,outlet_id:friends.id},2)),
+  ()=>providerReply(call(finance.id,{...financeArgs,month:6,outlet_id:jymt.id},1)),
+  ()=>providerReply(call(finance.id,{...financeArgs,month:6,outlet_id:friends.id},2)),
   ()=>providerReply(message('Both outlets are profitable.')),
  ],{fixture});
  assert(tools[0].includes(finance.id));
@@ -159,7 +159,7 @@ test('paraphrased follow-ups preserve verified scope, explicit changes win, and 
   ['For the same branch, use February 2026 instead.',jymt,2],
  ]){
   const scope=createInvestigationScope(prompt,{...fixture,history:async()=>prior()});
-  const bound=await scope.bind(finance,financeArgs);
+  const bound=await scope.bind(finance,{...financeArgs,month,outlet_id:outlet.id});
   assert.equal(bound.args.outlet_id,outlet.id,prompt);
   assert.equal(bound.args.month,month,prompt);
   assert.equal(bound.args.year,2026,prompt);
@@ -180,11 +180,26 @@ test('canonical brand controls organization including cross-organization follow-
  const context=prompt=>createInvestigationScope(prompt,{...fixture,history:async()=>prior(priorBrand)});
  const offered={brand_id:unknown,organization_id:unknown,brand_name:null};
  for(const [prompt,brand] of [['Dig deeper for that brand.',brand1],['What about Corner Foods instead?',brand2]]){
-  const result=await context(prompt).bind(op,offered);
+  await assert.rejects(context(prompt).bind(op,offered),{code:'scope_conflict'});
+  const result=await context(prompt).bind(op,{brand_id:brand.id,organization_id:brand.organization_id,brand_name:null});
   assert.equal(result.args.brand_id,brand.id);
   assert.equal(result.args.organization_id,brand.organization_id);
  }
  await assert.rejects(context('Switch to the Unknown Brand.').bind(op,{...offered,brand_name:'Unknown Brand'}),{code:'entity_unresolved'});
+});
+
+test('model-driven scope checks reject an explicit entity or period conflict without reaching the owner',async()=>{
+ const fixture=callerFixture();
+ const validate=(prompt,args)=>createInvestigationScope(prompt,fixture).validate(finance,args);
+ await assert.rejects(validate('I meant Friends Corner in January 2026.',financeArgs),error=>
+  error.code==='scope_conflict'&&error.diagnostic.scope_conflict.expected.outlet_name===friends.name);
+ await assert.rejects(validate('I meant J-Y-M-T Kopitiam in February 2026.',financeArgs),error=>
+  error.code==='scope_conflict'&&error.diagnostic.scope_conflict.expected.from==='2026-02-01');
+ const proposed={...financeArgs,month:2};
+ const result=await validate('I meant J-Y-M-T Kopitiam in February 2026.',proposed);
+ assert.equal(result.args.outlet_id,jymt.id);
+ assert.equal(result.args.month,2);
+ assert(!fixture.calls.some(([rpc])=>rpc==='reporting_monthly_scope_financials'));
 });
 
 test('retained evidence is withheld for denied source permissions and stale outlet or Brand visibility',async()=>{
@@ -232,7 +247,7 @@ test('Factory maps received to the posted type and rejects unknown filters upstr
 
 test('audit purchase question uses the bounded authorized year without discarding a supported driver',async()=>{
  const {result,tools}=await conversation('Analyze JYMT Kopitiam monthly purchases in 2026 and explain the main cost drivers.',[
-  ()=>providerReply(call(purchasing.id,{outlet_id:unknown,outlet_name:null,month:'2023-07-01',
+  ()=>providerReply(call(purchasing.id,{outlet_id:jymt.id,outlet_name:null,month:'2026-01-01',
    mode:'supplier_year',supplier_name:null,page:1},1)),
   ()=>providerReply(message('Aroma Jati accounts for RM1,000. There was no purchasing activity after January because of a supply chain issue.')),
  ],{history:{turns:[]}});
@@ -262,8 +277,8 @@ test('a Factory zero ledger count never supports a model claim that there was no
 test('incomplete provider output preserves both successful outlet reads and their June coverage',async()=>{
  const prompt='Compare JYMT Kopitiam and Friends Corner profitability for June 2026 on the same operating basis. Report available values and missing inputs.';
  const {result,choices}=await conversation(prompt,[
-  ()=>providerReply(call(finance.id,{...financeArgs,outlet_id:jymt.id},1)),
-  ()=>providerReply(call(finance.id,{...financeArgs,outlet_id:friends.id},2)),
+  ()=>providerReply(call(finance.id,{...financeArgs,month:6,outlet_id:jymt.id},1)),
+  ()=>providerReply(call(finance.id,{...financeArgs,month:6,outlet_id:friends.id},2)),
   ()=>new Response(JSON.stringify({status:'incomplete',output:[]})),
  ]);
  assert.deepEqual(choices[0],{type:'function',name:finance.id});
@@ -287,7 +302,7 @@ test('spoken day windows survive cross-domain binding without altering a current
  const prompt='Compare planned shifts and current assets at Friends Corner from 1 to 7 November 2026';
  const scope=createInvestigationScope(prompt,callerFixture());
  for(const id of ['read_crew_roster','read_crew_attendance','read_asset_catalogue']){
-  const {args}=await scope.bind(assistantQuery(id),{mode:'summary',outlet_name:friends.name,from:'2026-11-01',to:'2026-11-30'},prompt,{adaptive:true});
+  const {args}=await scope.bind(assistantQuery(id),{mode:'summary',outlet_name:friends.name,from:id==='read_asset_catalogue'?null:'2026-11-01',to:id==='read_asset_catalogue'?null:'2026-11-07'},prompt,{adaptive:true});
   assert.equal(args.from,id==='read_asset_catalogue'?null:'2026-11-01');
   assert.equal(args.to,id==='read_asset_catalogue'?null:'2026-11-07');
  }

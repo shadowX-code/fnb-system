@@ -135,7 +135,7 @@ test('COGS follow-up reauthorizes old scope, discovers dependencies, and preserv
    assert(contract.dependencies.some(dependency=>dependency.operation===sales));
    assert(contract.dependencies.some(dependency=>dependency.operation===purchases));
    assert(contract.dependencies.some(dependency=>dependency.operation===closing));
-   return read(n,finance,reported(friends.id,7,'inventory_adjusted_cogs'),'coverage',[-1]);
+   return read(n,finance,reported(jymt.id,1,'inventory_adjusted_cogs'),'coverage',[-1]);
   }
   assert.equal(last.metric_evidence[0].status,'unpublished');
   assert.equal(last.evidence_id,1);
@@ -305,7 +305,8 @@ test('a calendar year offers compatible contracts before any single-month drill-
  assert.equal(scope.permitsInitialRead(assistantQuery(purchaseYear)),true);
  assert.equal(scope.permitsInitialRead(assistantQuery(finance)),false);
  const options={prompt,adaptive:true,scopeContext:scope};
- const result=await f.business.execute(purchaseYear,{outlet_id:jymt.id,mode:'supplier_month',month:'2026-05-01'},undefined,options);
+ await assert.rejects(f.business.execute(purchaseYear,{outlet_id:jymt.id,mode:'supplier_month',month:'2026-05-01'},undefined,options),{code:'scope_conflict'});
+ const result=await f.business.execute(purchaseYear,{outlet_id:jymt.id,mode:'supplier_year',month:'2026-01-01'},undefined,options);
  assert.equal(result.requested_scope.mode,'supplier_year');
  await assert.rejects(f.business.execute(purchases,{outlet_id:jymt.id,mode:'supplier_totals',month:'2026-01-01'},undefined,options),{code:'period_scope_required'});
 });

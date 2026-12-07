@@ -21,7 +21,8 @@ test('task effort changes without changing access or silently converting a quart
  assert.ok(Object.values(depthLimits).every(t=>t.steps<=7&&t.reads<=5&&t.output<=1150));
  const scope=createInvestigationScope('Compare the company’s recent business performance',{now:new Date('2026-01-01T00:00:00Z'),
   caller:{from:()=>({select(){return this},order(){return this},limit(){return this},abortSignal:()=>({data:[]})})}});
- const check=await scope.bind(assistantQuery('read_operational_financials'),{year:2020,month:1,measure:'financials'},undefined,{adaptive:true});
+ await assert.rejects(scope.bind(assistantQuery('read_operational_financials'),{year:2020,month:1,measure:'financials'},undefined,{adaptive:true}),{code:'scope_conflict'});
+ const check=await scope.bind(assistantQuery('read_operational_financials'),{year:2025,month:12,measure:'financials'},undefined,{adaptive:true});
  assert.equal(check.args.year,2025);
  assert.equal(check.args.month,12);
  assert.equal(check.args.outlet_id,null);

@@ -29,7 +29,7 @@ export function supplierPurchaseIntent(prompt){
  if(/\b(?:factory|warehouse|purchase orders?|invoices?|payments?|accounts payable|cogs|gross profit|kilang|pesanan belian|invois|bayaran)\b|工厂|工廠|采购订单|採購訂單|付款|发票|發票|应付账|應付帳/iu.test(prompt))return null;
  const purchase=/\b(?:purchases?|purchasing|pembelian|belian)\b|采购|採購|进货|進貨/iu.test(prompt);
  const suppliers=/\b(?:suppliers?|vendors?|pembekal)\b|供应商|供應商/iu.test(prompt);
- const series=/\b(?:monthly|each month|every month|by month|month.by.month|annual(?:ly)?|yearly|this year|last year|bulanan|setiap bulan|mengikut bulan|tahunan|tahun ini|sepanjang tahun)\b|每个?月|每個月|逐月|按月|全年|一年|年度|今年|本年|去年/iu.test(prompt);
+ const series=/\b(?:monthly|each month|every month|by month|month.by.month|annual(?:ly)?|yearly|this year|last year|bulanan|setiap bulan|mengikut bulan|tahunan|tahun ini|sepanjang tahun)\b|每个?月|每個月|逐月|按月|全年|一年|年度|[这這][个個]?年|今年|本年|去年/iu.test(prompt);
  const total=/\b(?:how much|total|spend|spent|amounts?|jumlah|amaun|berapa)\b|金额|金額|多少|总额|總額|合计|合計/iu.test(prompt);
  const year=/\b20\d{2}\b/u.test(prompt);
  if(!purchase||(!series&&!year&&(!suppliers||!total)))return null;
@@ -45,7 +45,7 @@ function recordedPurchasePeriod(prompt){
  if(relativeMonth)return {mode:'supplier_month',month:malaysiaPeriod(relativeMonth).from};
  // Leave named-month and other range selection to validated explicit arguments.
  if(/\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|januari|februari|mac|mei|jun|julai|ogos|oktober|disember|quarter|suku|weeks?)\b|\d{1,2}\s*月|季度/iu.test(prompt))return null;
- if(!years.length&&!/\b(?:monthly|each month|every month|by month|month.by.month|annual(?:ly)?|yearly|this year|last year|tahun ini|tahun lepas|bulanan|setiap bulan|mengikut bulan|tahunan)\b|每个?月|每個月|逐月|按月|全年|今年|本年|去年|年度/iu.test(prompt))return null;
+ if(!years.length&&!/\b(?:monthly|each month|every month|by month|month.by.month|annual(?:ly)?|yearly|this year|last year|tahun ini|tahun lepas|bulanan|setiap bulan|mengikut bulan|tahunan)\b|每个?月|每個月|逐月|按月|全年|[这這][个個]?年|今年|本年|去年|年度/iu.test(prompt))return null;
  return {mode:'supplier_year',month:year+'-01-01'};
 }
 export function prepareRecordedPurchases(prompt){

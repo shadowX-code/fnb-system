@@ -1,6 +1,6 @@
 // Common outcomes and scope selection over the existing domain dispatcher.
 const forbidden=new Set(['business_read_denied','factory_read_denied','action_not_authorized','capability_disconnected','realtime_not_authorized']);
-const clarification=new Set(['period_scope_required','entity_ambiguous','entity_scope_required','asset_outlet_required','knowledge_scope_required','inventory_detail_ambiguous']);
+const clarification=new Set(['scope_conflict','period_scope_required','entity_ambiguous','entity_scope_required','asset_outlet_required','knowledge_scope_required','inventory_detail_ambiguous']);
 const unmatched=new Set(['entity_unresolved','asset_outlet_unresolved','knowledge_scope_unresolved']);
 const unsupported=new Set(['tool_not_allowed','tool_arguments_invalid']);
 export function failureOutcome(code){
@@ -159,6 +159,7 @@ export function discoveryScopeQuestion(candidates,reply,prompt){
 export function businessFailureReply(status,prompt='',code){
  const language=businessReplyLanguage(prompt);
  const chinese=language==='zh',malay=language==='ms';
+ if(code==='scope_conflict')return chinese?'查询范围与您指定的范围不一致，尚未核实结果。':malay?'Skop carian bercanggah dengan skop yang diminta. Hasil belum disahkan.':'The read conflicted with the requested scope. No matching result was verified.';
  if(code==='business_result_limit')return chinese?'其余结果超出本次查询的容量。请缩小范围。':malay?'Hasil selebihnya melebihi had saiz. Kecilkan skop semakan.':'Additional evidence exceeded the result size limit. Narrow the scope to check it separately.';
  if(code==='capability_disconnected')return chinese?'这项查询的 AI 访问已关闭。':malay?'Akses AI untuk pertanyaan ini dimatikan.':'AI access for this query is disabled.';
  if(code==='period_scope_required')return chinese?'请确认您要查询的月份或日期范围。':malay?'Bulan atau julat tarikh yang mana?':'Which month or date range should I check?';

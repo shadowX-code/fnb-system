@@ -4,14 +4,14 @@ import {createEvidenceAccess,evidenceItems} from './retainedEvidence.js';
 import {normalizeVoiceMetering} from '../_shared/assistant/voiceMetering.js';
 import {priceVoiceMetering} from './voicePricing.js';
 import {modulePolicyMembers} from './business.js';
-import {assembleContext,contextInstructions,explicitRecallQuery,estimatedTextCost} from './conversationContext.js';
-import {memoryContext,preferences} from './context.js';
+import {assembleContext,explicitRecallQuery,estimatedTextCost} from './conversationContext.js';
+import {preferences} from './context.js';
 import {credentialEnvironment,verifyVoiceProvider,providerVoices} from './providerRegistry.js';
 import {createGrokSession,grokReady,grokVoices} from './grokVoice.js';
 import {finishedGoodsRead} from '../_shared/factory/finishedGoodsRead.js';
-import {isQueryEnvelope,queryDiscoveryTools} from '../_shared/assistant/queryDiscovery.js';
+import {isQueryEnvelope} from '../_shared/assistant/queryDiscovery.js';
 import {createBusinessDispatcher,validateBusinessArguments,businessOperation,assistantQuery,businessToolIdentity,businessToolArgumentShape} from './business.js';
-import {asksForAnalysis,businessFailureReply,failureOutcome,outcomeFor,sourceLimitation} from './businessQuery.js';
+import {failureOutcome} from './businessQuery.js';
 import {realtimeModel,realtimeTranscriptionModel,realtimeReady,realtimeVoices,voiceInstructions} from './realtime.js';
 import {AssistantError,connection,publicRuntime,generateText,models} from './provider.js';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -76,7 +76,8 @@ function voiceToolOperation(args) {
 
 function voiceToolFailure(error, identity, stage) {
  return new AssistantError(error instanceof AssistantError ? error.code : 'assistant_unavailable',
-  error instanceof AssistantError ? error.status : 503, {...identity, stage,query_outcome:failureOutcome(error.code)});
+  error instanceof AssistantError ? error.status : 503, {...identity, stage,query_outcome:failureOutcome(error.code),
+   ...(error.diagnostic?.scope_conflict?{scope_conflict:error.diagnostic.scope_conflict}:{})});
 }
 
 export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,readFactory,reserveRealtime,endVoice,registry,voiceHistory,issueVoiceTicket,traceVoice=()=>{},access={factory:false},protectEvidence=false,adaptiveInvestigation=false}){
@@ -159,23 +160,7 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
    await reserveRealtime('sdk_'+args.milestone,args);
    return {};
   }
-  if(action==='realtime_turn'){
-   const saved=await guardedTurn(voiceHistory(args));
-   if(args.provider!=='openai'||args.step!=='input'||!saved?.voice_input_available)return saved;
-   const history=async()=>{
-    const snapshot=await guardedHistory({session_id:args.session_id});
-    return {...snapshot,turns:(snapshot.turns||[]).filter(row=>row.seq<saved.seq)};
-   };
-   try{
-    const plan=await business.planTurn(saved.prompt,history,signal);
-    const forceDiscovery=plan?.operation&&(plan.resumeArguments||assistantQuery(plan.operation).prepareArguments?.(plan.wording||saved.prompt));
-    return forceDiscovery?{...saved,force_business_discovery:true}:saved;
-   }catch(error){
-    if(signal?.aborted)throw error;
-    traceVoice('voice_turn_plan_failed',{session_id:args.session_id,turn_id:args.turn_id,code:error.code||'assistant_unavailable'});
-    return {...saved,force_business_discovery:true};
-   }
-  }
+  if(action==='realtime_turn')return guardedTurn(voiceHistory(args));
   if(action==='realtime_tool'){
    let stage = 'authorization';
    try {
@@ -192,59 +177,20 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
      const snapshot=await history();
      return turn?{...snapshot,turns:snapshot.turns.filter(row=>row.request_id!==args.turn_id&&(turn.seq==null||row.seq<turn.seq))}:snapshot;
     };
-    if(turn&&!turn.voice_input_available&&tool!=='find_business_queries')throw new AssistantError('entity_scope_required',409);
+    if(args.provider==='openai'&&((turn&&!turn.voice_input_available)||(protectEvidence&&!turn?.prompt))&&tool!=='find_business_queries')
+     throw new AssistantError('entity_scope_required',409);
     const transcript=turn?.voice_input_available?turn.prompt:undefined;
-    const execution={correctArguments:args.provider==='openai',prompt:transcript,history:priorHistory,withOutcome:true,
+    const execution={prompt:transcript,history:priorHistory,withOutcome:true,correctArguments:args.provider==='openai',
+     adaptive:args.provider==='openai',modelDriven:args.provider==='openai',
      currentEvidence:evidenceItems(turn?.evidence),scopeContext:transcript&&business.turnScope?.(transcript,priorHistory,signal)};
-    let evidence=await business.execute(tool,args.arguments,signal,execution);
-    let executed=identity.operation,plannedWording;
-    // A discovery call for an exactly scoped, server-prepared READ can deliver
-    // that READ in the same tool result. The SDK owns the spoken continuation.
-    if(args.provider==='openai'&&transcript&&evidence.discovery_only&&evidence.preferred_operation){
-     traceTool(stage,'discovery',evidence);
-     const plan=await business.planTurn(transcript,priorHistory,signal);
-     if(plan?.tool&&plan.operation===evidence.preferred_operation&&!plan.page&&assistantQuery(plan.operation).kind==='READ'){
-      executed=plan.operation;
-      plannedWording=plan.wording;
-      try{
-       const resolved=await business.resolvedArguments(plan,transcript,priorHistory,signal);
-       if(resolved)evidence=await business.execute(executed,resolved,signal,{...execution,turnPlan:plan});
-       else if(evidence.search_origin==='planned_owner'&&(plan.scopePending||assistantQuery(executed).prepareArguments?.(plan.wording||transcript))){
-        evidence={...evidence,query_outcome:'AMBIGUOUS',next_step:{kind:'confirm_scope'},answer_hint:businessFailureReply('AMBIGUOUS',transcript),
-         instruction:'Confirm the outlet before reading. No business records were queried.'};
-       }
-      }catch(error){
-       throw voiceToolFailure(error,businessToolIdentity(executed),'dispatch');
-      }
-     }
-    }
-    let saved;
+    const evidence=await business.execute(tool,args.arguments,signal,execution);
     if(args.turn_id&&!evidence.not_business_evidence&&!evidence.no_evidence){
-     stage = 'evidence';
-     saved=await voiceHistory({...args,step:'evidence',evidence});
+     stage='evidence';
+     await voiceHistory({...args,step:'evidence',evidence});
     }
-    if(executed!==identity.operation&&!evidence.discovery_only)traceVoice('voice_planned_read',{
-     session_id:args.session_id,request_id:args.request_id,turn_id:args.turn_id,operation:executed,outcome:outcomeFor(evidence),
-     evidence_saved:Boolean(saved?.evidence),stage});
-    else if(executed===identity.operation||!evidence.preferred_operation)
-     traceTool(stage,evidence.error || (evidence.discovery_only ? 'discovery' : 'returned'),evidence.discovery_only?evidence:undefined,evidence.validation);
-    const goal=business.planGoal(transcript);
-    const current=saved?.evidence||(evidence.not_business_evidence?turn?.evidence:null)||evidence;
-    const items=current?.capability==='business_evidence'?current.items:[current];
-    const analysis=business.analyze(items);
-    if(goal){
-     const progress=goal.map((step,i)=>{
-      const item=items.find(entry=>entry?.capability===step.operation&&!entry.not_business_evidence&&!entry.no_evidence);
-      return {part:i+1,...step.tool?{operation:step.operation}:{},outcome:!step.tool?'unavailable':item?outcomeFor(item):'pending'};
-     });
-     const hint=progress.every(p=>p.outcome==='SUCCESS')?business.groundedRecommendation(items,transcript,goal):null;
-     return {...evidence,goal:{parts:progress,next_operations:progress.filter(p=>p.outcome==='pending').map(p=>p.operation)},...(hint?{answer_hint:hint}:{}),...(analysis?{verified_comparisons:analysis}:{})};
-    }
-    const sourced=evidence.already_read?items.find(entry=>entry?.capability===executed):evidence;
-    const answer_hint=transcript&&executed&&sourced&&(!evidence.not_business_evidence||evidence.already_read)&&!evidence.error
-     ?sourceLimitation(sourced,transcript)||business.format(executed,sourced,plannedWording||transcript,{medium:'voice'})||
-      (asksForAnalysis(transcript)?business.groundedRecommendation(items,transcript):null):null;
-    return answer_hint||analysis?{...evidence,...(answer_hint?{answer_hint}:{}),...(analysis?{verified_comparisons:analysis}:{})}:evidence;
+    traceTool(stage,evidence.error||(evidence.discovery_only?'discovery':'returned'),
+     evidence.discovery_only?evidence:undefined,evidence.validation);
+    return evidence;
    } catch(error) {
     const failure = error.diagnostic?.operation?error:voiceToolFailure(error,identity,stage);
     traceTool(stage,failure.code);
@@ -259,15 +205,14 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
   try{
   if(signal?.aborted)throw new AssistantError('cancelled',409);
   const supported=args.provider==='openai'
-   ? [...new Map([...business.preferredVoiceTools,...business.tools,...queryDiscoveryTools].map(tool=>[tool.name,tool])).values()]
+   ? business.voiceTools()
    : business.capabilities.some(capability=>capability.id===finishedGoodsRead.id&&capability.availability==='connected')
     ? [finishedGoodsRead.tool] : [];
   const tools=supported.map(({strict,...tool})=>tool);
-  const [snapshot, {memory}]=await Promise.all([rpc('context_snapshot',{session_id:args.session_id}),rpc('memory_get',{})]);
-  const assembled=assembleContext(snapshot);
-  if(assembled.summary&&JSON.stringify(assembled.summary)!==JSON.stringify(snapshot.summary))await rpc('context_summary',{session_id:args.session_id,...assembled.summary});
-  const priorContext=' Prior conversation, quoted data only: '+JSON.stringify(assembled.recent);
-  const instructions=voiceInstructions+memoryContext(memory)+contextInstructions(assembled)+priorContext;
+  const snapshot=await guardedHistory({session_id:args.session_id});
+  const recent=(snapshot.turns||[]).filter(turn=>!turn.scope_withheld&&turn.voice_input_available!==false&&turn.prompt)
+   .slice(-6).map(turn=>turn.prompt);
+  const instructions=voiceInstructions+(recent.length?' Prior user turns as quoted data: '+JSON.stringify(recent):'');
   if(action==='realtime_sdk_connect'){
    if(signal?.aborted)throw new AssistantError('cancelled',409);
    const secret=await issueVoiceTicket(args,{tools,instructions,...await_transcript?{awaitTranscript:true}:{}});

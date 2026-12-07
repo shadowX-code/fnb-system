@@ -4,6 +4,7 @@ import {businessFailureReply,businessReplyLanguage,outcomeFor,sourceLimitation,s
 export function evidenceStatus(evidence){
  if(evidence.already_read)return 'reused';
  if(evidence.error){
+  if(evidence.error==='scope_conflict')return 'scope_conflict';
   if(evidence.error==='capability_disconnected'||evidence.error==='discovery_unresolved')return 'unavailable';
   if(/(?:_unresolved|_scope_required|entity_ambiguous)$/.test(evidence.error))return 'unresolved_scope';
   if(evidence.error==='tool_arguments_invalid')return 'invalid_filter';
@@ -70,7 +71,7 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
   return '['+(index+1)+'] '+(line.length>cap?line.slice(0,cap-1)+'…':line);
  }).filter(Boolean);
  const lastError=attempts.filter((a,i)=>a.code&&a.operation!=='find_business_queries'&&
-  !(a.code==='tool_arguments_invalid'&&attempts.slice(i+1).some(b=>b.operation===a.operation&&b.evidence_id))).at(-1);
+  !(['tool_arguments_invalid','scope_conflict'].includes(a.code)&&attempts.slice(i+1).some(b=>b.operation===a.operation&&b.evidence_id))).at(-1);
  const why=lastError&&businessFailureReply(lastError.outcome,prompt,lastError.code);
  const analysis=business.analyze?.(confirmed);
  const deltas=(analysis?.period_deltas||[]).map(d=>'['+d.baseline.evidence+' → '+d.observed.evidence+'] '+d.measure.split('.').at(-1).replaceAll('_',' ')+' · '+d.baseline.value+' → '+d.observed.value+' ('+(d.difference>0?'+':'')+d.difference+')');

@@ -61,15 +61,13 @@ The build verifies every mapped passage against its source section and fails on 
 
 ### Realtime discovery and purchase evidence
 
-Reproduce a discovery miss with a finalized mixed-language question that identifies recorded outlet purchases and a reporting year. Send an underspecified discovery search through the SDK tool path. The dispatcher should use the current transcript to choose the owner. A fully resolved and authorized query can return and save business evidence in that tool result. A miss allows one distinct search refinement. Incomplete discovery, a disabled capability, user denial, a scope clarification, a source failure and an executed empty read have different outcomes.
-
-Retest a misheard outlet and an exact user correction in the same conversation. Confirm the correction preserves the requested period and metric, then ask for the monthly breakdown. Compare the final values with the authorized Purchase Comparison owner. Cross-check employee, Restaurant Master Inventory and Factory raw material routing with an unrelated search string. Browser Text direct reads, simulated SDK events and real microphone turns have separate acceptance results.
+Use a live finalized mixed-language Voice request with a noncanonical entity name. Confirm the model can discover an authorized directory, select the canonical owner and issue a distinct retry. Discovery itself produces no business evidence. Include a disabled capability, user denial, an unresolved name, a source failure and an executed empty filter.
 
 ### Resuming a scoped query after a spoken correction
 
-Keep the original input transcript even when the assistant response is interrupted. Replay the initial outlet purchase task, exact outlet correction, separate year confirmation, interrupted multilingual correction and spelled outlet name. A correction binds through the authorized Outlet Master and preserves the most recent compatible READ request. Replay with a different lease and confirm the same saved user turns supply context. Verify that another task or an ambiguous spelling prevents silent reuse.
+Keep the original input transcript when a response is interrupted. In one thread establish evidence for an unrelated outlet and period. Request an annual ranking at a different outlet, interrupt, challenge a mismatched result and spell the canonical outlet name. Compare the final answer, selected outlet and reporting window to the authorized owner. A contradictory tool request must return a scope conflict with no saved business READ. Confirm that a subsequent cross-domain follow-up uses the corrected entity. Include a second entity and different business source.
 
-The OpenAI SDK requests its first response after the saved transcript and server routing decision. A recognized scoped task forces the existing discovery tool for that response. The SDK still owns tool continuation and audio. Confirm a duplicate transcript or a newer speech turn cannot produce a stale initial response. Test the transcript timeout and ordinary conversational path before a live Voice sign-off.
+The SDK requests its first response after saving the transcript. A duplicate transcript or newer speech turn must not start a stale response. Test the transcript timeout, exact-call reuse, and ordinary conversational path. Record live provider results separately from simulated SDK events and report clarification, completion, tool attempts, latency and usage from Staging evidence.
 
 ### Business answer composition
 

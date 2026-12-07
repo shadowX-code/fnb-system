@@ -61,7 +61,7 @@ test('Finance Costs Text answers and saved scope reconcile against independent m
    if(++steps===1){
     assert(body.tools.some(t=>t.name===reportRead.id));
     return Response.json({status:'completed',usage:{input_tokens:10,output_tokens:3},output:[{type:'function_call',name:reportRead.id,call_id:'read',
-     arguments:JSON.stringify({...direct,measure:'financials',outlet_id:null,outlet_name:outlet.name})}]});
+     arguments:JSON.stringify({...direct,outlet_id:null,outlet_name:outlet.name})}]});
    }
    const value=JSON.parse(body.input.at(-1).output);
    assert.equal(value.cost_trend.months.length,6);assert.equal(value.report,undefined);
@@ -96,12 +96,12 @@ test('Finance Costs Text answers and saved scope reconcile against independent m
  let saved;
  const uuid=outlet.id;
  const voice=await dispatch({action:'realtime_tool',provider:'openai',session_id:uuid,request_id:uuid,turn_id:uuid,
-  operation:reportRead.id,arguments:{...direct,measure:'financials',outlet_id:null,outlet_name:outlet.name}},{
+  operation:reportRead.id,arguments:{...direct,measure:'cost_trend_6m',outlet_id:null,outlet_name:outlet.name}},{
   caller:callerFixture(),access,get:()=>undefined,reserveRealtime:async()=>{},
   rpc:async action=>action==='history'?{turns:[{request_id:uuid,voice_input_available:true,state:'running',prompt}]}:{config},
   voiceHistory:async(fields)=>{saved=fields.evidence;},
  });
- assert.deepEqual(saved.cost_trend,evidence.cost_trend);assert.equal(voice.answer_hint,spoken);assert.equal(voice.goal,undefined);
+ assert.deepEqual(saved.cost_trend,evidence.cost_trend);assert.equal(voice.answer_hint,undefined);assert.equal(voice.goal,undefined);
 });
 
 test('a local chart measure list leaves independently scoped or cross-domain goals intact',()=>{

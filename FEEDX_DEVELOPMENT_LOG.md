@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-12-07 — Assistant conversational scope recovery
+
+L3. OpenAI Realtime selects authorized READs without forced discovery or planner-driven argument overrides. Corrections preserve the user task, and contradictory entity or period arguments produce a scope conflict. Existing permissions, evidence storage and model choices are preserved.
+
 ## 2026-12-07 — Assistant release corrections
 
 L3. Retain the sole verified monthly drill-down within an annual result for the same outlet. Reuse exact filtered counts only on declared count-only projections within one turn. Check Finance scope and Marketing access before offering contextual analysis. Preserve connection choices, admission limits and provider defaults.

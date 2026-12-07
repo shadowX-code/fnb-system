@@ -3,8 +3,8 @@ import {entityKey,namedOutlets,outletDirectory} from '../_shared/assistant/entit
 import {correctedOutletWording,outcomeFor} from './businessQuery.js';
 
 const marker=/\b(?:i meant|maksud saya|correction|correct (?:outlet|year))\b|我(?:的意思|是说|是說|说的是|說的是)|更正/iu;
-const yearWords=/\b(?:year|tahun|this year|last year)\b|今年|去年|年份|20\d{2}\s*年/iu;
-const checkAccess=/\b(?:can you (?:see|access)|why can.t you (?:see|access))\b|(?:看不到|查不到|还能|還能|查得到|可以查看).{0,20}(?:数据|資料|记录|記錄)/iu;
+const yearWords=/\b(?:year|tahun|this year|last year)\b|[这這][个個]?年|今年|去年|年份|20\d{2}\s*年/iu;
+const checkAccess=/\b(?:can you (?:see|access)|why can.t you (?:see|access))\b|(?:为什么|為什麼|为何|為何).{0,16}(?:看不到|查不到)|(?:看不到|查不到|还能|還能|查得到|可以查看).{0,20}(?:数据|資料|记录|記錄)/iu;
 const spelled=/\b[a-z](?:[\s\p{Pd},，.]+[a-z]){2,}\b/iu;
 
 function correctionYear(text){
@@ -23,7 +23,7 @@ function nameCorrection(directory,text) {
  if(letters){
   const matches=directory.filter(o=>entityKey(o.code)===letters||entityKey(o.name).split(' ').includes(letters));
   if(matches.length>1||exact.length&&matches.length&&matches[0].id!==exact[0].id)throw new AssistantError('entity_ambiguous',409);
-  return matches[0]||null;
+  return exact[0]||matches[0]||null;
  }
  if(marker.test(text)||yearWords.test(text))return exact[0]||null;
  const phrase=entityKey(text.replace(/[.?!。？！]+$/u,'').split(/[,，]/u).at(-1));
@@ -43,6 +43,7 @@ export async function resumeScopedTask({prompt,history,planned,operationFor,call
  const fragments=[];
  let anchor;
  for(const turn of recent.toReversed()){
+  if(turn.scope_withheld)break;
   const owner=planned(turn.prompt);
   if(owner){
    if(!owner.prepareArguments||!owner.tool.parameters.properties.outlet_id)return null;
@@ -57,8 +58,12 @@ export async function resumeScopedTask({prompt,history,planned,operationFor,call
    if(owner?.prepareArguments&&owner.source===e.source&&owner.version===e.version&&e.outlet?.id){
     // A successful previous correction supplies verified scope after reconnect.
     const original=recent.slice(0,recent.indexOf(turn)).toReversed().find(previous=>planned(previous.prompt));
-    const wording=original&&planned(original.prompt).id===owner.id?original.prompt:turn.prompt;
-    anchor={owner,wording,outlet:e.outlet,args:e.requested_scope};
+    const originalWording=original&&planned(original.prompt).id===owner.id?original.prompt:null;
+    const wording=originalWording||turn.prompt;
+    // A correction resumes the user's request, including its reporting window.
+    // A successful but mismatched result cannot redefine those coordinates.
+    const args=originalWording?owner.prepareArguments(originalWording)||e.requested_scope:e.requested_scope;
+    anchor={owner,wording,outlet:e.outlet,args};
    }
    break;
   }

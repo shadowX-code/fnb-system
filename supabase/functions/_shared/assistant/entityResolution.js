@@ -5,6 +5,11 @@ export const entityKey=value=>String(value??'').normalize('NFKD').replace(/\p{M}
  .replace(/(\p{Script=Han})([a-z0-9])|([a-z0-9])(\p{Script=Han})/gu,(_,a,b,c,d)=>a?a+' '+b:c+' '+d)
  .replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 
+export const joinSpelledLetters=value=>String(value||'').replace(
+ /\b[a-z](?:[\s\p{Pd},，.]+[a-z]){2,}\b/giu,
+ match=>match.replace(/[^a-z]/giu,'').toUpperCase(),
+);
+
 export function exactEntity(rows,query,fields){
  const key=entityKey(query);
  const matches=key?rows.filter(row=>fields.some(field=>entityKey(row[field])===key)):[];
@@ -96,8 +101,9 @@ export async function resolveBrand(caller,name,signal){
 }
 
 export function namedOutlets(rows,prompt){
- const key=' '+entityKey(prompt)+' ';
- const words=String(prompt).normalize('NFKC').match(/\b[A-Z][A-Z0-9-]{1,39}\b/g)||[];
+ const spoken=joinSpelledLetters(prompt);
+ const key=' '+entityKey(spoken)+' ';
+ const words=spoken.normalize('NFKC').match(/\b[A-Z][A-Z0-9-]{1,39}\b/g)||[];
  const exact=rows.filter(row=>{
   const name=entityKey(row.name);
   return name&&key.includes(' '+name+' ')||words.includes(row.code);

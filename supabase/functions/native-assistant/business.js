@@ -1,6 +1,6 @@
 import {formatGroups,groupRecords,periodDeltas,requestedGrouping,resourceProfile} from '../_shared/assistant/resourceAnalysis.js';
 import {discoverSemanticTopics,semanticTopics,matchSemanticTopic} from '../_shared/assistant/semanticDiscovery.js';
-import {companyScope,createInvestigationScope} from './investigationScope.js';
+import {companyScope,createInvestigationScope,scopeConflict} from './investigationScope.js';
 import {resumeScopedTask} from './taskResume.js';
 import {queryDiscoveryTools,isQueryEnvelope,queryEnvelopeArguments,discoverQueries,excludeCompetingQueries,identifyReadOwner,namedReadSources} from '../_shared/assistant/queryDiscovery.js';
 import {employeeDirectoryRead,resolveDirectoryEmployee} from '../_shared/people/employeeDirectoryRead.js';
@@ -276,7 +276,15 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   capabilities,
   guidance_sources:guideAvailable(config||{},access||{})?[{id:systemGuidance.id,module_id:systemGuidance.module_id,...systemGuidance.knowledge,availability:'live_source',retrieval:'current_release'}]:[],
   tools:(()=>{const offered=queryOperations.filter(operation=>indexed.find(item=>item.id===operation.id)?.availability==='connected');return offered.length>8?queryDiscoveryTools:offered.map(queryTool);})(),
-  preferredVoiceTools:operations.filter(operation=>operation.prepareArguments&&planFor(operation)?.tool).map(queryTool),
+  voiceTools(){
+   const allowed=permittedSources(indexed);
+   const reads=queryOperations.filter(operation=>operation.kind==='READ'&&allowed.has(operation.id));
+   if(reads.length>0&&reads.length<=12)return reads.map(queryTool);
+   // Keep common entity resolution immediately available. The same authorized
+   // discovery and READ envelope cover the rest of a large catalogue.
+   const directories=new Set(['read_outlet_directory','read_employee_directory','read_platform_brands','read_legal_entities']);
+   return [...reads.filter(operation=>directories.has(operation.id)).map(queryTool),...queryDiscoveryTools];
+  },
   analyze(evidences){
    const analysis=operationalAnalysis(evidences,assistantQuery);
    const deltas=periodDeltas(evidences,assistantQuery);
@@ -379,7 +387,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    const ranked=matches.length===1?matches[0]:[...matches.map(rows=>rows[0]).filter(Boolean),...matches.flat()];
    return [...new Set([...(asksWorkflow(prompt)&&guideAvailable(config||{},access||{})?[systemGuidance.id]:[]),...ranked.map(item=>item.operation)])].slice(0,2).map(id=>queryTool(assistantQuery(id)));
   },
-  async execute(id,args,signal,{correctArguments=false,excluded,prompt,history,withOutcome=false,turnPlan,currentEvidence=[],scopeContext,adaptive=false}={}){
+ async execute(id,args,signal,{correctArguments=false,excluded,prompt,history,withOutcome=false,turnPlan,currentEvidence=[],scopeContext,adaptive=false,modelDriven=false}={}){
    if(!adaptive&&pageRequest(prompt)){
     turnPlan=turnPlan??await planTurn(prompt,history,signal);
     if(turnPlan?.pagination_reply)return {query_outcome:turnPlan.query_outcome,answer_hint:turnPlan.pagination_reply,no_evidence:true,not_business_evidence:true};
@@ -430,7 +438,12 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
     if(!capabilityConnected(current,id))throw new AssistantError('capability_disconnected',403);
     if(!operation.authorized(access||{}))throw new AssistantError(operation.deniedCode,403);
    }
-   if(operation.kind==='READ'&&typeof prompt==='string'&&operation.scopeTextArguments)args=operation.scopeTextArguments(args,prompt,plan?.intent);
+   if(operation.kind==='READ'&&typeof prompt==='string'&&operation.scopeTextArguments){
+    const proposed=operation.scopeTextArguments(args,prompt,plan?.intent);
+    if(args?.measure!=null&&proposed?.measure!==args.measure&&proposed?.measure!=null)
+     scopeConflict('measure',{measure:proposed.measure});
+    if(!modelDriven)args=proposed;
+   }
    const domain=domainOf(operation);
    let resolvedScope,groupBy;
    try{
@@ -450,7 +463,12 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
      if(Object.keys(args).some(key=>!Object.hasOwn(accepted,key)))invalidArgument('unexpected_field');
      if(plan?.textPage&&operation===finishedGoodsRead)args={...args,...plan.textPage.args};
      if(plan?.page||plan?.followUp)args=plan.page?.args||plan.followUp;
-     if(scopeContext){
+     if(modelDriven&&scopeContext){
+      await permitted(caller,operation.permission,signal);
+      const scoped=await scopeContext.validate(operation,args);
+      args=scoped.args;
+      resolvedScope=scoped.resolved;
+     }else if(scopeContext){
       await permitted(caller,operation.permission,signal);
       const scoped=await scopeContext.bind(operation,args,correctedOutletWording(prompt),{
        preset:Boolean(plan?.page||plan?.followUp||plan?.textPage||plan?.resumeArguments),hasPlan:Boolean(plan),currentEvidence,adaptive,

@@ -87,11 +87,10 @@ export function createSdkVoiceBaseline({ call, getSession, post, onChange }) {
      if (getSession() === session_id) post('voice_turn', { session_id, turn });
      return turn;
     },
-    requestResponse({ turnId, forceDiscovery, inputUnavailable }) {
+    requestResponse({ turnId, inputUnavailable }) {
      if (active !== run) return;
      const metadata={feedx_turn:turnId};
-     if (forceDiscovery) transport.requestResponse({metadata,tool_choice:{type:'function',name:'find_business_queries'}});
-     else if (inputUnavailable) transport.requestResponse({metadata,tool_choice:'none',
+     if (inputUnavailable) transport.requestResponse({metadata,tool_choice:'none',
       instructions:'Briefly ask the user to repeat because their speech was not transcribed. Do not answer or make any claim about business data.'});
      else transport.requestResponse({metadata});
     },

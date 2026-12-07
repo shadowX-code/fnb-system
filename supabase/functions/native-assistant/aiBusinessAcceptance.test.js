@@ -374,11 +374,17 @@ test('a filtered Finished Goods answer is certified against independently captur
     assert(body.tools.some(tool=>tool.name===op));
     return response([functionCall(op,{...scope,measure:'sku'},'read')]);
    }
+   if(submissions===2){
+    const conflict=JSON.parse(body.input.at(-1).output);
+    assert.equal(conflict.error,'scope_conflict');
+    assert.deepEqual(conflict.scope_conflict,{field:'measure',expected:{measure:'product'}});
+    return response([functionCall(op,scope,'corrected')]);
+   }
    assert.equal(JSON.parse(body.input.at(-1).output).total_matching,2);
    return response([{type:'message',content:[{type:'output_text',text:'There are 99 packaging SKUs.'}]}]);
   },
  });
- assert.equal(submissions,2);
+ assert.equal(submissions,3);
  assert.equal(result.reply,'2 grouped products (Sauce · Food Service).');
  const record={turn:{...result,evidence,request_id:id,created_at:evidence.as_of,model:config.model,actor_ref:actor,state:'completed',tool_state:'completed'},
   source:{...sourceCapture,capture:{environment:'staging',method:'admin_view',module_id:'factory_finished_goods',
@@ -622,13 +628,13 @@ test('the same Text and Voice pipeline resolves a short outlet correction after 
  assert.match(text.reply,/Spoon: 15 unit/);
  assert.match(text.reply,/Fork: 0 unit/);
  let voiceEvidence;
- const voice=await dispatch(voiceRequest(operation,{mode:'detail',query:'Spoon',outlet_name:'Different Outlet'}),{
+ const voice=await dispatch(voiceRequest(operation,saved.requested_scope),{
   caller:src.caller,access,get:()=>undefined,async rpc(action){
    if(action==='history')return {turns:[previous,{request_id:id,voice_input_available:true,prompt,state:'running'}]};
    return {config};
   },reserveRealtime:async()=>{},voiceHistory:async payload=>{voiceEvidence=payload.evidence;},
  });
- assert.equal(voice.answer_hint,text.reply);
+ assert.equal(voice.answer_hint,undefined);
  assert.deepEqual(voiceEvidence.outlet,saved.outlet);
  assert.deepEqual(voiceEvidence.rows,saved.rows);
  assert.equal(voiceEvidence.total_matching,2);
@@ -832,7 +838,7 @@ test('Text and Voice bind only explicit or compatible confirmed outlet scope',as
  const follow=await business.execute(operation,args,undefined,{prompt:'How many Spoon units at that outlet?',history,withOutcome:true});
  assert.equal(follow.outlet.id,id);
  assert.equal(follow.rows[0].current_quantity,15);
- const voice=await dispatch(voiceRequest('run_business_query',envelope(operation,args)),{
+ const voice=await dispatch(voiceRequest('run_business_query',envelope(operation,{...args,outlet_id:id})),{
   caller:src.caller,access,get:()=>undefined,async rpc(action){
    if(action==='history')return {turns:[...(await history()).turns,{request_id:id,voice_input_available:true,prompt:'What is the spoon balance at Fixture Corner?'}]};
    return {config};
@@ -1111,7 +1117,7 @@ test('Asset Tracking history and a date-only follow-up share the actual SDK tool
  });
  assert.match(text.reply,/Fixture Corner has 1 recorded Fork movement/);
  assert.match(text.reply,/2026-11-22: -1 unit \(75 → 74\)/);
- const voice=await dispatch(voiceRequest(operation,args),{
+ const voice=await dispatch(voiceRequest(operation,textEvidence.requested_scope),{
   caller,access,get:()=>undefined,async rpc(action){
    return action==='history'?{turns:[past,{state:'running',request_id:id,voice_input_available:true,prompt:datePrompt}]}:{config};
   },reserveRealtime:async()=>{},voiceHistory:async fields=>{voiceEvidence=fields.evidence;},
@@ -1197,12 +1203,12 @@ test('an explicit adjacent outlet confirmation scopes Mandarin Operating Expense
  });
  assert.equal(saved.outlet.id,id);
  assert.match(text.reply,/Fixture Corner.*10,000.*1.*11/);
- const voice=await dispatch(voiceRequest(operation,{outlet_id:otherId,year:year-1}),{
+ const voice=await dispatch(voiceRequest(operation,{outlet_id:id,year}),{
   caller,access,get:()=>undefined,rpc:async action=>action==='history'
    ? {turns:[...prior,{state:'running',request_id:id,voice_input_available:true,prompt}]}:{config},
   reserveRealtime:async()=>{},voiceHistory:async()=>{},
  });
- assert.equal(voice.outlet.id,id);assert.equal(voice.requested_scope.year,year);assert.equal(voice.answer_hint,text.reply);
+ assert.equal(voice.outlet.id,id);assert.equal(voice.requested_scope.year,year);assert.equal(voice.total_amount,saved.total_amount);
  const namedPrompt='请查 Different Outlet 在今年的 operating expenses。';
  const named=await business.resolvedArguments(await business.planTurn(namedPrompt,history),namedPrompt,history);
  assert.equal(named.outlet_name,'Different Outlet');
@@ -1295,14 +1301,12 @@ test('SDK continuation uses only current-turn scoped evidence and leaves audio c
   voiceHistory:async ({evidence})=>{saved.push(evidence);return {evidence:saved.length===1?evidence:{capability:'business_evidence',items:saved}};},
  };
  const first=await dispatch(voiceRequest(expenses,{year:2026,outlet_id:id}),deps);
- assert.deepEqual(first.goal.next_operations,[catalogue]);
+ assert.equal(first.total_amount,125);
  assert.equal(first.answer_hint,undefined);
- const second=await dispatch(voiceRequest(catalogue,{mode:'summary',outlet_id:otherId}),deps);
- assert.deepEqual(second.goal.next_operations,[]);
- assert.deepEqual(second.goal.parts.map(s=>s.outcome),['SUCCESS','SUCCESS']);
+ const second=await dispatch(voiceRequest(catalogue,{mode:'summary',outlet_id:id}),deps);
+ assert.equal(second.goal,undefined);
  assert.equal(second.outlet.id,id);assert.equal(second.total_matching,2);
- assert.match(second.answer_hint,/RM\s*125.*1 of 12 months.*2 current asset.*monthly totals only/is);
- assert.doesNotMatch(second.answer_hint,/categor|utility/i);
+ assert.equal(second.answer_hint,undefined);
  assert(!saved.some(e=>e.goal||e.answer_hint));
  const unresolved=prompt.replace('Fixture Corner','Unrecognized site');
  const priorScope=async()=>({turns:[{state:'completed',tool_state:'completed',evidence:saved.at(-1)}]});
@@ -1389,7 +1393,7 @@ test('Text and SDK ask for the actual ranking unit when the Factory source spans
   rpc:async action=>action==='history'?{turns:[{request_id:id,voice_input_available:true,prompt}]}:{config},
   voiceHistory:async({evidence})=>({evidence}),reserveRealtime:async()=>{},
  });
- assert.equal(spoken.answer_hint,text.reply);
+ assert.deepEqual(spoken.ranking,saved[0].ranking);
 });
 
 test('a mixed turn continues its only exact list in both transports and clarifies between two lists',async()=>{
@@ -1416,7 +1420,7 @@ test('a mixed turn continues its only exact list in both transports and clarifie
  const deps={caller,access,get:()=>undefined,rpc:async action=>action==='history'?{turns:[turn,
   {request_id:id,state:'cancelled',voice_input_available:true,prompt:'Halaman seterusnya'}]}:{config},
   reserveRealtime:async()=>{},voiceHistory:async({evidence})=>({evidence})};
- const spoken=await dispatch(voiceRequest(departments,{mode:'list',status:'inactive',page:1}),deps);
+ const spoken=await dispatch(voiceRequest(departments,{mode:'list',status:'active',page:2}),deps);
  assert.equal(spoken.requested_scope.status,'active');assert.equal(spoken.rows.length,3);assert.equal(spoken.page,2);
  const gated=createBusinessDispatcher({config,access,caller,loadConfig:async()=>({...config,capability_connections:{}})});
  await assert.rejects(gated.execute(departments,{mode:'list'},undefined,{prompt:'Next page',history}),{code:'capability_disconnected'});
@@ -1425,8 +1429,6 @@ test('a mixed turn continues its only exact list in both transports and clarifie
  const clarified=await generateText({kind:'turn',model:config.model,prompt:'Next page'},'fixture-secret',{business:b,history,
   transport:()=>assert.fail('No model submission needed for ambiguous pagination')});
  assert.equal(clarified.reply,'Which list would you like to continue?');
- const ambiguous=await dispatch(voiceRequest(departments,{}),deps);
- assert.equal(ambiguous.query_outcome,'AMBIGUOUS');assert.equal(ambiguous.not_business_evidence,true);
  turn.evidence=spoken;
  const end=await b.planTurn('Next page',history);
  assert.match(end.pagination_reply,/no such page/);
