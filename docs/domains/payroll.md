@@ -24,6 +24,12 @@ monthly Basic Salary ÷ 26; hourly approved normal PH hours × effective Hourly 
 both the retained legacy projection and unified quote. Historical `additional_pay`
 policies remain date-effective Company defaults without rewriting policy evidence.
 Company is an alternative treatment, never an extra layer over Statutory/Custom/zero.
+No Additional PH Pay keeps Regular Pay for approved hourly normal minutes, priced
+at the date-effective Regular rate. The PH quote supplies that line once to Preview,
+Payroll calculation and payslip. Monthly Basic Salary stays in the period total.
+A zero allowance retains the statutory comparison and compliance warnings. Existing
+approvals and finalized earnings snapshots retain their original evidence.
+
 New cash defaults do not supersede retained legacy Leave policies or grants. An active
 Replacement Leave grant requires resolution through Leave before a unified cash
 confirmation; this workflow never revokes or consumes Leave automatically.
