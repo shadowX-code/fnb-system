@@ -6,7 +6,7 @@ import DataTable from '../../../components/tables/DataTable.jsx';
 import SelectField from '../../../components/forms/SelectField.jsx';
 import Badge from '../../../components/ui/Badge.jsx';
 import { payrollTimeNeedsReview } from './payrollRunPresentation.js';
-import { DecisionModal, LatestPublishedRoster, publishedRosterLabel, timeTreatment } from './PayrollTimeExceptionsTab.jsx';
+import { DecisionModal, LatestPublishedRoster, publishedRosterLabel, timeReviewEvidence, timeTreatment } from './PayrollTimeExceptionsTab.jsx';
 
 const hours = value => value == null ? '—' : `${(Number(value) / 60).toFixed(2)} h`;
 const money = value => new Intl.NumberFormat('en-MY', { style: 'currency', currency: 'MYR' }).format(value);
@@ -75,9 +75,11 @@ export default function PayrollPayableTimeReview({ employee, month, canManage, c
   };
   const evidenceIncomplete = !latestRows && (employee.timeExceptionCount ?? 0) > exceptions.length;
   const nonHolidayRows = rows.filter(row => row.review_state?.state !== 'ph_review');
-  const sum = (key, items = nonHolidayRows) => items.reduce((total, row) => total + Number(row[key] ?? 0), 0);
-  const longSpans = nonHolidayRows.filter(row => row.actual_minutes >= 1440);
-  const recorded = key => nonHolidayRows.some(row => row[key] != null) ? hours(sum(key)) : '—';
+  const evidenceById = new Map(rows.map(row => [row.id, timeReviewEvidence(row, frozen ? null : row.source_state)]));
+  const minutes = (row, key) => ['scheduled_minutes', 'actual_minutes'].includes(key) ? evidenceById.get(row.id)?.[key] : row[key];
+  const sum = (key, items = nonHolidayRows) => items.reduce((total, row) => total + Number(minutes(row, key) ?? 0), 0);
+  const longSpans = nonHolidayRows.filter(row => minutes(row, 'actual_minutes') >= 1440);
+  const recorded = key => nonHolidayRows.some(row => minutes(row, key) != null) ? hours(sum(key)) : '—';
   const regular = (employee.calculation?.lines || []).filter(line => line.kind === 'earning' && line.code === 'regular');
   const rates = employee.result.earningsCurrent ? [...new Set(regular.filter(line => line.rate_per_minute != null).map(line => Number(line.rate_per_minute) * 60).filter(Number.isFinite).map(rate => money(rate)))] : [];
   const rate = rates.length ? rates.join(' / ') : employee.pay?.hourly_rate != null ? money(employee.pay.hourly_rate) : '—';
@@ -106,10 +108,17 @@ export default function PayrollPayableTimeReview({ employee, month, canManage, c
         {changed && <small className="block text-text-secondary">Roster changed</small>}
       </div>;
     } },
-    { key: 'clock', header: 'Clock / Actual', render: row => <div className="tabular-nums">{attendanceOnly(row) ? `${dateTime(row.evidence?.clock_in_at)} – ${dateTime(row.evidence?.clock_out_at)}` : interval(row.evidence?.clock_in_at, row.evidence?.clock_out_at)}
-      {row.evidence?.outlet_name && <small className="block text-text-secondary">{row.evidence.outlet_name}</small>}
-      {row.actual_minutes != null && <small className="block text-text-secondary">{hours(row.actual_minutes)}{row.actual_minutes >= 1440 ? ' · 24h+ span' : ''}</small>}</div> },
-    { key: 'leave', header: 'Leave', render: row => row.evidence?.leave_id ? `Approved ${human(row.evidence.leave_type)} Leave` : '—' },
+    { key: 'clock', header: 'Clock / Actual', render: row => {
+      const evidence = evidenceById.get(row.id);
+      const format = attendanceOnly(row) ? dateTime : time;
+      return <div className="tabular-nums">{format(evidence.clock_in_at)} – {format(evidence.clock_out_at)}
+        {evidence.outlet_name && <small className="block text-text-secondary">{evidence.outlet_name}</small>}
+        {evidence.actual_minutes != null && <small className="block text-text-secondary">{hours(evidence.actual_minutes)}{evidence.actual_minutes >= 1440 ? ' · 24h+ span' : ''}</small>}</div>;
+    } },
+    { key: 'leave', header: 'Leave', render: row => {
+      const evidence = evidenceById.get(row.id);
+      return evidence.leave_id ? `Approved ${human(evidence.leave_type)} Leave` : '—';
+    } },
     { key: 'payable', header: 'Payable', render: row => <strong className="whitespace-nowrap tabular-nums">{row.approved_minutes != null
       ? hours(Number(row.approved_minutes) + Number(row.approved_extra_minutes || 0))
       : row.review_state?.state === 'pay_setup_required' ? 'Pending pay setup'
@@ -140,6 +149,8 @@ export default function PayrollPayableTimeReview({ employee, month, canManage, c
   const renderExpandedRow = row => {
     if (expandedId !== row.id) return null;
     const current = frozen ? null : row.source_state?.current_roster_proposal;
+    const evidence = evidenceById.get(row.id);
+    const clocksChanged = current && (row.evidence?.clock_in_at !== evidence.clock_in_at || row.evidence?.clock_out_at !== evidence.clock_out_at);
     return <div className="grid gap-4 py-2 text-sm md:grid-cols-3">
       <section>
         <h3 className="font-semibold">Roster comparison</h3>
@@ -172,7 +183,8 @@ export default function PayrollPayableTimeReview({ employee, month, canManage, c
       </section>
       <section>
         <h3 className="font-semibold">Evidence / History</h3>
-        {row.actual_minutes >= 1440 && <p className="mt-1 text-text-secondary">Recorded clock span of {hours(row.actual_minutes)}. This span is included in the clock total.</p>}
+        {clocksChanged && <p className="mt-1 text-text-secondary">Clocks in saved review · {interval(row.evidence?.clock_in_at, row.evidence?.clock_out_at)}</p>}
+        {evidence.actual_minutes >= 1440 && <p className="mt-1 text-text-secondary">Recorded clock span of {hours(evidence.actual_minutes)}. This span is included in the clock total.</p>}
         {row.history?.length ? <ul className="mt-1 space-y-1 text-text-secondary">{row.history.map(version => <li key={version.id}>
           {human(version.status)} · {hours(version.approved_minutes)}{version.reason ? ` · ${version.reason}` : ''}{version.at ? ` · ${new Date(version.at).toLocaleString()}` : ''}
           {version.roster && <small className="block">{rosterLabel({ evidence: version.roster })}{version.roster.roster_break_minutes != null ? ` · ${version.roster.roster_break_minutes}m unpaid break` : ''}</small>}

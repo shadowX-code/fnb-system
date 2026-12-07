@@ -352,3 +352,21 @@ it('shows the current roster proposal alongside saved evidence before reconcilia
   expect(screen.getByRole('button', {name: 'Reconcile & Review'})).toBeTruthy();
   expect(screen.queryByRole('button', {name: 'Save & Next'})).toBeNull();
 });
+
+it('keeps missing current clocks distinct from clocks retained in the saved review', () => {
+  const replaced = {...row, status:'approved_manual', approved_minutes:300,
+    source_state:{updated:true, fingerprint:'live', current_roster_proposal:{
+      scheduled_minutes:300, proposed_minutes:null, issue_codes:['missing_punch'],
+    }, changes:[
+      {field:'clock_in_at', after:null}, {field:'clock_out_at', after:null}, {field:'actual_minutes', after:null},
+    ]}};
+  render(<PayrollPayableTimeReview employee={{...employee,time:[replaced]}} month="2026-09" canManage onClose={vi.fn()} />);
+  const expansion = screen.getByRole('button',{name:'Show details for 2026-09-25'});
+  expect(within(expansion.closest('tr')).getByRole('cell',{name:'— – —'})).toBeTruthy();
+  expect(within(expansion.closest('tr')).getByRole('cell',{name:'5.00 h'})).toBeTruthy();
+  fireEvent.click(expansion);
+  expect(screen.getByText('Clocks in saved review · 09:30 – 17:00')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Review source changes'}));
+  expect(screen.getByText('Current attendance')).toBeTruthy();
+  expect(screen.getByText('Clocks in saved review · 09:30 – 17:00')).toBeTruthy();
+});
