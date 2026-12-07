@@ -1,3 +1,4 @@
+import AnalyzeWithAI from '../ai-assistant/AnalyzeWithAI.jsx';
 import { FinancePlanningReadiness, FinanceStatements } from './FinanceReadinessPages.jsx';
 import FinanceOverviewCharts from './FinanceOverviewCharts.jsx';
 import AdminSummaryGrid from '../../components/ui/AdminSummaryGrid.jsx';
@@ -119,6 +120,10 @@ function LiveFinanceWorkspacePage({ section = 'overview', store = {}, auth }) {
       </AdminFilterToolbar> : null}>
     {section === 'overview' ? <>
       <AsyncDataSurface loading={loading} error={error} hasData={Boolean(dataset) && currentDataset} isEmpty={!dataset} emptyTitle="Select financial evidence" emptyDescription="Choose a scope to review its financial state." onRetry={() => setAttempt((value) => value + 1)}/>
+      {mode==='operational' && currentDataset && !loading && dataset && outletOptions.some(option=>option.value===outletId) &&
+        <AnalyzeWithAI auth={auth} resourceId="read_operational_financials"
+          context={{Source:'Finance overview',Outlet:outletId==='all'?'All authorized outlets':outletOptions.find(option=>option.value===outletId).label,Period:month}}
+          objective="What stands out in the operational results, and what evidence is missing?" />}
       {dataset ? <div hidden={!currentDataset || loading}><FinanceOverview dataset={dataset}/><FinanceDataStatus dataset={dataset} loading={loading} error={error}/></div> : null}
     </> : section === 'statements' ? <FinanceStatements /> : <FinancePlanningReadiness /> }
   </WorkspacePage>;

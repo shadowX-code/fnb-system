@@ -58,13 +58,13 @@ function explicitPeriods(text,anchor,now){
 }
 
 function evidencePeriod(evidence){
- const s=evidence.resolved_scope||evidence.requested_scope||{};
+ const s={...evidence.requested_scope,...evidence.resolved_scope};
  if(s.period?.from&&s.period?.to)return s.period;
  const raw=evidence.report?.period||evidence.closing_stock?.period||s;
  if(Number.isInteger(raw.year)&&Number.isInteger(raw.month))return period(raw.year,raw.month);
  if(typeof raw.month==='string'&&/^20\d\d-\d\d-01$/u.test(raw.month)){
   const year=Number(raw.month.slice(0,4));
-  const yearWide=raw.mode?.endsWith('_year')||raw.mode==='supplier_totals';
+  const yearWide=raw.mode?.endsWith('_year');
   return period(year,yearWide?null:Number(raw.month.slice(5,7)));
  }
  if(raw.from&&raw.to)return {from:raw.from,to:raw.to,year:Number(raw.from.slice(0,4))};
@@ -85,9 +85,10 @@ function referencedMonth(prompt,evidence,base){
  return null;
 }
 
-function previousScope(history,prompt){
- const turns=history?.turns||[];
- for(const turn of turns.slice(-8).toReversed()){
+function previousScope(history,prompt,followContext=false){
+ const turns=(history?.turns||[]).slice(-8);
+ for(let i=turns.length-1;i>=0;i--){
+  const turn=turns[i];
   if(turn.scope_withheld||turn.evidence?.investigation?.scope_blocked)return null;
   if(scopeChange.test(turn.prompt||'')&&(turn.state!=='completed'||turn.tool_state==='failed'||!turn.evidence))return null;
   const entries=(turn.evidence?.items||[turn.evidence]).filter(e=>e?.capability&&e.requested_scope&&
@@ -108,9 +109,32 @@ function previousScope(history,prompt){
    const id=e.resolved_scope?.organization_id||e.requested_scope.organization_id||e.knowledge?.scope?.organization_id;
    return id?[{id}]:[];
   }),row=>row.id);
-  const periods=unique(entries.flatMap(e=>{
+  let periods=unique(entries.flatMap(e=>{
    const value=referencedMonth(prompt,e,evidencePeriod(e));return value?[value]:[];
   }),row=>row.from+'|'+row.to);
+  // An annual series plus its one evidenced drill-down is one focus,
+  // not a comparison between independent periods. Do not collapse two months.
+  if(periods.length===2&&outlet.length===1&&followContext&&
+    !/\b(?:year|annual|annually|tahun)\b|全年|年度/iu.test(prompt)){
+   const month=periods.find(p=>p.month);
+   const annual=periods.find(p=>!p.month&&p.year&&p.from===dateParts(p.year,1,1)&&p.to===dateParts(p.year,12,31));
+   const sameOutlet=e=>(e.resolved_scope?.outlet||e.outlet||e.report?.outlet)?.id===outlet[0].id;
+   const successful=entries.filter(e=>sameOutlet(e)&&outcomeFor(e)==='SUCCESS');
+   if(month&&annual&&month.year===annual.year&&month.from>=annual.from&&month.to<=annual.to&&
+    successful.some(e=>evidencePeriod(e)?.from===month.from&&evidencePeriod(e)?.to===month.to)&&
+    successful.some(e=>evidencePeriod(e)?.from===annual.from&&evidencePeriod(e)?.to===annual.to&&
+     e.aggregate_complete===true&&e.monthly_totals?.some(row=>row.month===month.month&&Number.isFinite(row.amount))))
+    periods=[month];
+  }
+  // An intervening current-state read has no reporting window of its own.
+  // Carry a prior window only through a continuous same-outlet follow-up.
+  if(followContext&&i>0&&!periods.length&&!entries.some(evidencePeriod)&&outlet.length===1&&
+    !brands.length&&!organizations.length&&isScopeFollowUp(turn.prompt)&&!scopeChange.test(turn.prompt)&&
+    !unsupportedWindow.test(turn.prompt)&&!explicitPeriods(turn.prompt,null,new Date()).length){
+   const prior=previousScope({turns:turns.slice(0,i)},prompt,true);
+   if(prior?.periods.length===1&&prior.outlets.length===1&&prior.outlets[0].id===outlet[0].id&&
+    !prior.brands.length&&!prior.organizations.length)periods=prior.periods;
+  }
   const owner=unique(entries,row=>row.capability);
   const measures=unique(entries.flatMap(e=>{
    const metric=e.resolved_scope?.measure||e.requested_scope?.measure;
@@ -159,7 +183,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
  // time window only when the company review itself refers to that window.
  const populationReview=companyScope(wording)&&!/\b(?:(?:same|that|previous|earlier) (?:month|period|year|quarter|week|window)|continue|as before|follow[- ]?up)\b/iu.test(wording);
  let saved,outlets,brands;
- const prior=()=>saved??=Promise.resolve(history?.()).then(snapshot=>populationReview?null:previousScope(snapshot,wording));
+ const prior=()=>saved??=Promise.resolve(history?.()).then(snapshot=>populationReview?null:previousScope(snapshot,wording,follow));
  const outletRows=()=>outlets??=outletDirectory(caller,signal);
  const brandContext=()=>brands??=readBrandContext(caller,signal,{organizationNames:true});
  const describe=async()=>{

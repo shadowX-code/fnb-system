@@ -517,11 +517,20 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
     if(groupBy&&(normalized.mode!=='list'||normalized.page!==1))invalidArgument('invalid_combination','group_by');
     signal?.throwIfAborted();
     if(operation.kind==='READ'&&!operation.knowledge){
-     const prior=currentEvidence.find(row=>row?.capability===id&&row.source===operation.moduleInterface.source&&row.version===operation.version&&
-      JSON.stringify(row.grouping?.axes??null)===JSON.stringify(groupBy??null)&&row.requested_scope&&Object.keys(normalized).length===Object.keys(row.requested_scope).length&&
-      Object.entries(normalized).every(([key,value])=>JSON.stringify(row.requested_scope[key])===JSON.stringify(value)));
+     const prior=currentEvidence.find(row=>{
+      if(row?.capability!==id||row.source!==operation.moduleInterface.source||row.version!==operation.version||
+       JSON.stringify(row.grouping?.axes??null)!==JSON.stringify(groupBy??null)||!row.requested_scope||
+       Object.keys(normalized).length!==Object.keys(row.requested_scope).length)return false;
+      // A complete, ungrouped list already supplies the exact filtered count.
+      // A count cannot answer a request for records, or another scope or page.
+      const countOnly=operation.countOnlySummary&&adaptive&&!groupBy&&normalized.mode==='summary'&&row.requested_scope.mode==='list'&&
+       normalized.page===1&&row.aggregate_complete===true&&Number.isSafeInteger(row.total_matching)&&
+       row.total_matching>=0&&outcomeFor(row)==='SUCCESS'&&operation.moduleInterface.query_kinds.includes('count');
+      return Object.entries(normalized).every(([key,value])=>countOnly&&key==='mode'||
+       JSON.stringify(row.requested_scope[key])===JSON.stringify(value));
+     });
      if(prior)return {operation:id,query_outcome:outcomeFor(prior),already_read:true,not_business_evidence:true,
-      instruction:'This exact scoped read already returned in this turn. Use its earlier evidence. Ask for clarification if unresolved.'};
+      instruction:'This result is already covered by a verified read in this turn. Use its earlier evidence. Ask for clarification if unresolved.'};
     }
     // caller is the authenticated human client, never the service-role client.
     const evidence=await (readFactory&&id===finishedGoodsRead.id?readFactory(args,signal):operation.kind==='GUIDANCE'?operation.execute(caller,args,signal,sessionId,query=>workflowKnowledge(query,operations,

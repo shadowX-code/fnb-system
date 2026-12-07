@@ -112,12 +112,12 @@ export const routeDetails = {
   marketing_brand_access: { component: MarketingSettingsPage, props: { section: "access" }, permission: "marketing_workspace.access AND marketing_settings.view", description: "Authorized Brand access and team role scopes." },
   finance_data_sources: { description: "Financial source connection, authority, mapping, reconciliation and readiness.", component: FinanceDataSourcesPage },
   space_station: { description: "Explore the virtual operations workspace.", component: SpaceStationPage },
-  finance_overview: { analysisOverview: true, description: "Finance overview foundation.", component: FinanceWorkspacePage, props: { section: "overview" } },
-  finance_analysis: { analysisOverview: true, description: "Business performance and evidence-backed profit drivers.", component: FinanceAnalysisPage },
-  finance_costs: { analysisOverview: true, description: "Cost flow, margin pressure and evidence-backed cost drivers.", component: FinanceCostsPage },
+  finance_overview: { description: "Finance overview foundation.", component: FinanceWorkspacePage, props: { section: "overview" } },
+  finance_analysis: { description: "Business performance and evidence-backed profit drivers.", component: FinanceAnalysisPage },
+  finance_costs: { description: "Cost flow, margin pressure and evidence-backed cost drivers.", component: FinanceCostsPage },
   finance_cash: { description: "Liquidity, working capital and validated dated cash commitments.", component: FinanceCashPage },
   finance_planning: { description: "Finance planning foundation.", component: FinanceWorkspacePage, props: { section: "planning" } },
-  finance_statements: { analysisOverview: true, description: "Finance statements foundation.", component: FinanceWorkspacePage, props: { section: "statements" } },
+  finance_statements: { description: "Finance statements foundation.", component: FinanceWorkspacePage, props: { section: "statements" } },
 
   guest_ai_overview: {
     description: "Guest AI device, voice runtime, and foundation status overview.",

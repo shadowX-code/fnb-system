@@ -1,5 +1,10 @@
 # FeedX Development Log
 
+## 2026-12-07 — Assistant release corrections
+
+L3. Retain the sole verified monthly drill-down within an annual result for the same outlet. Reuse exact filtered counts only on declared count-only projections within one turn. Check Finance scope and Marketing access before offering contextual analysis. Preserve connection choices, admission limits and provider defaults.
+
+
 ## 2026-12-07 — Contextual Assistant and agreement knowledge
 
 L3. Added purpose-gated contextual questions and reports, responsive conversation controls, structured validation diagnostics, publication discovery and a separate default-off agreement read. Staging verification distinguishes live answers from contract tests. No model or existing connection change.

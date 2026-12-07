@@ -31,7 +31,7 @@ export function collectionRead({records,fields,filters={},sortBy,metric,decorate
  const defaults=Object.fromEntries(filterKeys.map(key=>[key,null]));
  const filterSchema=Object.fromEntries(filterKeys.map(key=>[key,{type:'string',nullable:true,maxLength:120,
   description:'Optional exact '+key.replaceAll('_',' ')+'. Null includes all values.'}]));
- return readContract({...owner,groupWindow:500,version:2,pageableModes:['list'],fitEvidence:fitCollectionPage,
+ return readContract({...owner,countOnlySummary:!decorate,groupWindow:500,version:2,pageableModes:['list'],fitEvidence:fitCollectionPage,
   description:owner.description+' Count or page all matching records in this scope. Use summary for a count.',
   properties:{...owner.properties,mode:{type:'string',enum:['summary','list']},page:{...page,maximum:maxOffset},
    page_size:{type:'number',enum:pageSizes,description:'Use 20 normally; for the next page preserve the page size in the returned evidence.'},...filterSchema},

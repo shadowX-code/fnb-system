@@ -68,7 +68,7 @@ async function loadAssetCatalogue(caller,args,signal){
 
 export const assetCatalogueRead=readContract({
  noMonetaryMeasure:true,
- id:'read_asset_catalogue',version:3,module_id:'asset_tracking',label:'Restaurant Asset Tracking catalogue',
+ id:'read_asset_catalogue',countOnlySummary:true,version:3,module_id:'asset_tracking',label:'Restaurant Asset Tracking catalogue',
  discoveryPhrases:['asset register','asset tracking','restaurant assets','asset balance','asset catalogue','asset movements','cutlery movements','资产变动','资产追踪','资产数量','餐具数量'],
  // Domain intent only. Entities still resolve from the user's words and the authorized catalogue.
  queryIntent(prompt){

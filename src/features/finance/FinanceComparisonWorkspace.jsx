@@ -1,3 +1,4 @@
+import AnalyzeWithAI from '../ai-assistant/AnalyzeWithAI.jsx';
 import { useOverviewAnalysisIntent } from './overviewNavigation.js';
 import FinancePreviewBoundary from './FinancePreviewBoundary.jsx';
 import { useEffect, useMemo, useState } from 'react';
@@ -52,6 +53,10 @@ function LiveFinanceComparisonWorkspace({ store = {}, auth, title, description, 
       <SelectField label="Compare with" value={comparisonMode} onChange={setComparisonMode} options={[{ value: 'previous', label: 'Previous month' }, { value: 'year', label: 'Same month last year' }, { value: 'custom', label: 'Selected month' }]} />
       {comparisonMode === 'custom' ? <MonthPickerField label="Comparison period" value={customMonth} onChange={setCustomMonth} /> : null}
     </AdminFilterToolbar>}>
+    {mode==='operational' && !loading && !error && analysis && title!=='Cash' && (outletId==='all'||outlets.some(o=>o.id===outletId)) &&
+      <AnalyzeWithAI auth={auth} resourceId="read_operational_financials"
+        context={{Source:'Finance '+title,Outlet:outletId==='all'?'All authorized outlets':outlets.find(o=>o.id===outletId).name,Period:month,Comparison:comparisonMonth}}
+        objective="Compare these periods and check the records behind material changes. Explain any coverage limits." />}
     <AsyncDataSurface loading={loading} error={error} hasData={Boolean(analysis)} loadingRows={6} onRetry={() => setAttempt((value) => value + 1)}>{analysis ? <div key={`${mode}:${month}:${comparisonMonth}:${outletId}:${demoScope}`}>{children(analysis, initial)}</div> : null}</AsyncDataSurface>
   </WorkspacePage>;
 }

@@ -182,11 +182,16 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    // Once a scoped read repeats, offer untried paths or discovery instead.
    if(attempts.some(a=>a.operation===id&&['reused','denied','unavailable'].includes(a.status))&&!targets.includes(id))return false;
    if(availablePopulation.includes(id)&&confirmed.some(item=>item.capability===id&&item.requested_scope?.mode==='summary')&&!targets.includes(id))return false;
-   if(availablePopulation.length&&attempts.some(a=>a.operation===id&&a.status==='unresolved_scope'))return false;
+   // A missing scope is not repaired by guessing another filter. Reoffer
+   // the owner only after another authorized read contributes evidence.
+   const blocked=attempts.findLastIndex(a=>a.operation===id&&a.status==='unresolved_scope');
+   if(blocked>=0&&(availablePopulation.length||!attempts.slice(blocked+1).some(a=>a.evidence_id)))return false;
    if(availablePopulation.length&&!confirmed.length&&!lastDiscovery&&!availablePopulation.includes(id))return false;
    return confirmed.length||business.permitsInitialRead?.(id,scopeContext)!==false;
   };
-  const offered=(targets.length?targets:[...new Set([...preferred,...catalog.keys()])]).filter(eligible).map(id=>catalog.get(id)).filter(Boolean).slice(0,5);
+  const remainingTargets=targets.filter(eligible);
+  const candidates=remainingTargets.length?remainingTargets:[...new Set([...preferred,...catalog.keys()])].filter(eligible);
+  const offered=candidates.map(id=>catalog.get(id)).filter(Boolean).slice(0,5);
   const topics=!exchanges.length&&(depth==='deep'||!offered.length)?business.investigationIndex?.():null;
   const directory=resources&&!exchanges.length&&(!offered.length||depth==='deep'&&offered.length<3)?business.resourceIndex():null;
   const state={...(directory?.length?{authorized_resources:directory}:{}),...(topics?.length?{searchable_topics:topics}:{}),...(pending.length?{unresolved_checks:pending.map(({operation,...check})=>targets.includes(operation)?{operation,...check}:{...check,available:false})}:{}),...(scopeHint&&followUp?{verified_scope:scopeHint}:{}),...(historical.length?{historical_pointers:historical}:{}),...(facts.length?{observations:facts}:{}),
@@ -196,7 +201,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   // With no evidence there is no legal reference. Omit the field from
   // strict decoding and restore only the empty set before normal validation.
   const missedTwice=attempts.length>=2&&attempts.slice(-2).every(a=>a.operation==='find_business_queries'&&['unavailable','reused'].includes(a.status));
-  const choices=((targets.length||missedTwice)&&offered.length?offered:[...offered,investigationTool]).map(tool=>{
+  const choices=((remainingTargets.length||missedTwice)&&offered.length?offered:[...offered,investigationTool]).map(tool=>{
    const properties={...tool.parameters.properties};
    // After an invalid grouping, offer the original source schema for a bounded recovery.
    if(properties.filters?.properties?.group_by&&attempts.some(step=>step.operation===tool.name&&step.validation?.field==='group_by')){
@@ -219,7 +224,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    (allowTools?' Decisions left: '+(limits.steps-attempts.length)+'.':' Conclude now. Qualify unfinished checks.');
   return {model:claim.model,instructions:guidance,input:[current,{role:'user',content:JSON.stringify(state)},...lean?[]:latest],
    max_output_tokens:remaining,store:false,text:investigationOutput,
-   ...allowTools?{tools:choices,tool_choice:targets.length||!exchanges.length?'required':'auto',parallel_tool_calls:false}:{}};
+   ...allowTools?{tools:choices,tool_choice:remainingTargets.length||!exchanges.length?'required':'auto',parallel_tool_calls:false}:{}};
  };
  const payload=(remaining,allowTools)=>{
   const tools=claim.kind==='test'||!allowTools?[]:goal?promptTools:planned?.tool?[planned.tool]:[...matchingTools,...configuredTools.filter(tool=>(tool.name!=='run_business_query'||discovered.size)&&!matchingTools.some(named=>named.name===tool.name))];
@@ -334,7 +339,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    const remaining=max-(outputTokens??0);
    let allowTools=attempt<maxSteps&&(!investigation||remaining>investigationLimits.minimumFinalTokens&&
     investigation.record().read_attempts<limits.reads&&
-    !(attempts.length>=2&&attempts.slice(-2).every(a=>a.status==='reused'))&&
+    !(attempts.at(-1)?.status==='reused'&&attempts.filter(a=>a.status==='reused').length>=2)&&
     !(attempts.length>=2&&attempts.slice(-2).every(a=>a.operation==='find_business_queries'&&['unavailable','reused'].includes(a.status))&&!confirmed.length&&!catalog.size));
    if(investigation&&!allowTools)stopReason='investigation_limit';
    if(investigation&&remaining<100)throw new AssistantError('investigation_limit',409);

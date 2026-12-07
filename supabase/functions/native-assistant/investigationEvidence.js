@@ -43,6 +43,7 @@ const claimLabel={
 
 export function partialInvestigationReply({confirmed,attempts,prompt,business,reason,missingOutlets=[]}){
  const language=businessReplyLanguage(prompt);
+ const rendered=new Map();
  const summary=confirmed.slice(0,5).map((item,index)=>{
   const status=evidenceStatus(item);
   const formatted=business.formatPartial?.(item.capability,item,prompt)||business.format?.(item.capability,item,prompt)||business.format?.(item.capability,item,'');
@@ -56,7 +57,15 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
    .filter(v=>v!=null&&v!==''&&v!=='all'&&['string','number'].includes(typeof v));
   const scoped=['verified_zero','no_match','empty_projection'].includes(status)||!formatted;
   const context=scoped?[...new Set(filters)].join(' · ').slice(0,140):'';
-  const line=[context,detail].filter(Boolean).join(' — ');
+  const lines=[context,detail].filter(Boolean).join(' — ').split('\n');
+  // Summary and detail projections can share an identical opening count.
+  // Keep every record line and never deduplicate across scopes.
+  const {mode,page,...criteria}=args;
+  const key=JSON.stringify([item.capability,item.resolved_scope,item.outlet?.id,criteria,lines[0]]);
+  if(rendered.has(key)&&['summary','list'].includes(mode)&&rendered.get(key)!==mode)lines.shift();
+  if(['summary','list'].includes(mode))rendered.set(key,mode);
+  const line=lines.join('\n');
+  if(!line)return null;
   const cap=confirmed.length>=4?405:650;
   return '['+(index+1)+'] '+(line.length>cap?line.slice(0,cap-1)+'…':line);
  }).filter(Boolean);

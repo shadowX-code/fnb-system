@@ -1548,3 +1548,20 @@ test('a reference to the same verified READ keeps its adjacent turn without repl
   },
  });
 });
+
+test('adaptive count reuses a scoped list, but a new filter or detail request still executes',async()=>{
+ const {caller,calls}=source();
+ const dispatcher=createBusinessDispatcher({caller,config,access});
+ const id='read_asset_catalogue';
+ const args={outlet_name:'Fixture Corner',mode:'list',page:1};
+ const evidence=await dispatcher.execute(id,{...args});
+ const count=()=>calls.filter(([name])=>name==='asset_items').length;
+ const before=count();
+ const options={adaptive:true,currentEvidence:[evidence]};
+ const duplicate=await dispatcher.execute(id,{...args,mode:'summary'},undefined,options);
+ assert.equal(duplicate.already_read,true);
+ assert.equal(count(),before);
+ const next=await dispatcher.execute(id,{...args,mode:'detail',query:'Spoon'},undefined,options);
+ assert.equal(next.rows[0].name,'Spoon');
+ assert.ok(count()>before);
+});

@@ -80,3 +80,28 @@ test('each analytical read has a strict typed contract with the canonical enums 
  assert.equal(normalizeDecision('read_sales_records',fields).arguments_json,'{"mode":"summary"}');
  assert.equal(normalizeDecision('read_sales_records',{...fields,operation:'prepare_marketing_caption'}),null);
 });
+
+test('a retained drill-down stays on the sole supported outlet month while ambiguous evidence stays unresolved',async()=>{
+ const outlet={id:'81000000-0000-4000-8000-000000000009',name:'Example'};
+ const annual={capability:'annual',requested_scope:{mode:'supplier_year',month:'2026-01-01'},outlet,aggregate_complete:true,
+  monthly_totals:[{month:3,amount:0},{month:4,amount:200}]};
+ const march={capability:'monthly',requested_scope:{mode:'supplier_totals',month:'2026-03-01'},resolved_scope:{outlet}};
+ const scope=(items,prompt='What about that same outlet?')=>createInvestigationScope(prompt,{history:async()=>({turns:[{state:'completed',evidence:{items}}]})}).describe();
+ const expected=[{from:'2026-03-01',to:'2026-03-31'}];
+ assert.deepEqual((await scope([annual,march])).periods,expected);
+ assert.deepEqual((await scope([march])).periods,expected);
+ assert.equal((await scope([annual,march,{...march,requested_scope:{month:'2026-04-01'}}])).periods.length,3);
+ assert.equal((await scope([annual,{...march,resolved_scope:{outlet:{...outlet,id:'different'}}}])).periods.length,2);
+ assert.equal((await scope([{...annual,aggregate_complete:false},march])).periods.length,2);
+ assert.equal((await scope([annual,march],'Compare the same year')).periods.length,2);
+});
+
+test('an undated same-outlet read does not erase or transfer a verified period',async()=>{
+ const prior={state:'completed',evidence:{capability:'sales',requested_scope:{month:'2026-05-01'},outlet:{id:'a'}}};
+ const through=(id,history=prior)=>createInvestigationScope('For the same period, check expenses',{history:async()=>({turns:[
+  history,{state:'completed',prompt:'Check assets at that same outlet',evidence:{capability:'assets',requested_scope:{mode:'list'},outlet:{id}}}
+ ]})}).describe();
+ assert.equal((await through('a')).periods[0].from,'2026-05-01');
+ assert.deepEqual((await through('b')).periods,[]);
+ assert.deepEqual((await through('a',{...prior,scope_withheld:true})).periods,[]);
+});
