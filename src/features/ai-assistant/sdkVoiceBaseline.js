@@ -82,12 +82,12 @@ export function createSdkVoiceBaseline({ call, getSession, post, onChange }) {
    const left=run.deadline-Date.now();
    const recent=run.lastSpeech&&Date.now()-run.lastSpeech<55000;
    if(!document.hidden&&(recent||run.history.pending())&&
-      (left<=0||left<=22000&&!run.userSpeaking&&!run.playing&&!run.history.pending())){
+      (left<=0||left<=run.renewalWindow&&!run.userSpeaking&&!run.playing&&!run.history.pending())){
     void rotate(run);
     return;
    }
    if(left<=0){void stop('Voice is ready to start again in this conversation.','idle','session_expired');return;}
-   run.timer=setTimeout(check,left>22000?left-22000:Math.min(600,left));
+   run.timer=setTimeout(check,left>run.renewalWindow?left-run.renewalWindow:Math.min(600,left));
   };
   check();
  }
@@ -262,7 +262,9 @@ export function createSdkVoiceBaseline({ call, getSession, post, onChange }) {
    run.connected = true;
    run.observations=call('realtime_sdk_observe',{...lease,milestone:'connected'}).catch(()=>{});
    clearTimeout(run.timer);
-   run.deadline=Date.now()+(authorization.maximum_seconds||180)*1000;
+   const leaseMs=(authorization.maximum_seconds||180)*1000;
+   run.deadline=Date.now()+leaseMs;
+   run.renewalWindow=Math.min(22000,leaseMs/5);
    if(resumePrompt){run.lastSpeech=Date.now();history.resume(resumePrompt);}
    scheduleRenewal(run);
    run.lastLease=Date.now();

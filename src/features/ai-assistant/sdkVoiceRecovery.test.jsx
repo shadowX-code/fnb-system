@@ -9,15 +9,15 @@ vi.mock('@openai/agents-realtime',()=>{
 import {createSdkVoiceBaseline} from './sdkVoiceBaseline.js';
 beforeEach(()=>{sdk.sessions.length=sdk.transports.length=0;vi.useFakeTimers();vi.spyOn(HTMLMediaElement.prototype,'pause').mockImplementation(()=>{});});
 afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks();});
-function fixture({fixedLease=false}={}){
+function fixture({fixedLease=false,maximumSeconds=180}={}){
  let hidden=false,expiresAt;
  vi.spyOn(document,'hidden','get').mockImplementation(()=>hidden);
  const call=vi.fn(async action=>{
   if(action==='realtime_sdk_connect'){
-   expiresAt=Date.now()+180000;
-   return {model:'gpt-realtime-2.1-mini',client_secret:'fixture',webrtc_url:'https://fixture',maximum_seconds:180,tools:[]};
+   expiresAt=Date.now()+maximumSeconds*1000;
+   return {model:'gpt-realtime-2.1-mini',client_secret:'fixture',webrtc_url:'https://fixture',maximum_seconds:maximumSeconds,tools:[]};
   }
-  if(action==='realtime_heartbeat')return {state:'active',expires_at:new Date(fixedLease?expiresAt:Date.now()+180000).toISOString()};
+  if(action==='realtime_heartbeat')return {state:'active',expires_at:new Date(fixedLease?expiresAt:Date.now()+maximumSeconds*1000).toISOString()};
   return {state:'closed'};
  });
  const onChange=vi.fn(),post=vi.fn();const voice=createSdkVoiceBaseline({call,getSession:()=> 'owned-session',onChange,post});
@@ -84,4 +84,17 @@ it('surfaces exhausted provider quota and ends the current connection',async()=>
  expect(f.onChange.mock.lastCall[0]).toMatchObject({state:'error',active:false,message:expect.stringContaining('no available API quota')});
  expect(f.call.mock.calls.filter(([action])=>action==='realtime_sdk_connect')).toHaveLength(1);
  expect(f.call.mock.calls.filter(([action])=>action==='realtime_end')).toHaveLength(1);
+});
+
+
+it('a shorter managed lease renews near its deadline',async()=>{
+ const f=fixture({fixedLease:true,maximumSeconds:30});
+ await f.voice.start('openai','cedar');
+ sdk.sessions[0].emit('transport_event',{type:'input_audio_buffer.speech_started'});
+ sdk.sessions[0].emit('transport_event',{type:'input_audio_buffer.speech_stopped'});
+ await vi.advanceTimersByTimeAsync(22000);
+ expect(sdk.sessions).toHaveLength(1);
+ await vi.advanceTimersByTimeAsync(3000);
+ expect(sdk.sessions).toHaveLength(2);
+ await f.voice.stop();
 });
