@@ -1,5 +1,5 @@
 import {formatGroups,groupRecords,periodDeltas,requestedGrouping,resourceProfile} from '../_shared/assistant/resourceAnalysis.js';
-import {discoverSemanticTopics,semanticTopics} from '../_shared/assistant/semanticDiscovery.js';
+import {discoverSemanticTopics,semanticTopics,matchSemanticTopic} from '../_shared/assistant/semanticDiscovery.js';
 import {companyScope,createInvestigationScope} from './investigationScope.js';
 import {resumeScopedTask} from './taskResume.js';
 import {queryDiscoveryTools,isQueryEnvelope,queryEnvelopeArguments,discoverQueries,excludeCompetingQueries,identifyReadOwner,namedReadSources} from '../_shared/assistant/queryDiscovery.js';
@@ -311,7 +311,11 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   },
   namedReadSources(prompt){
    const allowed=permittedSources(indexed);
-   return namedReadSources(queryOperations.filter(op=>allowed.has(op.id)),prompt);
+   const reads=queryOperations.filter(op=>op.kind==='READ'&&allowed.has(op.id));
+   // An explicitly named metric can change the source without changing scope.
+   const owners=reads.filter(op=>semanticTopics(op).some(topic=>topic.kind==='metric'&&
+    matchSemanticTopic(prompt,topic.terms||[])>0)).map(op=>op.id);
+   return [...new Set([...owners,...namedReadSources(reads,prompt)])];
   },
   investigationSources(prompt){
    const reads=queryOperations.filter(op=>op.kind==='READ'||op===systemGuidance);

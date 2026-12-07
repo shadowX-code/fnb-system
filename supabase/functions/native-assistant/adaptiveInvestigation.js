@@ -160,6 +160,8 @@ export function createAdaptiveInvestigation(secret,depth='standard'){
      references.includes(step.evidence_id)&&step.decision.based_on.some(ref=>references.includes(ref)))||new Set(evidence.map(item=>item.capability)).size<2||evidence.every(item=>evidenceStatus(item)!=='verified')))
      continue;
     if(row.type!=='possible'&&/\b(?:caused by|caus(?:es|ing)|affect(?:s|ed|ing)|result(?:s|ed|ing) in|led to|the (?:root |primary )?cause (?:was|is)|proved that)\b|是由.{0,25}造成/iu.test(row.statement))continue;
+    // Inability to compute is a limitation of the investigation, not a sourced fact.
+    if(/\b(?:cannot|can't|could not|unable to)\s+(?:be\s+)?(?:deriv|calculat|determin|comput|establish)\w*\b/iu.test(row.statement))continue;
     if(business.validAnswerAmounts?.(row.statement,evidence)===false)continue;
     findings.push({type:row.type,evidence:references});
     facts.push(language[row.type]+' · '+row.statement.trim()+' ['+references.join(', ')+']');

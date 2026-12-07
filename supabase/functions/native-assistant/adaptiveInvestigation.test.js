@@ -346,8 +346,21 @@ test('structured answers preserve multilingual text while reporting only bounded
  const answer=(statement,refs=[1])=>engine.finish(JSON.stringify({stop:'sufficient',unknowns:[],next_check:'',
   findings:[facts(statement,refs)]}),[{capability:finance}],'Review',{},[]);
  assert.match(answer('情况'.repeat(65)),/情况/);
+ assert.equal(answer('Earnings cannot be derived as there are no expenses recorded.'),'');
  for(const [s,refs,field] of [['many'.repeat(85),[1],'statement'],['private',[2],'citation']])
   assert.throws(()=>answer(s,refs),err=>err.code==='provider_reply_invalid'&&JSON.stringify(err.diagnostic)===JSON.stringify({answer_field:field}));
+});
+
+test('a follow-up offers the matched metric owner alongside requested supporting records',async()=>{
+ const f=fixture();
+ const history=async()=>({turns:[{state:'completed',evidence:{capability:sales,requested_scope:{month:'2026-01-01'},outlet:jymt}}]});
+ await play('For the same period and outlet, check expenses and purchases. How far do they explain earnings?',(n,last,payload)=>{
+  if(n===1){
+   assert(payload.tools.some(t=>t.name===finance));
+   return read(n,finance,{outlet_id:jymt.id,year:2026,month:1,compare_year:null,compare_month:null},'baseline',[-1]);
+  }
+  return final([facts('Checked the monthly report.',[1])]);
+ },{f,history});
 });
 
 test('same outlet can switch to a newly named authorized source without inheriting a source restriction',async()=>{

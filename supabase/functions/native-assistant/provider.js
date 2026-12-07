@@ -217,7 +217,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   });
   const guidance=investigationInstructions+memoryContext(claim.memory)+
    (depth==='report'?' Write a management report. Lead with executive summary, then KPIs, trends, drivers, risks, limitations and recommendations where supported.':'')+
-   (followUp?' Preserve verified scope unless explicitly changed.':'')+
+   (followUp?' Keep verified scope. Zero is a value. Put unverified calculations in unknowns.':'')+
    (availablePopulation.length?' Select distinct feasible domains before ranking. For broad evidence use summary with no grouping or guessed filters. Use sources for the requested subjects before supporting detail. State which sources limit coverage.':'')+
    (continuation?' Resume the outstanding goal. Prioritize unresolved checks. Verify any earlier fact again before citing it.':'')+
    (confirmed.length?' Follow the largest verified contribution. Change source or scope only for a remaining gap. Stop when covered. Do not repeat a total as an unfiltered list.':'')+
