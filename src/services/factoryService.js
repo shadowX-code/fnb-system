@@ -3417,9 +3417,29 @@ const factoryServiceDefinition = {
     return Array.isArray(data) ? data : [];
   },
   async listMestiCalibrationRecords() {
-    const { data, error } = await supabase.rpc("factory_mesti_calibration_records");
-    throwSupabaseError("factory.mesti_calibration.records", error);
-    return Array.isArray(data) ? data : [];
+    const records = [];
+    const pageSize = 500;
+    let expected;
+    for (;;) {
+      const offset = records.length;
+      const { data, count, error } = await supabase.rpc("factory_mesti_calibration_records", {}, { count: "exact" })
+        .range(offset, offset + pageSize - 1);
+      throwSupabaseError("factory.mesti_calibration.records", error);
+      if (!Array.isArray(data) || count == null || (expected != null && expected !== count)) {
+        throw new Error("Calibration History changed while loading. Retry for the complete history.");
+      }
+      expected = count;
+      records.push(...data);
+      if (records.length === expected && new Set(records.map((row) => row.id)).size === expected) return records;
+      if (!data.length || records.length >= expected) throw new Error("Calibration History is incomplete. Retry before exporting.");
+    }
+  },
+  async previewMestiCalibration(requirementId, calibratedDate) {
+    const { data, error } = await supabase.rpc("factory_mesti_calibration_record_preview", {
+      p_requirement_id: requirementId, p_calibrated_date: calibratedDate,
+    });
+    throwSupabaseError("factory.mesti_calibration.preview", error);
+    return data;
   },
   async saveMestiCalibrationRequirement(requirement) {
     const { data, error } = await supabase.rpc("factory_save_mesti_calibration_requirement", { p_requirement: requirement });
