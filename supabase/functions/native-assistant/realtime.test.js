@@ -72,6 +72,8 @@ test('SDK startup classifies provider rejections without disclosing response tex
  const cases = [
   [429, 'rate_limit_exceeded', 'realtime_rate_limited'],
   [429, 'insufficient_quota', 'provider_quota_exhausted'],
+  [429, 'credit_balance_exhausted', 'provider_credit_exhausted'],
+  [429, 'api_key_spend_limit_exceeded', 'provider_budget_exhausted'],
   [429, null, 'realtime_429_unclassified'],
   [401, 'invalid_api_key', 'realtime_permission_denied'],
   [503, 'secret-fixture', 'realtime_provider_temporary'],

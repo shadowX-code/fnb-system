@@ -1,3 +1,4 @@
+import {providerUsageErrors} from '../../../supabase/functions/_shared/assistant/providerUsage.js';
 import {businessResultForAnswer} from '../../../supabase/functions/_shared/assistant/answerComposition.js';
 import {createVoiceMetering} from '../../../supabase/functions/_shared/assistant/voiceMetering.js';
 import {createVoiceAudioMeter} from './voiceAudioMeter.js';
@@ -238,10 +239,9 @@ export function createSdkVoiceBaseline({ call, getSession, post, onChange }) {
      event(['completed','cancelled','failed','incomplete'].includes(status) ? 'response_' + status : 'response_done',undefined,{reason:['max_output_tokens','content_filter'].includes(response?.status_details?.reason)?response.status_details.reason:undefined});
     }
     const providerFailure=type==='error'?raw.error:response?.status==='failed'?response.status_details?.error:undefined;
-    const budgetFailure=providerFailure?.code||providerFailure?.type;
-    if(['insufficient_quota','billing_hard_limit_reached','project_spend_limit_exceeded','organization_spend_limit_exceeded'].includes(budgetFailure)){
-     const message=assistantErrors[budgetFailure==='insufficient_quota'?'provider_quota_exhausted':'provider_budget_exhausted'];
-     void stop(message,'error','provider_error');
+    const usageError=[providerFailure?.code,providerFailure?.type].find(code=>Object.hasOwn(providerUsageErrors,code));
+    if(usageError){
+     void stop(assistantErrors[providerUsageErrors[usageError]],'error','provider_error');
      return;
     }
     if (type === 'input_audio_buffer.committed') {

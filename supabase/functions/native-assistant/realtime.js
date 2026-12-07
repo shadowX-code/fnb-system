@@ -1,3 +1,4 @@
+import {providerUsageErrors} from '../_shared/assistant/providerUsage.js';
 import { AssistantError, providerJson } from './provider.js';
 
 export const realtimeModel = 'gpt-realtime-2.1-mini';
@@ -65,14 +66,11 @@ export async function createRealtimeCall({ sdp, voice, tools, transcription = tr
 async function rejectRealtime(response,endpoint){
   const error = await providerJson(response, 16384).then(body => body?.error).catch(() => null);
   const categories = {
-   insufficient_quota: 'provider_quota_exhausted',
-   billing_hard_limit_reached: 'provider_budget_exhausted',
-   project_spend_limit_exceeded: 'provider_budget_exhausted',
-   organization_spend_limit_exceeded: 'provider_budget_exhausted',
-   rate_limit_exceeded: 'realtime_rate_limited',
-   rate_limit_error: 'realtime_rate_limited',
-   tokens: 'realtime_rate_limited',
-   requests: 'realtime_rate_limited',
+   ...providerUsageErrors,
+   rate_limit_exceeded:'realtime_rate_limited',
+   rate_limit_error:'realtime_rate_limited',
+   tokens:'realtime_rate_limited',
+   requests:'realtime_rate_limited',
    invalid_api_key: 'realtime_permission_denied',
    authentication_error: 'realtime_permission_denied',
    insufficient_permissions: 'realtime_permission_denied',

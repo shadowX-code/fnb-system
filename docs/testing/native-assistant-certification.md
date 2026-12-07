@@ -69,6 +69,10 @@ Keep the original input transcript when a response is interrupted. In one thread
 
 The SDK requests its first response after saving the transcript. A duplicate transcript or newer speech turn must not start a stale response. Test the transcript timeout, exact-call reuse, and ordinary conversational path. Record live provider results separately from simulated SDK events and report clarification, completion, tool attempts, latency and usage from Staging evidence.
 
+### Usage policy checks
+
+Exercise opt-in monitoring and enforcement in a rollback-only or disposable Staging configuration. A Voice receipt must leave Text admission unchanged, and an independent Voice lease must still reserve server-owned minutes. Test draft limits with no defaults, alert thresholds at 70% and 90%, restricted settings access, stale revision rejection, and stable organization attribution across a membership change. Compare Text actual and reserved usage and Voice observed and admission amounts separately. Use the existing browser settings page and leave deployed limits inactive unless the owner explicitly approves activation.
+
 ### Business answer composition
 
 For continuous Voice, speak independent and multi-source requests across a natural connection renewal. Include enough verified reads to exceed the former fixed turn and lease allowances where the fixture supports it. Verify the original and renewed leases close with their own usage and share one authorized conversation. Include an imperfect name or spelled code, a correction, an interruption, a period switch and a cross-domain follow-up. Reconcile each completed answer with its scope and authority. Check that identical attempted calls add no charge to the tool counter, a distinct recovery can run, and a fresh finalized utterance receives its own allowance. Exercise repeated failures and confirm synthesis uses saved facts and offers a specific way to continue. Use a restricted session to check that only enabled, permitted directories contribute transcription hints. Report human speech and audio fixtures separately.

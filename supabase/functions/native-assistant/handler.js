@@ -1,3 +1,4 @@
+import {analysisStrategy} from './analysisStrategy.js';
 import {governanceCoverage} from './coverage.js';
 import {reportFreshness,reportExportAllowed} from './reportFreshness.js';
 import {createEvidenceAccess,evidenceItems} from './retainedEvidence.js';
@@ -17,13 +18,17 @@ import {toolProgressKeys,toolRequestKey} from '../_shared/assistant/queryRecover
 import {realtimeModel,realtimeTranscriptionModel,realtimeReady,realtimeVoices,transcriptionPrompt,voiceInstructions} from './realtime.js';
 import {AssistantError,connection,publicRuntime,generateText,models} from './provider.js';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-function textAdmission(error) {
- if(error.code!=='daily_token_budget'&&error.code!=='daily_request_limit')throw error;
+function usageAdmission(error) {
+ const monthly=error.code==='feedx_monthly_budget_exhausted';
+ if(!monthly&&!['daily_token_budget','daily_request_limit','feedx_voice_minutes_exhausted'].includes(error.code))throw error;
  const reset=new Date();
- reset.setUTCHours(24,0,0,0);
- throw new AssistantError(error.code,error.status,{reset_at:reset.toISOString()});
+ if(monthly){
+  const malaysia=new Date(reset.getTime()+28800000);
+  reset.setTime(Date.UTC(malaysia.getUTCFullYear(),malaysia.getUTCMonth()+1,1)-28800000);
+ }else reset.setUTCHours(24,0,0,0);
+ throw new AssistantError(error.code,error.status,{source:'feedx',window:monthly?'month':'day',reset_at:reset.toISOString()});
 }
-const fields={report_freshness:['session_id','turn_id','before_seq'],report_export:['session_id','turn_id','before_seq'],action_list:['session_id'],action_confirm:['intent_id','fingerprint'],action_cancel:['intent_id'],action_policy:['operation','enabled','expected_revision'],voice_usage_report:['request_id','input_audio_tokens','output_audio_tokens','duration_ms','metering'],voice_usage:['period','status','page'],voice_policy_save:['revision','enabled','maximum_seconds','concurrency','daily_sessions'],voice_allowance_request:['cents','reason'],voice_allowance_review:['id','decision'],realtime_heartbeat:['session_id','request_id','provider'],realtime_sdk_observe:['session_id','request_id','provider','milestone'],realtime_sdk_connect:['session_id','request_id','provider','voice','connection_protocol','await_transcript'],provider_list:[],provider_put:['provider','credential','approval_reference'],provider_revoke:['provider'],provider_test:['provider','session_id','request_id','sdp'],provider_activate:['provider','voice'],realtime_connect:['session_id','request_id','voice','provider'],realtime_tool:['session_id','request_id','provider','arguments','turn_id','operation'],realtime_turn:['session_id','request_id','provider','turn_id','step','text','details'],realtime_end:['session_id','request_id','provider'],capability_connection:['operation','enabled','expected_revision'],capability_test:['operation','arguments'],configuration:[],configure:['provider','model','credential_ref','enabled','expected_revision'],status:[],test:['request_id'],history_recall:['query','exclude_session_id'],session_list:['query','before_activity','before_id'],session_new:[],session_rename:['session_id','title'],session_delete:['session_id'],memory_get:[],memory_save:['enabled',...Object.keys(preferences)],memory_delete:[],storage_usage:[],history:['session_id','before_seq'],begin:['session_id','request_id','text'],respond:['session_id','turn_id'],cancel:['session_id','turn_id'],turn_status:['session_id','turn_id']};
+const fields={usage_governance:[],usage_policy_save:['revision','scope','limits'],report_freshness:['session_id','turn_id','before_seq'],report_export:['session_id','turn_id','before_seq'],action_list:['session_id'],action_confirm:['intent_id','fingerprint'],action_cancel:['intent_id'],action_policy:['operation','enabled','expected_revision'],voice_usage_report:['request_id','input_audio_tokens','output_audio_tokens','duration_ms','metering'],voice_usage:['period','status','page'],voice_policy_save:['revision','enabled','maximum_seconds','concurrency','daily_sessions'],voice_allowance_request:['cents','reason'],voice_allowance_review:['id','decision'],realtime_heartbeat:['session_id','request_id','provider'],realtime_sdk_observe:['session_id','request_id','provider','milestone'],realtime_sdk_connect:['session_id','request_id','provider','voice','connection_protocol','await_transcript'],provider_list:[],provider_put:['provider','credential','approval_reference'],provider_revoke:['provider'],provider_test:['provider','session_id','request_id','sdp'],provider_activate:['provider','voice'],realtime_connect:['session_id','request_id','voice','provider'],realtime_tool:['session_id','request_id','provider','arguments','turn_id','operation'],realtime_turn:['session_id','request_id','provider','turn_id','step','text','details'],realtime_end:['session_id','request_id','provider'],capability_connection:['operation','enabled','expected_revision'],capability_test:['operation','arguments'],configuration:[],configure:['provider','model','credential_ref','enabled','expected_revision'],status:[],test:['request_id'],history_recall:['query','exclude_session_id'],session_list:['query','before_activity','before_id'],session_new:[],session_rename:['session_id','title'],session_delete:['session_id'],memory_get:[],memory_save:['enabled',...Object.keys(preferences)],memory_delete:[],storage_usage:[],history:['session_id','before_seq'],begin:['session_id','request_id','text'],respond:['session_id','turn_id'],cancel:['session_id','turn_id'],turn_status:['session_id','turn_id']};
 export function validateBody(body){
  if(!body||typeof body!=='object'||Array.isArray(body)||!Object.hasOwn(fields,body.action))throw new AssistantError('invalid_request',400);
  const allowed=['action',...fields[body.action]];if(Object.keys(body).some(k=>!allowed.includes(k)))throw new AssistantError('invalid_request',400);
@@ -36,6 +41,9 @@ export function validateBody(body){
   ||body.status!==undefined&&!['all','reserved','connecting','active','closing','closed','failed','historical'].includes(body.status)
   ||body.page!==undefined&&(!Number.isSafeInteger(body.page)||body.page<1||body.page>100000)))throw new AssistantError('invalid_request',400);
  if(body.action==='voice_policy_save'&&(!Number.isInteger(body.revision)||typeof body.enabled!=='boolean'||!Number.isInteger(body.maximum_seconds)||body.maximum_seconds<30||body.maximum_seconds>180||!Number.isInteger(body.concurrency)||body.concurrency<1||body.concurrency>8||body.daily_sessions!==null&&(!Number.isInteger(body.daily_sessions)||body.daily_sessions<0||body.daily_sessions>100)))throw new AssistantError('configuration_invalid',400);
+ if(body.action==='usage_policy_save'&&(!Number.isInteger(body.revision)||
+  body.scope!=='environment'&&!uuid.test(body.scope||'')||!body.limits||typeof body.limits!=='object'||Array.isArray(body.limits)||
+  Object.keys(body.limits).length>8))throw new AssistantError('configuration_invalid',400);
  if(body.action==='voice_allowance_request'&&(!Number.isInteger(body.cents)||body.cents<1||body.cents>10000||typeof body.reason!=='string'||body.reason.trim().length<4||body.reason.length>160))throw new AssistantError('invalid_request',400);
  if(body.action==='voice_allowance_review'&&(!uuid.test(body.id)||!['approved','denied'].includes(body.decision)))throw new AssistantError('invalid_request',400);
  if(body.action==='session_list'){
@@ -123,11 +131,13 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
   const priced=priceVoiceMetering(normalizeVoiceMetering(args.metering),realtimeModel,realtimeTranscriptionModel);
   return voiceUsage('report_metering',{request_id:args.request_id,duration_ms:args.duration_ms,metering:priced});
  }
+ if(action==='usage_governance'||action==='usage_policy_save')
+  return voiceUsage(action==='usage_policy_save'?'save_governance':'usage_governance',args);
  if(action.startsWith('voice_')&&['voice_usage_report','voice_usage','voice_policy_save','voice_allowance_request','voice_allowance_review'].includes(action))return voiceUsage(({voice_usage_report:'report',voice_usage:'get',voice_policy_save:'save',voice_allowance_request:'request',voice_allowance_review:'review'})[action],args);
  if(['history_recall','session_list','session_new','session_rename','session_delete','history','memory_get','memory_save','memory_delete','storage_usage'].includes(action))return rpc(action,args);
  if(action.startsWith('provider_')){
   if(action==='provider_list')return registry('list',{});
-  if(action==='provider_test')return verifyVoiceProvider(args,registry,{signal,transport,reserveRealtime});
+  if(action==='provider_test')return verifyVoiceProvider(args,registry,{signal,transport,reserveRealtime}).catch(usageAdmission);
   const operation={provider_put:'put',provider_revoke:'revoke',provider_activate:'activate'}[action];
   return registry(operation,args);
  }
@@ -232,7 +242,7 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
   const credential=registry?await registry('key',args):null;
   if(credential&&credential.active_voice!==args.voice)throw new AssistantError('configuration_changed',409);
   const voiceGet=credential?credentialEnvironment(args.provider,credential):get;
-  const admission=await reserveRealtime(action==='realtime_sdk_connect'?'sdk_baseline':'start',args);
+  const admission=await reserveRealtime(action==='realtime_sdk_connect'?'sdk_baseline':'start',args).catch(usageAdmission);
   if(admission?.replayed&&admission.state!=='reserved')throw new AssistantError('voice_session_active',409);
   try{
   if(signal?.aborted)throw new AssistantError('cancelled',409);
@@ -284,7 +294,7 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
  if(action==='test'){
   const privateConnection=connection(config,get);
   if(privateConnection.blocker){await rpc('test_record',{provider_revision:config.provider_revision,outcome:'unavailable',error_code:privateConnection.blocker});return {outcome:'unavailable',code:privateConnection.blocker,runtime};}
-  const begun=await rpc('test_begin',{request_id:args.request_id});
+  const begun=await rpc('test_begin',{request_id:args.request_id}).catch(usageAdmission);
   if(begun.replayed)throw new AssistantError('test_already_requested',409);
   const claim=await rpc('claim',{turn_id:begun.turn_id});
   try{
@@ -296,7 +306,7 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
  }
  if(action==='begin'){
   if(!runtime.ready)throw new AssistantError(runtime.blocker||'assistant_disabled',503);
-  return rpc('begin',args).catch(textAdmission);
+  return rpc('begin',{...args,effort:analysisStrategy(args.text,true)}).catch(usageAdmission);
  }
  if(action==='respond'){
   if(!runtime.ready)throw new AssistantError(runtime.blocker||'assistant_disabled',503);
