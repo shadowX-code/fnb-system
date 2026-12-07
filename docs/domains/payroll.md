@@ -629,6 +629,40 @@ requires review. The 10-minute clock-noise threshold is aligned with existing
 Crew punctuality evidence, and only suppresses an extra-time exception; it
 never awards extra payable minutes.
 
+## Manual net-pay deductions
+
+Employee Review records one-off deductions through the existing Draft
+Adjustment command. Edits reverse and replace the adjustment in one transaction.
+Removal records a reasoned reversal. Payroll Profiles → Manage Components uses
+the same Pay Component definitions and effective-dated recurring assignments.
+The catalogue includes Salary Advance, Staff Loan Repayment, Hostel Deduction,
+Staff Purchase and Other Authorized Deduction. The seeded recurring policy starts
+with the next full eligible period.
+
+Recording a deduction requires the existing Payroll authority, verified dated
+Peninsular Malaysia or Labuan employment, a reason, employer-specific supporting
+references, an authorized monthly amount and reviewer attestation. Salary advances
+use an interest-free wage advance record. The other categories use the written
+employee request and Labour Department permission. Hostel charges also require
+a valid accommodation certificate and the authorized charge under the employment
+terms. The existing adjustment or recurring-version reason retains these
+references with the recorded actor and timestamp. Payroll staff verify the
+documents and outstanding obligations, including when a recurring deduction ends.
+
+Manual components affect Net Pay only. Attendance, Leave and statutory
+deductions retain their own authorities. Reused debt or charge references
+across payable deduction lines require review. After statutory calculation,
+Payroll checks manual plus employee statutory deductions against a conservative
+50% of earned core wages, excluding configured components and reimbursements.
+Hostel charges are also checked in aggregate against the applicable monthly
+limit of RM100 before March 2026 and RM150 from March 2026. The workflow
+blocks a net result when checks fail and uses the standard monthly limit.
+Legacy unverified draft deductions require review. Frozen runs retain their
+existing evidence. The compact Run Summary, employee refresh and canonical
+payslip document consume the existing calculation results.
+
+[Employment Act 1955, sections 22 and 24](https://jtksm.mohr.gov.my/sites/default/files/2023-11/Akta%20Kerja%201955%20%28Akta%20265%29.pdf#page=34) · [JTKSM accommodation limits](https://jtksm.gov.my/ms/soalan-lazim/perumahan-penginapan-dan-kemudahan-pekerja)
+
 ## Pre-statutory Calculation (Phase 3)
 
 `payroll_pay_rule_versions` is append-only and effective-dated by rule code and

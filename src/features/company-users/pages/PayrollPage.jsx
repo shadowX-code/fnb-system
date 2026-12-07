@@ -212,7 +212,7 @@ export function ProfilesTab({ data, permissions = {}, reload, entityId, onEntity
     </Drawer>
     {form === "ph_profile" ? <PayrollPhProfile employeeId={selectedEmployee.id} date={today()} onSaved={reload} onClose={() => setForm("")} />
       : form === "statutory" ? <PayrollStatutorySetup profile={selected} onSaved={reload} onClose={() => setForm("")} />
-      : form === "recurring" ? <PayrollEmployeeComponents profile={selected} components={data.components || []} date={today()} onSaved={reload} onClose={() => setForm("")} />
+      : form === "recurring" ? <PayrollEmployeeComponents profile={selected} entityId={selectedEmployee.legal_entity_id} components={data.components || []} date={today()} onSaved={reload} onClose={() => setForm("")} />
       : form && <FoundationForm mode={form} profile={selected} initialEmployeeId={setupEmployeeId} confirmationEmployerId={employerPayRequired ? selectedEmployee.legal_entity_id : undefined} data={data} onClose={() => setForm("")} onSaved={async employeeId=>{await reload();if(employeeId)setSelectedId(employeeId);}} />}
   </div>;
 }

@@ -24,7 +24,7 @@ it("keeps monthly time irrelevant and displays persisted deductions before calcu
   expect(screen.queryByText("Confirm amount")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Review", exact: true }));
   expect(screen.getByText("Deduction")).toBeTruthy();
-  expect(screen.getByText("Saved adjustment · Approved period adjustment")).toBeTruthy();
+  expect(screen.getByText("Awaiting calculation · Approved period adjustment")).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Time & Attendance" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Review Time" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Confirm PCB" })).toBeNull();
@@ -54,17 +54,19 @@ it("resolves period-effective categories and PCB N/A beside current amounts", as
   expect(screen.getAllByText(/1,766.35/).length).toBe(2);
   expect(screen.queryByRole("heading",{name:"Time & Attendance"})).toBeNull();
 });
-it("removes a Draft adjustment without required remark and refreshes only that employee", async () => {
+it("requires a removal reason for a Draft deduction and refreshes only that employee", async () => {
   mocks.saveDraftAdjustment.mockResolvedValue({});
   mocks.recalculateEmployee.mockResolvedValue({});
   render(<PayrollRunEmployeesPanel {...props} />);
   await screen.findByText("QA Employee");
   fireEvent.click(screen.getByRole("button",{name:"Review",exact:true}));
   fireEvent.click(screen.getByRole("button",{name:"Remove",exact:true}));
-  expect(screen.queryByRole("textbox",{name:/Reason/})).toBeNull();
-  fireEvent.click(screen.getByRole("button",{name:"Remove Adjustment"}));
+  const remove = screen.getByRole("button",{name:"Remove Deduction",exact:true});
+  expect(remove.disabled).toBe(true);
+  fireEvent.change(screen.getByRole("textbox",{name:/Reason/}),{target:{value:"Deduction reversed after review"}});
+  fireEvent.click(remove);
   await waitFor(()=>expect(mocks.recalculateEmployee).toHaveBeenCalledWith("run","employee"));
-  expect(mocks.saveDraftAdjustment).toHaveBeenCalledWith(expect.objectContaining({action:"remove",adjustmentId:"line",reason:""}));
+  expect(mocks.saveDraftAdjustment).toHaveBeenCalledWith(expect.objectContaining({action:"remove",adjustmentId:"line",reason:"Deduction reversed after review"}));
   expect(mocks.saveDraftAdjustment.mock.invocationCallOrder.at(-1)).toBeLessThan(mocks.recalculateEmployee.mock.invocationCallOrder.at(-1));
 });
 it("still exposes time-dependent employee evidence", async () => {
@@ -86,11 +88,11 @@ it("edits an existing Draft input and recalculates after the atomic save", async
   const input=screen.getByRole("spinbutton",{name:/Amount/});
   expect(input.value).toBe("50");
   fireEvent.change(input,{target:{value:"54"}});
-  fireEvent.click(screen.getByRole("button",{name:"Edit Adjustment",exact:true}));
+  fireEvent.click(screen.getByRole("button",{name:"Edit Earning",exact:true}));
   await waitFor(()=>expect(mocks.saveDraftAdjustment).toHaveBeenCalledWith(expect.objectContaining({action:"edit",adjustmentId:"line",componentId:"component",amount:"54",reason:""})));
   await waitFor(()=>expect(mocks.recalculateEmployee).toHaveBeenLastCalledWith("run","employee"));
 });
-it("shows calculated adjustment provenance once and derives the chosen component type", async () => {
+it("keeps earnings and deductions separate and requires deduction authority", async () => {
   mocks.readCalculation.mockResolvedValue({ results: [{ employee_id: "employee", status: "ready", gross_earnings: 2050, lines: [
     {kind:"earning",label:"Basic Salary",amount:2000},
     {kind:"earning",label:"QA Allowance",amount:50,source:{run_adjustment_id:"adjustment"}},
@@ -106,12 +108,32 @@ it("shows calculated adjustment provenance once and derives the chosen component
   expect(screen.getAllByText("QA Deduction")).toHaveLength(1);
   expect(screen.getByText("Business Reimbursements")).toBeTruthy();
   expect(screen.queryByText("This Period Adjustments")).toBeNull();
-  fireEvent.click(screen.getByRole("button",{name:"Add Adjustment",exact:true}));
+  fireEvent.click(screen.getByRole("button",{name:"Add Earning",exact:true}));
   expect(screen.queryByRole("button",{name:"Earning"})).toBeNull();
   fireEvent.click(screen.getByRole("button",{name:/Pay Component/}));
-  expect(screen.getByRole("option",{name:"Unresolved component · Allowance · Setup required"}).disabled).toBe(true);
-  fireEvent.click(screen.getByRole("option",{name:"QA Deduction · Deduction"}));
-  expect(screen.getByText("Deduction")).toBeTruthy();
+  expect(screen.getByRole("option",{name:"Unresolved component · Setup required"}).disabled).toBe(true);
+  expect(screen.queryByRole("option",{name:"QA Deduction"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Cancel",exact:true}));
+  fireEvent.click(screen.getByRole("button",{name:"Add Deduction",exact:true}));
+  fireEvent.click(screen.getByRole("button",{name:/Deduction Type/}));
+  fireEvent.click(screen.getByRole("option",{name:"QA Deduction",exact:true}));
+  const add = screen.getByRole("button",{name:"Add Deduction",exact:true});
+  fireEvent.change(screen.getByRole("spinbutton",{name:/Amount \(RM\)/}),{target:{value:"20"}});
+  fireEvent.change(screen.getByRole("textbox",{name:/^Reason/}),{target:{value:"Deduct agreed purchase balance"}});
+  expect(add.disabled).toBe(true);
+  const references = {
+    "Debt or charge reference": "QA purchase", "Employee written request reference": "QA request",
+    "Labour Department written permission reference": "QA permission",
+  };
+  for (const [name,value] of Object.entries(references))
+    fireEvent.change(screen.getByRole("textbox",{name:new RegExp(name)}),{target:{value}});
+  fireEvent.change(screen.getByRole("spinbutton",{name:/Authorized monthly amount/}),{target:{value:"20"}});
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(add.disabled).toBe(false);
+  fireEvent.click(add);
+  await waitFor(()=>expect(mocks.saveDraftAdjustment).toHaveBeenCalledWith(expect.objectContaining({
+    componentId:"ded", amount:"20", reason:expect.stringContaining("QA permission"),
+  })));
 });
 it("advances from committed day read-back without waiting for month projections", async () => {
   mocks.recalculateEmployee.mockClear();
