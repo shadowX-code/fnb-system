@@ -76,7 +76,7 @@ begin
   assert (baseline->>'gross_earnings')::numeric=3000,baseline->'issues';
 
   begin
-    perform public.payroll_draft_adjustment_save(gen_random_uuid(),run,worker,'add',null,advance_id,50,'Missing authorization');
+    perform public.payroll_draft_adjustment_save(gen_random_uuid(),run,worker,'add',null,purchase_id,50,'Missing authorization');
     raise exception 'Missing deduction references accepted';
   exception when invalid_parameter_value then null; end;
   begin

@@ -7,6 +7,7 @@ import Badge from "../../../components/ui/Badge.jsx";
 import DataTable from "../../../components/tables/DataTable.jsx";
 import Modal from "../../../components/feedback/Modal.jsx";
 import AdminFormField from "../../../components/forms/AdminFormField.jsx";
+import DatePickerField from "../../../components/forms/DatePickerField.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
 import AdminFilterToolbar from "../../../components/layout/AdminFilterToolbar.jsx";
 import AdminSearchField from "../../../components/forms/AdminSearchField.jsx";
@@ -20,7 +21,7 @@ import RecordViewAction from "../../../components/ui/RecordViewAction.jsx";
 import { canonicalPathForRoute } from '../../../app/routeOwnership.js';
 import { statutorySchemes, statutoryName, statutoryReviewSummary } from "./payrollStatutoryLabels.js";
 import { statutorySchemeLabel } from "./PayrollStatutorySetup.jsx";
-import { PayrollDeductionAuthorization, deductionSaveReason, deductionTypeLabel, manualDeductionComponent, payrollComponentReason, usePayrollDeductionAuthorization } from "./PayrollDeductionFields.jsx";
+import { PayrollDeductionAuthorization, deductionSaveReason, deductionTypeLabel, manualDeductionComponent, operatorAdvance, payrollComponentReason, usePayrollDeductionAuthorization } from "./PayrollDeductionFields.jsx";
 import { payComponentIsConfigured, payrollEmployeeResult, payrollReviewRows, payrollIssueLabel, payrollStatutoryCell, payrollTimeNeedsReview, payrollConfirmedUnpaidEvidence } from "./payrollRunPresentation.js";
 
 const money = (value) => value == null ? "—" : new Intl.NumberFormat("en-MY", {
@@ -32,7 +33,8 @@ const hours = (minutes) => minutes == null ? "—" : `${(Number(minutes) / 60).t
 const signedMoney = (amount) => `${amount < 0 ? "−" : "+"}${money(Math.abs(amount))}`;
 const signedAdjustments = (items) => signedMoney(items.reduce((sum, item) => sum + Number(item.amount) * (item.component_type === "deduction" ? -1 : 1), 0));
 
-export default function PayrollRunEmployeesPanel({ run, data, entityId, month, permissions = {}, canViewLeave = false, canEditEmployee = false, bankRead, onChanged, focusEmployeeId = "", stage = "prepare", onSnapshot, runRead }) {
+export default function PayrollRunEmployeesPanel({ run, data, entityId, month, permissions = {}, canViewLeave = false, canReviewLeave = false, canEditEmployee = false, bankRead, onChanged, focusEmployeeId = "", stage = "prepare", onSnapshot, runRead }) {
+  const [unpaidLeave, setUnpaidLeave] = useState(null);
   const [evidence, setEvidence] = useState(() => runRead?.data ? { ...runRead.data, scope: `${run.id}:${entityId}:${month}` } : null);
   const [error, setError] = useState("");
   const [calculationFailures, setCalculationFailures] = useState({});
@@ -162,6 +164,8 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
     componentId: isDeduction && adjustment.action !== "remove" ? adjustmentComponent?.id : null,
     runId: run.id, employeeId: selected?.id, adjustmentId: adjustment?.adjustmentId, amount: adjustment?.amount,
   });
+  const canConfirmAdvance = operatorAdvance(adjustmentComponent)
+    && !authorization.loading && !authorization.error && !authorization.newEvidence;
   const adjustmentActions = (item) => active && permissions.adjust && <span className="ml-3 inline-flex gap-3">
     {["edit", "remove"].map(action => <button key={action} type="button" className="font-semibold text-primary" disabled={busy}
       onClick={() => setAdjustment({ requestId: crypto.randomUUID(), action, kind: ['deduction', 'reimbursement'].includes(item.component_type) ? item.component_type : 'earning',
@@ -241,6 +245,18 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
       await refresh(); }
     catch (cause) { await refresh(); setError(cause.message || "Unable to save adjustment or refresh payroll. Review saved evidence and retry the failed calculation."); }
     finally { setBusy(false); }
+  };
+  const saveUnpaidLeave = async () => {
+    setBusy(true); setError("");
+    try {
+      await payrollService.recordUnpaidLeave({ ...unpaidLeave, reason: unpaidLeave.reason.trim(), runId: run.id, employeeId: selected.id });
+      setUnpaidLeave(null);
+      if (runRead?.invalidateEmployee) runRead.invalidateEmployee(selected.id);
+      else await updateCalculation(selected.id);
+      await refresh();
+    } catch (cause) {
+      setError(cause.message || "Unable to record unpaid leave.");
+    } finally { setBusy(false); }
   };
   const pendingAdjustments = kind => (selected?.adjustments || []).filter(item =>
     (kind === "deduction" ? item.component_type === "deduction" : item.component_type !== "deduction")
@@ -345,14 +361,14 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
     <Card>{!evidence && !error ? <p className="p-6 text-sm text-text-secondary">Loading monthly employee evidence…</p>
       : visible.length ? <DataTable columns={columns} rows={visible} getRowKey={(row) => row.id} density="compact" columnSpacing={stage === "review" ? "compact" : "normal"} onRowClick={(row) => setEmployeeId(row.id)} />
         : <p className="p-6 text-sm text-text-secondary">{rows.length ? "No employees match these review filters." : evidence?.preparation?.employment_issue ? "Employment evidence is unresolved; no employee list is authoritative yet." : "No employees included in this payroll revision."}</p>}</Card>
-    {selected && usesSummary && !detailData && !pcbDraft && !adjustment && !paySetup && <Modal
+    {selected && usesSummary && !detailData && !pcbDraft && !adjustment && !unpaidLeave && !paySetup && <Modal
       title={reviewHours ? `Time & Attendance · ${selected.name}` : selected.name}
       onClose={reviewHours ? closeTimeReview : () => setEmployeeId("")}>
       {employeeDetail?.error ? <div role="alert"><p>{employeeDetail.error.message || 'Unable to load employee evidence.'}</p>
         <button className="btn-secondary mt-3" type="button" onClick={reloadEmployeeEvidence}>Retry</button></div>
         : <p role="status">{returningFromSave ? 'Updating saved Payroll evidence…' : 'Loading employee evidence…'}</p>}
     </Modal>}
-    {selected && (!usesSummary || detailData) && !reviewHours && !pcbDraft && !adjustment && !paySetup && <Modal title={selected.name} description={`${month} · Monthly Payroll review. Pay changes use effective-dated Payroll compensation history.`}
+    {selected && (!usesSummary || detailData) && !reviewHours && !pcbDraft && !adjustment && !unpaidLeave && !paySetup && <Modal title={selected.name} description={`${month} · Monthly Payroll review. Pay changes use effective-dated Payroll compensation history.`}
       size="xl" onClose={() => setEmployeeId("")} footer={<button className="btn-secondary" type="button" onClick={() => setEmployeeId("")}>Close</button>}>
       <div className="space-y-5 text-sm">
         <div className="flex items-center justify-between border-b border-border pb-3">
@@ -372,7 +388,11 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
         <section className="border-b border-border pb-4"><div className="flex items-center justify-between gap-3"><h4 className="font-bold">Compensation</h4>{active && permissions.setup && (selected.profile || permissions.statutory) && (!selected.pay?.id || selected.projection?.issues?.some(issue=>issue.startsWith("compensation_history_missing") || issue === "missing_effective_compensation_or_proration_policy")) && <button type="button" className="btn-secondary" onClick={()=>setPaySetup({ employeeId: selected.id, profile: selected.profile, confirmationEmployerId: selected.employerPayRequired ? entityId : undefined, effectiveFrom: selected.joined_date && selected.joined_date > `${month}-01` && selected.joined_date <= periodEnd(month) ? selected.joined_date : `${month}-01` })}>{selected.employerPayRequired ? "Confirm Employer Pay" : "Set up pay"}</button>}</div><dl className="mt-2 grid gap-3 sm:grid-cols-3">{[["Pay Basis", selected.pay ? human(selected.pay.pay_basis) : "Setup required"], [selected.pay?.pay_basis === "hourly" ? "Hourly Rate" : "Basic Salary", money(selected.pay?.pay_basis === "hourly" ? selected.pay?.hourly_rate : selected.pay?.basic_salary)], ["Effective From", selected.pay?.effective_from || "—"]].map(([name, value]) => <div key={name}><dt className="text-xs text-text-secondary">{name}</dt><dd className="font-semibold">{value}</dd></div>)}</dl>
           <p className="mt-3 text-xs text-text-secondary">Recurring components</p><p>{(selected.projection?.lines || selected.calculation?.lines || []).filter(line => line.source?.recurring_period).map(line => line.label).join(" · ") || "None resolved for this period"}</p></section>
         <section className="border-b border-border pb-4"><div className="flex items-center justify-between gap-3"><h4 className="text-lg font-bold">Earnings</h4>
-          {active && permissions.adjust && <button className="font-semibold text-primary" type="button" disabled={busy} onClick={() => openAdjustment("earning")}>Add Earning</button>}</div>
+          {active && permissions.adjust && <div className="flex flex-wrap gap-3">
+            {canReviewLeave && selected.pay?.pay_basis === "monthly" && <button className="font-semibold text-primary" type="button" disabled={busy}
+              onClick={() => { setError(""); setUnpaidLeave({ requestId: crypto.randomUUID(), workDate: "", reason: "" }); }}>Record Unpaid Leave</button>}
+            <button className="font-semibold text-primary" type="button" disabled={busy} onClick={() => openAdjustment("earning")}>Add Earning</button>
+          </div>}</div>
           <p className="mt-1 text-xs text-text-secondary">{selected.pay ? `${human(selected.pay.pay_basis)} · Pay effective ${selected.pay.effective_from}` : "Complete Employee pay setup"}</p>
           <div className="mt-2 divide-y divide-border">{(selected.calculation?.earning_groups || []).map((line,index) => financialLine(line,index))}
             {!selected.calculation?.lines?.some((line) => line.kind === "earning") && <p className="py-2 text-text-secondary">No earning lines are resolved yet. Review the blockers above.</p>}
@@ -452,11 +472,25 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
       <div className="space-y-3"><AdminFormField label="Confirmed PCB (RM)" required><input className="control" type="number" min="0" step="0.01" value={pcbDraft.amount} onChange={(event) => setPcbDraft((old) => ({ ...old, amount: event.target.value }))} /></AdminFormField>
         <AdminFormField label="Source / reference"><input className="control" value={pcbDraft.sourceReference} onChange={(event) => setPcbDraft((old) => ({ ...old, sourceReference: event.target.value }))} /></AdminFormField>
         <AdminFormField label="Reason" required><input className="control" value={pcbDraft.reason} onChange={(event) => setPcbDraft((old) => ({ ...old, reason: event.target.value }))} /></AdminFormField></div></Modal>}
+    {unpaidLeave && selected && <Modal title="Record Unpaid Leave"
+      description="Record a full day of unpaid leave already agreed with the employee. Payroll will prorate Monthly Basic Salary using the verified leave date."
+      onClose={() => !busy && setUnpaidLeave(null)}
+      footer={<><button className="btn-secondary" type="button" disabled={busy} onClick={() => setUnpaidLeave(null)}>Cancel</button>
+        <button className="btn-primary" type="button" disabled={busy || !unpaidLeave.workDate || unpaidLeave.workDate < `${month}-01` || unpaidLeave.workDate > periodEnd(month) || unpaidLeave.reason.trim().length < 3}
+          onClick={saveUnpaidLeave}>{busy ? "Recording…" : "Confirm Unpaid Leave"}</button></>}>
+      <div className="space-y-3">
+        <DatePickerField label="Unpaid Leave Date" required value={unpaidLeave.workDate} minDate={`${month}-01`}
+          onChange={workDate => setUnpaidLeave(previous => ({ ...previous, workDate }))} />
+        <AdminFormField label="Reason" required><input className="control" value={unpaidLeave.reason}
+          onChange={event => setUnpaidLeave(previous => ({ ...previous, reason: event.target.value }))} /></AdminFormField>
+        {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+      </div>
+    </Modal>}
     {adjustment && selected && <Modal title={`${adjustmentTitle} · ${selected.name}`} description="This change applies to this Draft Payroll Run." onClose={() => !busy && setAdjustment(null)}
       footer={<><button className="btn-secondary" type="button" disabled={busy} onClick={() => setAdjustment(null)}>Cancel</button>
         <button className="btn-primary" type="button" disabled={busy || (isDeduction && !adjustment.reason.trim())
           || (adjustment.action !== "remove" && (!adjustment.componentId || !Number.isFinite(Number(adjustment.amount))
-          || Number(adjustment.amount) <= 0 || (isDeduction && !(authorization.choice || authorization.evidence))))} onClick={saveAdjustment}>
+          || Number(adjustment.amount) <= 0 || (isDeduction && !(authorization.choice || authorization.evidence || canConfirmAdvance))))} onClick={saveAdjustment}>
           {busy ? "Saving…" : adjustmentTitle}</button></>}>
       <div className="space-y-3">{adjustment.action !== "remove" && <><SelectField label={isDeduction ? "Deduction Type" : "Pay Component"} searchable required value={adjustment.componentId}
         onChange={componentId => setAdjustment(old => ({ ...old, componentId }))}
@@ -467,7 +501,7 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
         <AdminFormField label="Amount (RM)" required><input className="control" type="number" min="0.01" step="0.01" value={adjustment.amount} onChange={event => setAdjustment(old => ({ ...old, amount: event.target.value }))} /></AdminFormField></>}
         {adjustment.action === "remove" && <p>Remove this item from the current Draft? Its history will be retained.</p>}
         <AdminFormField label={isDeduction ? "Reason" : "Remark (Optional)"} required={isDeduction}><input className="control" value={adjustment.reason} onChange={event => setAdjustment(old => ({ ...old, reason: event.target.value }))} /></AdminFormField>
-        {isDeduction && adjustment.action !== "remove" && adjustmentComponent && <PayrollDeductionAuthorization key={adjustmentComponent.id} authorization={authorization} component={adjustmentComponent} amount={adjustment.amount} />}
+        {isDeduction && adjustment.action !== "remove" && adjustmentComponent && <PayrollDeductionAuthorization key={adjustmentComponent.id} authorization={authorization} component={adjustmentComponent} amount={adjustment.amount} operatorAllowed={canConfirmAdvance} />}
         {error && <p role="alert" className="text-rose-700">{error}</p>}
       </div>
     </Modal>}
