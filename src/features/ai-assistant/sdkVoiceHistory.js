@@ -85,9 +85,10 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
     turn.inputHandled=true;
     turn.prompt=transcript?.trim()?transcript.slice(0,2000):undefined;
     const saved=transcript?.trim()?save(turn,'input',transcript.slice(0,2000)):Promise.resolve();
-    void saved.then(()=>{
+    void saved.then(result=>{
      turn.settleInput();
-     if(requestResponse)openResponse(turn,{prompt:turn.prompt,inputUnavailable:!turn.prompt});
+     if(requestResponse)openResponse(turn,{prompt:turn.prompt,inputUnavailable:!turn.prompt,
+      ...(result?.read_discovery_hint?{readDiscoveryHint:result.read_discovery_hint}:{})});
     },()=>{
      turn.settleInput();
      if(requestResponse)openResponse(turn,{inputUnavailable:true});

@@ -1,3 +1,4 @@
+import {canReviewPlannerTask} from '../../../supabase/functions/_shared/marketing/plannerReview.js';
 export const PLANNER_TIMEZONE='Asia/Kuala_Lumpur';
 export const taskStatuses=[['planned','Planned'],['in_progress','In Progress'],['in_review','In Review'],['revision_needed','Revision Needed'],['completed','Completed']].map(([value,label])=>({value,label}));
 export const taskPriorities=[{value:'normal',label:'Normal'},{value:'high',label:'High'}];
@@ -23,7 +24,7 @@ export function plannerPreferences(user){try{const p=JSON.parse(localStorage.get
 
 export function taskStatusAction(task,status,canEdit,canApprove){
  if(task.status===status)return canEdit?'order':null;
- if(['planned','in_progress','in_review'].includes(task.status)&&!task.blocked&&canApprove){
+ if(canReviewPlannerTask(task,canApprove)){
   if(status==='completed')return 'approve';
   if(status==='revision_needed')return 'request_revision';
  }

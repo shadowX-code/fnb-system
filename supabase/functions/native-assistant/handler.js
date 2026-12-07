@@ -178,7 +178,12 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
    await reserveRealtime('sdk_'+args.milestone,args);
    return {};
   }
-  if(action==='realtime_turn')return guardedTurn(voiceHistory(args));
+  if(action==='realtime_turn'){
+   const saved=await guardedTurn(voiceHistory(args));
+   const hint=args.provider==='openai'&&args.step==='input'&&args.text&&saved?.voice_input_available
+    ?business.voiceDiscoveryHint(args.text):null;
+   return hint?{...saved,read_discovery_hint:hint}:saved;
+  }
   if(action==='realtime_tool'){
    let stage = 'authorization',turn,settlement,result;
    try {

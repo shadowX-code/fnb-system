@@ -9,7 +9,7 @@ export const stockCheckRead=readContract({
  permission:'inventory_stock_check.view',outletScope:true,source:'/restaurant/inventory/stock-check',
  scope:'Stock Check metadata at one authorized outlet. Closing mode checks one recorded accounting month.',
  description:'Count or list stock checks at one outlet. In closing mode, use the accounting month to find the current published closing revision from the submitted month-end audit. Return publication state, version, count date and item coverage. Financial amounts belong to Reporting. A missing submitted audit does not establish a zero close.',
- discoveryPhrases:['month-end closing audit','closing stock publication','月末盘点','月末盤點','status stok penutup'],
+ discoveryPhrases:['stock check publication','month-end stock check','month-end closing audit','closing stock publication','月末盘点','月末盤點','status stok penutup'],
  properties:{page,outlet_id:uuid,mode:{type:'string',enum:['list','summary','closing']},month:{...month,nullable:true}},
  normalizeArguments:a=>a&&typeof a==='object'&&!Array.isArray(a)?{mode:'list',page:1,month:null,...a}:a,
  check(a){

@@ -240,6 +240,50 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
   const matches=directory.filter(outlet=>entityKey(outlet.code)===entityKey(joinSpelledLetters(result.outlet_id)));
   if(matches.length===1)result.outlet_id=matches[0].id;
  }
+ // A resource may declare the same month and brand population as its owning workspace.
+ async function bindWorkspace(args,text){
+  const directory=await brandContext();
+  const retained=(follow||sameEntity)&&!correction?await prior():null;
+  const named=namedBrands(directory.brands,text);
+  const supplied=typeof args.brand_name==='string'?args.brand_name.trim():null;
+  if(args.brand_name!=null&&(!supplied||supplied.length>120))throw new AssistantError('tool_arguments_invalid',400);
+  const exactBrands=supplied?directory.brands.filter(row=>
+   [row.name,row.code].some(value=>entityKey(value)===entityKey(supplied))):[];
+  if(exactBrands.length>1&&!args.brand_id)throw new AssistantError('entity_ambiguous',409);
+  const brandByName=exactBrands.find(row=>row.id===args.brand_id)||exactBrands[0];
+  const proposed=directory.brands.find(row=>row.id===args.brand_id)||brandByName;
+  if(args.brand_id&&!directory.brands.some(row=>row.id===args.brand_id))throw new AssistantError('business_read_denied',403);
+  if(supplied&&!brandByName)throw new AssistantError('entity_unresolved',409);
+  if(args.brand_id&&brandByName&&args.brand_id!==brandByName.id)scopeConflict('brand',{brand_name:brandByName.name});
+  const allBrands=/\b(?:all|every) (?:authorized |authorised )?brands\b|所有品牌|全部品牌|semua jenama/iu.test(text);
+  if(allBrands&&proposed)scopeConflict('brand',{brand_id:null});
+  const brand=allBrands?null:named.length===1?named[0]:proposed||
+   (retained?.brands.length===1?directory.brands.find(row=>row.id===retained.brands[0].id):null);
+  if(proposed&&named.length&&!named.some(row=>row.id===proposed.id))scopeConflict('brand',{brand_name:named[0].name});
+  if(named.length>1&&!proposed&&!allBrands)throw new AssistantError('entity_ambiguous',409);
+  const organizations=directory.organizations.filter(row=>whole(text,row.id)||whole(text,row.name));
+  if(args.organization_id&&!directory.organizations.some(row=>row.id===args.organization_id))throw new AssistantError('business_read_denied',403);
+  if(organizations.length>1)throw new AssistantError('entity_ambiguous',409);
+  const orgId=organizations[0]?.id||brand?.organization_id||args.organization_id||
+   (retained?.organizations.length===1?retained.organizations[0].id:null)||directory.organizations[0]?.id;
+  const organization=directory.organizations.find(row=>row.id===orgId);
+  if(!organization)throw new AssistantError('entity_scope_required',409);
+  if(brand&&brand.organization_id!==organization.id||args.organization_id&&args.organization_id!==organization.id)
+   scopeConflict('organization',{organization_name:organization.name});
+  const priorWindow=retained?.periods.length===1?retained.periods[0]:null;
+  const windows=explicitPeriods(text,priorWindow,now);
+  const fallback=malaysiaPeriod('month',now);
+  if(unsupportedWindow.test(text)||windows.some(value=>!value.month||value.date&&value.date!==value.from))throw new AssistantError('period_scope_required',409);
+  const window=windows.length===1?windows[0]:windows.length>1?windows.find(value=>value.from===args.month):
+   priorWindow?.month&&/\b(?:same|that|previous|earlier) (?:month|period)\b|同一[个月份]|那[个月份]/iu.test(text)?priorWindow:
+   period(fallback.year,Number(fallback.from.slice(5,7)));
+  if(!window)throw new AssistantError('period_scope_required',409);
+  if(args.month&&args.month!==window.from)scopeConflict('period',{from:window.from,to:window.to});
+  const {brand_name,...result}=args;
+  return {args:{...result,organization_id:organization.id,brand_id:brand?.id??null,month:window.from},
+   resolved:{organization_id:organization.id,organization_name:organization.name,period:window,
+    ...(brand?{brand:{id:brand.id,name:brand.name,organization_id:organization.id}}:{brand_population:'authorized_brands'})}};
+ }
  const describe=async()=>{
   const scope=await prior();
   if(!scope)return null;
@@ -252,6 +296,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
   // Voice keeps model filters. Resolve aliases only to the same canonical
   // identity, and reject contradictions with explicitly stated scope.
   async validate(operation,args,{currentEvidence=[]}={}){
+   if(operation.workspaceMonthScope)return bindWorkspace(args,wording);
    const result={...args},resolved={};
    const fields=operation.tool.parameters.properties;
    await checkDirectoryIdentity(operation,result,wording,currentEvidence);
@@ -334,6 +379,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    return covered.size?requested.filter(row=>!covered.has(row.id)).map(row=>row.name):[];
   },
   async bind(operation,args,text=wording,{preset=false,hasPlan=false,currentEvidence=[],adaptive=false}={}){
+   if(operation.workspaceMonthScope&&!preset)return bindWorkspace(args,text);
    const properties=operation.tool.parameters.properties;
    const result={...args};
    if(!preset)await checkDirectoryIdentity(operation,result,text,currentEvidence);

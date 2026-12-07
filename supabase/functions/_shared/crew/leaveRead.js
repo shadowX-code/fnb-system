@@ -4,8 +4,8 @@ import {readContract,uuid,date,page,pick} from '../assistant/readContract.js';
 export const leaveRead=readContract({
  id:'read_crew_leave',module_id:'crew_leave',version:2,label:'Outlet leave requests',permission:'crew_leave.view',
  scope:'Current Admin authorized outlet; no Crew impersonation',source:'/crew/workforce/leave',
- discoveryPhrases:['leave requests','crew leave','cuti kru','请假申请','請假申請'],
- description:'Count or page leave requests overlapping an explicit date range for one outlet. Filter by approval status. Reasons, leave type, medical documents and roster details are excluded.',
+ discoveryPhrases:['leave requests','leave approvals','time off requests','crew leave','cuti kru','请假申请','請假申請'],
+ description:'Count or page leave requests overlapping an explicit date range for one outlet. Use pending for requests awaiting a decision. Pending is a request state and does not establish reviewer assignment or the caller’s ability to approve. Reasons, leave type, medical documents and roster details are excluded.',
  properties:{outlet_id:uuid,from:date,to:date,page,status:{type:'string',enum:['all','pending','approved','rejected','cancelled']}},
  normalizeArguments:args=>args&&typeof args==='object'&&!Array.isArray(args)?{page:1,status:'all',...args}:args,
  check(args){if(args.from>args.to)throw new AssistantError('tool_arguments_invalid',400);},

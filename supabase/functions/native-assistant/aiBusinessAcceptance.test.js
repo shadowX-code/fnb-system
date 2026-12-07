@@ -16,7 +16,7 @@ const id='10000000-0000-4000-8000-000000000001';
 const otherId='10000000-0000-4000-8000-000000000002';
 const config={revision:1,enabled:true,provider:'openai',model:'gpt-4o-mini',credential_ref:'native-assistant-openai',
  capability_connections:Object.fromEntries(reads.map(o=>[o.id,true]))};
-const access={factory:true,permissions:Object.fromEntries(reads.map(o=>[o.permission,true]))};
+const access={factory:true,permissions:Object.fromEntries(reads.flatMap(o=>[o.permission,...o.retainedPermissions||[]].map(p=>[p,true])))};
 const envelope=(operation,args)=>({operation,arguments_json:JSON.stringify(args)});
 const voiceRequest=(operation,args)=>({action:'realtime_tool',provider:'openai',session_id:id,
  request_id:id,turn_id:id,operation,arguments:args});
@@ -92,6 +92,7 @@ function source({scope=true,brand=true,snapshot,assetRows=assets,outletRows=outl
     ...finance,period:{year:args.p_year,month:args.p_month},
     outlet:{id:args.p_outlet_id,scope:args.p_outlet_id?'outlet':'all',outlet_count:1},
    }};
+   if(name==='marketing_context'||name==='marketing_brand_context')result={data:{actor_employee_id:id,organizations:[{id,name:'Fixture Organization'}],brands:[{id,name:'Fixture Brand',organization_id:id}]}};
    if(name==='current_user_role_id')result={data:'owner'};
    if(name==='current_user_has_permission')result={data:true};
    if(name==='current_user_can_access_outlet')result={data:scope};
@@ -150,8 +151,47 @@ const cases=[
   assert.equal(r.rows[0].remark,undefined);
  }],
  ['read_operational_financials','What finance figures exist for this reporting period?',{outlet_id:id,year:2026,month:11},r=>assert.deepEqual(r.report,finance)],
- ['read_marketing_plan','How many tasks are in this Brand planning month?',{organization_id:id,brand_id:id,month:'2026-11-01'},r=>assert.equal(r.total_matching,1)],
+ ['read_marketing_plan','How many tasks are in the Fixture Brand plan for November 2026?',{organization_id:id,brand_id:id,month:'2026-11-01'},r=>assert.equal(r.total_matching,1)],
 ];
+test('Planner review evidence separates queue, human eligibility, creative assignment and unsupported assignment',async()=>{
+ const records=[
+  {id,title:'Awaiting',status:'in_review',assignee_id:otherId,blocked:false},
+  {id,title:'Blocked',status:'in_review',assignee_id:id,blocked:true},
+  {id,title:'In production',status:'in_progress',assignee_id:id,blocked:false},
+  {id,title:'Returned',status:'revision_needed',assignee_id:id,blocked:false},
+ ];
+ let approve=true;
+ const {caller}=source();
+ const rpc=caller.rpc;
+ caller.rpc=(name,args)=>{
+  if(name==='marketing_planner_read')return {abortSignal:async()=>({data:{tasks:args.p_brand?[]:records}})};
+  if(name==='current_user_has_permission'&&args.permission_code==='marketing_planner.approve')
+   return {abortSignal:async()=>({data:approve})};
+  return rpc(name,args);
+ };
+ const business=createBusinessDispatcher({caller,config,access});
+ const read=(view,extra)=>business.execute('run_business_query',envelope('read_marketing_plan',{view,...extra}));
+ const queue=await read('awaiting_review');
+ assert.equal(queue.total_matching,2);
+ assert.equal(queue.review.blocked_awaiting_review,1);
+ assert.deepEqual(queue.rows.map(row=>row.can_review_production),[true,false]);
+ assert.equal(queue.planning_scope.brand,null);
+ assert.equal(queue.planning_scope.month,malaysiaPeriod('month').from);
+ assert.equal((await read('reviewable_by_me',{status:'in_review'})).total_matching,1);
+ assert.equal((await read('reviewable_by_me')).total_matching,2);
+ assert.equal((await read('assigned_to_me')).total_matching,3);
+ const unsupported=await read('assigned_to_me_for_review');
+ assert.equal(unsupported.query_outcome,'UNSUPPORTED');
+ assert(unsupported.no_evidence);
+ assert.equal(unsupported.total_matching,undefined);
+ const empty=await read('awaiting_review',{brand_id:id});
+ assert.equal(empty.total_matching,0);
+ assert.equal(empty.completeness.aggregate_scope,'complete_filtered_scope');
+ approve=false;
+ assert.equal((await read('awaiting_review')).total_matching,2);
+ await assert.rejects(read('reviewable_by_me'),{code:'business_read_denied'});
+ await assert.rejects(read('tasks',{brand_id:otherId}),{code:'business_read_denied'});
+});
 const response=output=>Response.json({status:'completed',output,usage:{input_tokens:100,output_tokens:10}});
 const functionCall=(name,args,call_id)=>({type:'function_call',name,call_id,arguments:JSON.stringify(args)});
 

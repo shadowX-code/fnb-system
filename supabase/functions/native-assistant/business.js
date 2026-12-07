@@ -276,6 +276,10 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   capabilities,
   guidance_sources:guideAvailable(config||{},access||{})?[{id:systemGuidance.id,module_id:systemGuidance.module_id,...systemGuidance.knowledge,availability:'live_source',retrieval:'current_release'}]:[],
   tools:(()=>{const offered=queryOperations.filter(operation=>indexed.find(item=>item.id===operation.id)?.availability==='connected');return offered.length>8?queryDiscoveryTools:offered.map(queryTool);})(),
+  voiceDiscoveryHint(prompt){
+   const reads=queryOperations.filter(op=>op.kind==='READ');
+   return discoveryRows(reads,indexed,{search:prompt.slice(0,240),page:1}).preferred_operation;
+  },
   voiceTools(){
    const allowed=permittedSources(indexed);
    const reads=queryOperations.filter(operation=>operation.kind==='READ'&&allowed.has(operation.id));
@@ -431,8 +435,10 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
      const candidates=queryOperations.filter(operation=>!blocked.has(operation.id)&&
       (!adaptive||operation.kind==='READ'||operation===systemGuidance)&&(!asksForAnalysis(prompt)||operation.kind!=='ACTION')&&(!goal||goal.some(step=>step.operation===operation.id))&&(!plan||operation.id===plan.operation));
      const knownSearch=typeof prompt==='string'&&prompt.trim()?prompt.trim().slice(0,240):null;
-     const transcriptResult=!adaptive&&!plan&&knownSearch&&parsed.page===1?discoveryRows(candidates,available,{search:knownSearch,page:1}):null;
-     const toolResult=(adaptive?resources:discoveryRows)(candidates,available,plan?{search:plan.operation,page:1}:parsed);
+     const discover=adaptive?resources:discoveryRows;
+     const toolResult=discover(candidates,available,plan?{search:plan.operation,page:1}:parsed);
+     const transcriptResult=!plan&&knownSearch&&parsed.page===1&&(!adaptive||modelDriven&&!toolResult.operations.length)
+      ?discover(candidates,available,{search:knownSearch,page:1}):null;
      const useTranscript=transcriptResult&&(transcriptResult.analysis_contracts?.length||transcriptResult.preferred_operation||!toolResult.operations.length&&transcriptResult.operations.length);
      const hint=!adaptive&&!requestedUnavailable&&!useTranscript&&!toolResult.operations.length?await scopeContext?.describe():null;
      const previous=hint?.owner&&parsed.page===1?discoveryRows(candidates,available,{search:hint.owner,page:1}):null;
@@ -670,7 +676,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
 }
 
 export async function businessAccess(caller){
- const unique=[...new Set(operations.flatMap(o=>[o.permission,...o.retainedPermissions||[],...o.knowledge?.additional_permissions||[]]))];
+ const unique=[...new Set(operations.flatMap(o=>[o.permission,...o.retainedPermissions||[],...o.evidencePermissions||[],...o.knowledge?.additional_permissions||[]]))];
  const {data,error}=await caller.rpc('native_assistant_permissions',{p_codes:unique});
  if(error||!data||typeof data!=='object'||Array.isArray(data))throw new AssistantError('admin_required',403);
  const permissions=Object.fromEntries(unique.map(permission=>[permission,data[permission]===true]));

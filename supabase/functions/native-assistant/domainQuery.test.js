@@ -68,7 +68,7 @@ test('business catalog follows canonical module ownership and clearly identifies
  }
 });
 test('discovery selects a unique owner-declared measure and preserves ambiguity, scope and policy',async()=>{
- const access={permissions:Object.fromEntries(operations.map(op=>[op.permission,true]))};
+ const access={permissions:Object.fromEntries(operations.flatMap(op=>[op.permission,...op.retainedPermissions||[]].map(p=>[p,true])))};
  const config={capability_connections:Object.fromEntries(operations.map(op=>[op.id,true]))};
  const business=createBusinessDispatcher({config,access});
  const find=search=>business.execute('find_business_queries',{search,page:1});
@@ -103,6 +103,29 @@ test('Voice discovery follows the model search, exposes only authorized READs an
  await assert.rejects(call(annual,{mode:'supplier_year',month:'2026-01-01'}),{code:'capability_disconnected'});
  access.permissions['purchase_input.view']=false;
  assert.deepEqual((await call('find_business_queries',{search:monthly,page:1})).operations,[]);
+});
+test('Voice can find a named review workspace through the saved transcript after a miss',async()=>{
+ const id='96b39786-ae76-499c-a93a-9ba2374acbd3';
+ const planner='read_marketing_plan';
+ const config={enabled:true,capability_connections:{[planner]:true}};
+ const access={permissions:{'marketing_planner.view':true,'marketing_workspace.access':true}};
+ const input={action:'realtime_turn',provider:'openai',session_id:id,request_id:id,turn_id:id,step:'input',text:'你看不到 content planner 吗？'};
+ const deps={access,adaptiveInvestigation:true,get:()=>undefined,reserveRealtime:async()=>{},
+  voiceHistory:async()=>({voice_input_available:true}),rpc:async action=>action==='history'?
+   {turns:[{request_id:id,voice_input_available:true,prompt:input.text}]}:{config}};
+ const lookup=()=>dispatch({action:'realtime_tool',provider:'openai',session_id:id,request_id:id,turn_id:id,
+  operation:'find_business_queries',arguments:{search:'unmatched phrase',page:1}},deps);
+ for(const prompt of ['可以帮我检查看目前在 marketing 那里有什么 content planning 是需要我 review 的吗？',input.text]){
+  input.text=prompt;
+  assert.equal((await dispatch(input,deps)).read_discovery_hint,planner);
+  const result=await lookup();
+  assert(result.operations.some(row=>row.operation===planner));
+  assert.equal(result.search_origin,'user_turn');
+  assert.equal(result.not_business_evidence,true);
+ }
+ access.permissions['marketing_planner.view']=false;
+ assert.equal((await dispatch(input,deps)).read_discovery_hint,undefined);
+ assert.deepEqual((await lookup()).operations,[]);
 });
 function inventoryCaller(rows){return {rpc:name=>{const value={data:name==='current_user_role_id'?'role':name==='current_user_has_permission'?true:rows.map(r=>r.id)};return {then:f=>Promise.resolve(value).then(f),abortSignal:async()=>value};},from:()=>({select:()=>({in:(_key,ids)=>({abortSignal:async()=>({data:rows.filter(r=>ids.includes(r.id))})})})})};}
 test('Factory count, pagination, exact SKU detail and legacy arguments share one authority',async()=>{
