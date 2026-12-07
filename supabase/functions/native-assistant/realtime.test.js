@@ -124,3 +124,44 @@ test('transcript-gated SDK admission turns off provider auto-response only for t
   }});
  }
 });
+
+test('Voice sends only vocabulary projected by current authorized READs',async()=>{
+ const connections={read_outlet_directory:true,read_factory_equipment:true,read_factory_suppliers:true};
+ const permissions={'outlets.view':true,'factory_equipment.view':true};
+ const queried=[];
+ const caller={
+  rpc:()=>({abortSignal:async()=>({data:true})}),
+  from(table){
+   queried.push(table);
+   const rows=table==='outlets'?[{id,name:'Example Corner',code:'ECK',is_active:true}]:
+    [{id,name:'Kettle Line',equipment_code:'KE-04',updated_at:'private-fixture'}];
+   return {select(){return this;},order(){return this;},range(){return this;},abortSignal:async()=>({data:rows,count:1})};
+  },
+ };
+ let ticket;
+ const response=await dispatch(request,{
+  rpc:async()=>({config:{enabled:true,capability_connections:connections}}),caller,access:{permissions},
+  get:key=>approved[key],reserveRealtime:async()=>({state:'reserved'}),
+  issueVoiceTicket:async(_args,config)=>{ticket=config;return {client_secret:'fixture'};},
+ });
+ assert.deepEqual(queried.toSorted(),['factory_equipment','outlets']);
+ for(const word of ['Example Corner','ECK','Kettle Line','KE-04'])assert(response.transcription_prompt.includes(word));
+ assert.equal(ticket.transcriptionHint,response.transcription_prompt);
+ assert(!response.transcription_prompt.includes('private-fixture'));
+});
+
+test('Voice charges the same argument fingerprint for direct and wrapped calls',async()=>{
+ const toolRequest={action:'realtime_tool',session_id:id,request_id:id,turn_id:id,provider:'openai'};
+ const fingerprints=[];
+ const context={
+  rpc:async action=>action==='history'?{turns:[{request_id:id,voice_input_available:true,prompt:'Show the equipment catalogue'}]}:{config:{enabled:true}},
+  get:key=>approved[key],protectEvidence:true,caller:{},access:{permissions:{}},
+  reserveRealtime:async(_action,args)=>{fingerprints.push(args.tool_fingerprint);return {duplicate:true};},
+ };
+ const direct=await dispatch({...toolRequest,operation:'read_factory_equipment',arguments:{mode:'summary',page:1}},context);
+ const wrapped=await dispatch({...toolRequest,operation:'run_business_query',
+  arguments:{operation:'read_factory_equipment',arguments_json:'{"page":1,"mode":"summary"}'}},context);
+ assert(direct.already_read&&wrapped.already_read);
+ assert.match(fingerprints[0],/^[a-f0-9]{64}$/);
+ assert.equal(fingerprints[0],fingerprints[1]);
+});

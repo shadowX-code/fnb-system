@@ -285,6 +285,19 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    const directories=new Set(['read_outlet_directory','read_employee_directory','read_platform_brands','read_legal_entities']);
    return [...reads.filter(operation=>directories.has(operation.id)).map(queryTool),...queryDiscoveryTools];
   },
+  async voiceVocabulary(signal){
+   const available=permittedSources(indexed);
+   const sources=queryOperations.filter(operation=>operation.kind==='READ'&&operation.voiceVocabulary&&available.has(operation.id)).slice(0,7);
+   const deadline=AbortSignal.any([AbortSignal.timeout(1400),...(signal?[signal]:[])]);
+   const results=await Promise.allSettled(sources.map(operation=>this.execute(operation.id,{mode:'list',page:1},deadline,{adaptive:true})));
+   // Only publish vocabulary fields that each authorized owner explicitly declared.
+   // Interleave sources so an outlet or supplier catalogue cannot consume the prompt.
+   const rows=results.map((result,index)=>result.status==='fulfilled'?
+    (result.value.rows||[]).slice(0,8).map(row=>sources[index].voiceVocabulary
+     .flatMap(field=>row[field]||[]).filter(name=>typeof name==='string'&&name.length<=72&&
+      /^[\p{L}\p{M}\p{N} .&'’()_-]+$/u.test(name)&&name.trim()).map(name=>name.trim())):[]);
+   return [...new Set(Array.from({length:8},(_,index)=>rows.flatMap(list=>list[index]||[])).flat())];
+  },
   analyze(evidences){
    const analysis=operationalAnalysis(evidences,assistantQuery);
    const deltas=periodDeltas(evidences,assistantQuery);

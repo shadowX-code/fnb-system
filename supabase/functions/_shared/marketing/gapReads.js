@@ -50,6 +50,7 @@ export const marketingGapReads=[
  }),
  collectionRead({
   id:'read_platform_brands',module_id:'brands',label:'Authorized Brands and outlet assignments',
+  voiceVocabulary:['name'],
   permission:'platform_organizations.manage',source:'/system/brands',scope:'Current human authorized Brands and their assigned outlet identities.',
   description:'Count or list visible Brands with their current active status and outlet assignments. Excludes branding assets and audit payloads.',
   properties:{},rpc:'platform_brand_management_read',arguments:()=>({}),records:d=>d.brands,

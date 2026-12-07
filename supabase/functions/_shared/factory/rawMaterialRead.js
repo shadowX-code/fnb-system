@@ -8,6 +8,7 @@ const {sku,uom}=stockQueryFields;
 
 export const rawMaterialRead=readContract({
  id:'read_factory_raw_catalogue',populationSummary:true,populationFilters:['sku','uom'],
+ voiceVocabulary:['material_code','name','name_en','name_cn','name_bm'],
  populationArguments(a,text){
   if(a.sku||/\b(?:SKU|named|called|material code|search)\b/iu.test(text))return;
   return {mode:'summary',page:1,sort:'name',query:a.query&&text.toLowerCase().includes(a.query.toLowerCase())?a.query:'',

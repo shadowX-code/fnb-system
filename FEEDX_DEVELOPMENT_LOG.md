@@ -1,5 +1,9 @@
 # FeedX Development Log
 
+## 2026-12-07 — Continuous Assistant Voice
+
+L3. Voice transcription receives bounded hints from enabled, authorized business directories whose domain owners declare suitable display fields. The existing Voice lease authority meters distinct calls per finalized utterance, rejects stale turn IDs and retains a lease-wide ceiling. Model choice, Text execution and business authority are preserved.
+
 ## 2026-12-07 — Assistant conversational scope recovery
 
 L3. OpenAI Realtime selects authorized READs without forced discovery or planner-driven argument overrides. Corrections preserve the user task, and contradictory entity or period arguments produce a scope conflict. Existing permissions, evidence storage and model choices are preserved.

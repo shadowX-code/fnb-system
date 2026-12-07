@@ -71,4 +71,6 @@ The SDK requests its first response after saving the transcript. A duplicate tra
 
 ### Business answer composition
 
+For continuous Voice, speak several independent requests in one lease, with enough distinct work to exceed the old six-attempt lease limit. Include an imperfect name or spelled code, a correction, an interruption, a period switch and a cross-domain follow-up. Reconcile each completed answer with its scope and authority. Check that identical attempted calls add no charge to the tool counter, a distinct recovery can run, and a fresh finalized utterance receives its own allowance. Use a restricted session to check that only enabled, permitted directories contribute transcription hints. Report human speech and audio fixtures separately.
+
 For supplier ranking, compare the answer with the authorized grouped purchase amounts and the recorded-period coverage. Verify a complete ranking, a tie, a partial result, and a period with missing months. Text may use a table when requested. Voice should lead with the supplier and amount and give the one caveat that changes interpretation. Saved evidence retains routing, completeness and source metadata. The provider receives a presentation view that preserves business coverage and limitations without explaining query execution. Verify that explicit page questions and recovery instructions still work.

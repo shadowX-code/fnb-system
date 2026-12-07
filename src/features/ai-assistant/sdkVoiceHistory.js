@@ -23,6 +23,8 @@ const toolFailureReasons = {
  knowledge_scope_required: 'This knowledge source needs the named outlet, Brand or Legal Entity.',
  knowledge_scope_unresolved: 'The requested scope could not be identified uniquely within your current authorized sources.',
  voice_request_limit: 'This voice session reached its tool-call limit.',
+ voice_turn_tool_limit: 'This spoken request reached its tool-call limit. A new request has its own allowance.',
+ voice_tool_turn_unavailable: 'This Voice tool no longer belongs to the current saved utterance.',
  voice_session_expired: 'This voice session expired or was revoked. Start a new session.',
  realtime_not_authorized: 'Voice access is no longer available.',
  authentication_required: 'Sign in again before querying.',
@@ -154,8 +156,8 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
    trace('business_tool_started', turn.number, owner.number, attempted);
    try {
     await turn.started;
-    // Every business owner shares the server planner. Let the same turn's
-    // finalized transcript reach it before the first read, including via discovery.
+    // Admission and scope checks use the same turn's finalized transcript,
+    // including when the model starts with discovery.
     let timer;
     try { await Promise.race([turn.inputReady,new Promise(resolve => { timer=setTimeout(resolve,1200); })]); }
     finally { clearTimeout(timer); }
@@ -182,6 +184,8 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
     const instruction=code==='tool_not_allowed'&&operation==='run_business_query'
      ? 'Discover the intended domain with find_business_queries and use a returned operation ID and schema. No business read occurred.'
      : denied?'Explain the permission limitation. Do not retry this denied read.':
+      ['voice_request_limit','voice_turn_tool_limit','voice_tool_turn_unavailable'].includes(code)?
+      'Finish using verified results and explain any remaining limit. Do not call another tool for this utterance.':
       'Use an authorized source or correct the arguments and retry if useful. Clarify only if the requested scope cannot be verified.';
     const result={ error:code,operation:capability,operation_label:label,reason,
      query_outcome:error.diagnostic?.query_outcome||(denied?'UNAUTHORIZED':'EXECUTION_ERROR'),no_evidence:true,instruction,

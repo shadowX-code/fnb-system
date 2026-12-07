@@ -40,7 +40,7 @@ export function createQueryRecovery({modelDriven=false}={}){
    if(tool==='find_business_queries'&&result?.next_step?.kind==='refine_search')failedSearches.add(key(tool,params));
    const {operation,args}=invocation(tool,params);
    if(!operation||!args||!result)return;
-   if(modelDriven&&!result.error&&!result.already_read)completed.add(key(operation,args));
+   if(modelDriven&&!result.already_read)completed.add(key(operation,args));
    if(result.query_outcome==='UNAUTHORIZED'){
     rejected.set(key(operation,args),{operation,error:result.error||'business_read_denied',query_outcome:'UNAUTHORIZED',
      no_evidence:true,not_business_evidence:true,instruction:'This request is denied. Report the limitation and do not repeat this read.'});

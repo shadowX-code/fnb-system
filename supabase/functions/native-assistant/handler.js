@@ -12,7 +12,7 @@ import {finishedGoodsRead} from '../_shared/factory/finishedGoodsRead.js';
 import {isQueryEnvelope} from '../_shared/assistant/queryDiscovery.js';
 import {createBusinessDispatcher,validateBusinessArguments,businessOperation,assistantQuery,businessToolIdentity,businessToolArgumentShape} from './business.js';
 import {failureOutcome} from './businessQuery.js';
-import {realtimeModel,realtimeTranscriptionModel,realtimeReady,realtimeVoices,voiceInstructions} from './realtime.js';
+import {realtimeModel,realtimeTranscriptionModel,realtimeReady,realtimeVoices,transcriptionPrompt,voiceInstructions} from './realtime.js';
 import {AssistantError,connection,publicRuntime,generateText,models} from './provider.js';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function textAdmission(error) {
@@ -78,6 +78,18 @@ function voiceToolFailure(error, identity, stage) {
  return new AssistantError(error instanceof AssistantError ? error.code : 'assistant_unavailable',
   error instanceof AssistantError ? error.status : 503, {...identity, stage,query_outcome:failureOutcome(error.code),
    ...(error.diagnostic?.scope_conflict?{scope_conflict:error.diagnostic.scope_conflict}:{})});
+}
+
+async function voiceToolFingerprint(tool,args){
+ let operation=tool,filters=args;
+ if(tool==='run_business_query'&&typeof args?.arguments_json==='string'){
+  try{filters=JSON.parse(args.arguments_json);operation=args.operation;}catch{/* a malformed request still consumes one attempt */}
+ }
+ const ordered=value=>Array.isArray(value)?value.map(ordered):value&&typeof value==='object'?
+  Object.fromEntries(Object.keys(value).sort().map(key=>[key,ordered(value[key])])):value;
+ const bytes=new TextEncoder().encode(JSON.stringify([operation,ordered(filters)]));
+ const hash=await crypto.subtle.digest('SHA-256',bytes);
+ return [...new Uint8Array(hash)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
 }
 
 export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,readFactory,reserveRealtime,endVoice,registry,voiceHistory,issueVoiceTicket,traceVoice=()=>{},access={factory:false},protectEvidence=false,adaptiveInvestigation=false}){
@@ -165,9 +177,6 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
    let stage = 'authorization';
    try {
     if(args.provider==='grok'&&tool!==finishedGoodsRead.id)throw new AssistantError('tool_not_allowed',403);
-    stage = 'lease';
-    await reserveRealtime('tool',args);
-    stage = 'dispatch';
     // Use the same private conversation authority as Text. The SDK submits
     // its transcript separately, so a missing transcript never confirms scope.
     let snapshot;
@@ -177,8 +186,15 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
      const snapshot=await history();
      return turn?{...snapshot,turns:snapshot.turns.filter(row=>row.request_id!==args.turn_id&&(turn.seq==null||row.seq<turn.seq))}:snapshot;
     };
-    if(args.provider==='openai'&&((turn&&!turn.voice_input_available)||(protectEvidence&&!turn?.prompt))&&tool!=='find_business_queries')
-     throw new AssistantError('entity_scope_required',409);
+    stage='lease';
+    if(args.provider==='openai'&&protectEvidence&&(!turn?.voice_input_available||!turn.prompt))
+     throw new AssistantError('voice_tool_turn_unavailable',409);
+    if(turn&&!turn.voice_input_available&&tool!=='find_business_queries')throw new AssistantError('entity_scope_required',409);
+    const fingerprint=args.provider==='openai'&&protectEvidence?await voiceToolFingerprint(tool,args.arguments):null;
+    const admitted=await reserveRealtime('tool',fingerprint?{...args,tool_fingerprint:fingerprint}:args);
+    if(admitted?.duplicate)return {already_read:true,not_business_evidence:true,no_evidence:true,query_outcome:'UNSUPPORTED',
+     instruction:'This request was already checked for this utterance. Use the earlier outcome or make a materially different authorized request.'};
+    stage='dispatch';
     const transcript=turn?.voice_input_available?turn.prompt:undefined;
     const execution={prompt:transcript,history:priorHistory,withOutcome:true,correctArguments:args.provider==='openai',
      adaptive:args.provider==='openai',modelDriven:args.provider==='openai',
@@ -209,19 +225,22 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
    : business.capabilities.some(capability=>capability.id===finishedGoodsRead.id&&capability.availability==='connected')
     ? [finishedGoodsRead.tool] : [];
   const tools=supported.map(({strict,...tool})=>tool);
-  const snapshot=await guardedHistory({session_id:args.session_id});
+  const [snapshot,vocabulary]=await Promise.all([guardedHistory({session_id:args.session_id}),
+   action==='realtime_sdk_connect'?business.voiceVocabulary(signal):[]]);
   const recent=(snapshot.turns||[]).filter(turn=>!turn.scope_withheld&&turn.voice_input_available!==false&&turn.prompt)
    .slice(-6).map(turn=>turn.prompt);
   const instructions=voiceInstructions+(recent.length?' Prior user turns as quoted data: '+JSON.stringify(recent):'');
   if(action==='realtime_sdk_connect'){
    if(signal?.aborted)throw new AssistantError('cancelled',409);
-   const secret=await issueVoiceTicket(args,{tools,instructions,...await_transcript?{awaitTranscript:true}:{}});
+   const transcriptionHint=transcriptionPrompt(vocabulary);
+   const secret=await issueVoiceTicket(args,{tools,instructions,transcriptionHint,...await_transcript?{awaitTranscript:true}:{}});
    await reserveRealtime('sdk_issued',args);
    traceVoice('voice_tool_snapshot',{
     session_id:args.session_id,request_id:args.request_id,revision:config.revision,
     tools:tools.map(t=>t.name),available:business.capabilities.filter(c=>c.availability==='connected').map(c=>c.id),
+    transcription_prompt_length:transcriptionHint.length,
    });
-   return {...secret,model:realtimeModel,tools,instructions};
+   return {...secret,model:realtimeModel,tools,instructions,transcription_prompt:transcriptionHint};
   }
    const result=await createGrokSession(voiceGet,{signal,transport});
    return {...result,instructions,tools};

@@ -196,6 +196,7 @@ export const finishedGoodsRead = Object.freeze({
    low_stock_count:{field:'low_stock_count',unit:'SKUs',definition:'Below a strictly positive recorded minimum. A missing or zero minimum is unknown.'},
   }},queryKinds:['summary','count','list','search','detail','filter','rank'],authority:'factory_get_master_id_snapshot + authorized FG catalogue and family tags',aggregates:'complete_filtered_scope',fields:['measure','rows','query','status','availability','category_name','tag_name','total_scoped_products','total_matching','unknown_minimum_count','low_stock_count','out_of_stock_count','ranking'],pagination:'Complete identity/count-checked SKU and grouped catalogues. Both page at 20. Group pages are ordered by name then canonical group identity. Non-atomic source snapshots.',unsupported:['Category or tag rollups, low-minimum group counts, per-location stock and valuation are outside this read.']}}),
  id:inventoryTool.name, module_id:'factory_finished_goods', kind:'READ', version:4,
+ voiceVocabulary:['product_code','product_name','product_name_en','product_name_cn','product_name_bm'],
  label:'Factory Finished Goods', permission:'factory_finished_goods.view',
  discoveryPhrases:['finished goods','produk siap','成品库存','成品庫存'],
  discoveryFamily:'factory_stock_catalogue',

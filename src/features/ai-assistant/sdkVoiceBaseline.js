@@ -126,7 +126,7 @@ export function createSdkVoiceBaseline({ call, getSession, post, onChange }) {
      outputModalities: ['audio'],
      audio: {
       input: {
-       transcription: { model: 'gpt-transcribe' },
+       transcription: { model: 'gpt-transcribe', ...(authorization.transcription_prompt?{prompt:authorization.transcription_prompt}:{}) },
        noiseReduction: { type: 'near_field' },
        turnDetection: { type: 'server_vad', threshold: 0.67, prefixPaddingMs: 350, silenceDurationMs: 850, createResponse: false, interruptResponse: true },
       },

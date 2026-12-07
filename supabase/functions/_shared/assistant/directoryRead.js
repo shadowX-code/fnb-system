@@ -3,11 +3,11 @@ import {exactName} from './entityResolution.js';
 
 // Owners supply a fixed table, public directory fields and name column. Request
 // arguments can only narrow the existing human-visible records.
-export function directoryRead({id,module_id,label,table,fields,select=fields.join(','),name='name',code,activeFlag,statusValues,permission,source,scope}){
+export function directoryRead({id,module_id,label,table,fields,select=fields.join(','),name='name',code,activeFlag,statusValues,permission,source,scope,voiceVocabulary}){
  const states=activeFlag?['active','inactive']:statusValues;
  const status=states?{status:{type:'string',enum:['all',...states]}}:{};
  return readContract({
-  id,module_id,label,permission,source,scope,version:2,countOnlySummary:true,
+  id,module_id,label,permission,source,scope,version:2,countOnlySummary:true,voiceVocabulary,
   description:'Count or list '+label+' in the authorized directory. Supply an exact name'+(code?' or business code':'')+' if desired.'+
    (activeFlag?' Active and inactive filter the same activity flag used by the Admin directory.':'')+
    ' Counts represent directory entries. A count is independent of the size of the page.',
