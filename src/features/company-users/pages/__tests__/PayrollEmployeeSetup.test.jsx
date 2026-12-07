@@ -1,11 +1,12 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-const mocks=vi.hoisted(()=>({ readStatutorySetup:vi.fn(),confirmStatutorySetup:vi.fn(),adjustRecurring:vi.fn(),readLindungSetup:vi.fn(),previewLindungSetup:vi.fn() }));
+const mocks=vi.hoisted(()=>({ readStatutorySetup:vi.fn(),confirmStatutorySetup:vi.fn(),adjustRecurring:vi.fn(),readDeductionAuthorizations:vi.fn(),readLindungSetup:vi.fn(),previewLindungSetup:vi.fn() }));
 vi.mock('../../../../services/payrollService.js',()=>({ payrollService:mocks }));
 import StatutorySetup, { statutorySchemeLabel, statutorySetupHelp } from '../PayrollStatutorySetup.jsx';
 import Components, { componentTimeline } from '../PayrollEmployeeComponents.jsx';
 beforeEach(()=>{
   vi.clearAllMocks();
+  mocks.readDeductionAuthorizations.mockResolvedValue([]);
   mocks.previewLindungSetup.mockResolvedValue({valid:true,fields:[]});
   mocks.readLindungSetup.mockResolvedValue({employee:{},legal_entities:[],history:[],current:{status:"unresolved"},fingerprint:"lindung"});
   mocks.readStatutorySetup.mockResolvedValue({history:{applicability:[],categories:[]},applicability:{epf:false,socso:true,eis:true,pcb:false},schemes:{epf:{state:'not_applicable'},socso:{recommendation:'first_category_base'},eis:{recommendation:'standard'},pcb:{state:'not_applicable'}},next_effective_from:'2026-09-28',fingerprint:'trusted'});
@@ -149,6 +150,7 @@ it('assigns a configured recurring deduction with employer-specific authorizatio
   fireEvent.click(screen.getByRole('option',{name:'Salary Advance',exact:true}));
   fireEvent.change(screen.getByRole('spinbutton',{name:/Amount \(MYR\)/}),{target:{value:'50'}});
   fireEvent.change(screen.getByRole('textbox',{name:/^Reason/}),{target:{value:'Approved advance repayment'}});
+  await screen.findByText('Deduction authorization');
   const save = screen.getByRole('button',{name:'Save Change'});
   expect(save.disabled).toBe(true);
   fireEvent.change(screen.getByRole('textbox',{name:/Interest-free wage advance record/}),{target:{value:'QA-advance'}});
@@ -160,4 +162,23 @@ it('assigns a configured recurring deduction with employer-specific authorizatio
     reason:expect.stringContaining('"employer":"entity"'),
   })));
   expect(onSaved).toHaveBeenCalled();
+});
+
+it('reuses the valid saved recurring authorization on Change Amount', async () => {
+  mocks.readDeductionAuthorizations.mockResolvedValue([{id:'prior',reference:'QA-loan',limit:100}]);
+  mocks.adjustRecurring.mockResolvedValue('successor');
+  render(<Components date="2026-09-01" entityId="entity" profile={{id:'p',employee_name:'QA',recurring:[
+    {id:'prior',component_id:'loan',effective_from:'2026-08-01',is_active:true,amount:50}
+  ]}} components={[{id:'loan',name:'Staff Loan Repayment',code:'staff_loan_repayment',component_type:'deduction',
+    is_active:true,mid_period_policy:'next_full_period'}]} onClose={vi.fn()} onSaved={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button',{name:'View Staff Loan Repayment history'}));
+  fireEvent.click(screen.getByRole('button',{name:'Change Amount'}));
+  await screen.findByText('QA-loan');
+  expect(screen.queryByText('Deduction authorization')).toBeNull();
+  fireEvent.change(screen.getByRole('textbox',{name:/^Reason/}),{target:{value:'Updated instalment'}});
+  fireEvent.change(screen.getByRole('spinbutton',{name:/Amount/}),{target:{value:'75'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save Change'}));
+  await vi.waitFor(()=>expect(mocks.adjustRecurring).toHaveBeenCalledWith(expect.objectContaining({
+    authorizationId:'prior',amount:75,reason:'Updated instalment',
+  })));
 });

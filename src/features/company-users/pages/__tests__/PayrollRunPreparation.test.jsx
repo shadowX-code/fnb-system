@@ -2,13 +2,14 @@ import { payrollCapabilities } from "../payrollCapabilities.js";
 const allPayroll = payrollCapabilities(() => true);
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-const mocks = vi.hoisted(() => ({ readTime: vi.fn(), readRunEmployeeEvidence: vi.fn(), readPhStatutory: vi.fn().mockResolvedValue([]), readCalculation: vi.fn(), readStatutory: vi.fn(), readPcb: vi.fn(), readPreparation: vi.fn(), recalculateEmployee: vi.fn(), saveDraftAdjustment: vi.fn(), decideTime: vi.fn() }));
+const mocks = vi.hoisted(() => ({ readTime: vi.fn(), readRunEmployeeEvidence: vi.fn(), readPhStatutory: vi.fn().mockResolvedValue([]), readCalculation: vi.fn(), readStatutory: vi.fn(), readPcb: vi.fn(), readPreparation: vi.fn(), recalculateEmployee: vi.fn(), saveDraftAdjustment: vi.fn(), readDeductionAuthorizations: vi.fn(), decideTime: vi.fn() }));
 vi.mock("../../../../services/payrollService.js", () => ({ payrollService: mocks }));
 vi.mock("../../../../services/employeeService.js", () => ({ employeeService: { readBankInfo: async ids => ids.map(id => ({ id, bank_name: "" })) } }));
 import PayrollRunEmployeesPanel from "../PayrollRunEmployeesPanel.jsx";
 afterEach(cleanup);
 beforeEach(() => {
   mocks.readTime.mockResolvedValue([]);
+  mocks.readDeductionAuthorizations.mockResolvedValue([]);
   mocks.readCalculation.mockResolvedValue({ results: [], adjustments: [{ id: "line", employee_id: "employee", component_name: "Deduction", component_type: "deduction", amount: 50, reason: "Approved period adjustment" }] });
   mocks.readStatutory.mockResolvedValue({ results: [] });
   mocks.readPcb.mockResolvedValue({ results: [{ employee_id: "employee", applicable: false }] });
@@ -121,6 +122,7 @@ it("keeps earnings and deductions separate and requires deduction authority", as
   fireEvent.change(screen.getByRole("spinbutton",{name:/Amount \(RM\)/}),{target:{value:"20"}});
   fireEvent.change(screen.getByRole("textbox",{name:/^Reason/}),{target:{value:"Deduct agreed purchase balance"}});
   expect(add.disabled).toBe(true);
+  await screen.findByText("Deduction authorization");
   const references = {
     "Debt or charge reference": "QA purchase", "Employee written request reference": "QA request",
     "Labour Department written permission reference": "QA permission",
@@ -339,4 +341,27 @@ it("keeps confirmed absence separate from pending pricing and links only authori
  await screen.findByText("QA Employee");
  fireEvent.click(screen.getByRole("button",{name:"Review",exact:true}));
  expect(screen.queryByRole("link",{name:/Resolve People employment jurisdiction/})).toBeNull();
+});
+
+it("uses a single saved authorization with the three default fields", async () => {
+  const component = {id:"other",code:"other_authorized_deduction",name:"Other Authorized Deduction",component_type:"deduction",is_active:true,
+    epf_treatment:"excluded",socso_treatment:"excluded",eis_treatment:"excluded",pcb_treatment:"excluded"};
+  const generic = {...component,id:"recurring",code:"recurring_deduction",name:"Recurring Deduction",epf_treatment:"undetermined"};
+  mocks.readDeductionAuthorizations.mockResolvedValue([{id:"saved-proof",reference:"QA-Verified",limit:100}]);
+  render(<PayrollRunEmployeesPanel {...props} data={{...props.data,components:[component,generic]}} />);
+  await screen.findByText("QA Employee");
+  fireEvent.click(screen.getByRole("button",{name:"Review",exact:true}));
+  fireEvent.click(screen.getByRole("button",{name:"Add Deduction",exact:true}));
+  expect(screen.queryByText("Deduction authorization")).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:/Deduction Type/}));
+  expect(screen.queryByRole("option",{name:/Recurring Deduction/})).toBeNull();
+  fireEvent.click(screen.getByRole("option",{name:"Other Deduction",exact:true}));
+  await screen.findByText("QA-Verified");
+  expect(screen.queryByText("Deduction authorization")).toBeNull();
+  fireEvent.change(screen.getByRole("spinbutton",{name:/Amount/}),{target:{value:"65"}});
+  fireEvent.change(screen.getByRole("textbox",{name:/^Reason/}),{target:{value:"Agreed February instalment"}});
+  fireEvent.click(screen.getByRole("button",{name:"Add Deduction",exact:true}));
+  await waitFor(()=>expect(mocks.saveDraftAdjustment).toHaveBeenCalledWith(expect.objectContaining({
+    authorizationId:"saved-proof", reason:"Agreed February instalment", requestId:expect.any(String),
+  })));
 });

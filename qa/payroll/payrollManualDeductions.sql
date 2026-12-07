@@ -22,6 +22,13 @@ declare
   statutory jsonb;
   document jsonb;
   summary jsonb;
+  next_period uuid;
+  next_run uuid;
+  dated_source uuid;
+  reused uuid;
+  recurring_source uuid;
+  readback jsonb;
+  edit_request uuid:=gen_random_uuid();
   auth_base jsonb;
   advance_reason text;
   loan_reason text;
@@ -126,5 +133,52 @@ begin
   perform public.payroll_employee_recalculate(run,worker);
   statutory:=public.payroll_statutory_project(run,worker);
   assert (statutory->'issues') ? 'manual_deduction_hostel_limit' and statutory->>'net_pay' is null;
+
+  -- Edit the same recurring obligation without re-entering legacy evidence.
+  select id into strict recurring_source from public.payroll_recurring_component_versions
+  where profile_id=profile and component_id=loan_id and effective_from=date '2026-04-01';
+  readback:=public.payroll_deduction_authorizations(loan_id,null,null,null,profile,date '2026-05-01');
+  assert readback @> jsonb_build_array(jsonb_build_object('id',recurring_source,'limit',200));
+  reused:=public.payroll_recurring_adjust(profile,loan_id,date '2026-05-01',120,true,'QA installment change',recurring_source);
+  assert (select feedx_integrations.payroll_deduction_evidence(reason)->>'record' from public.payroll_recurring_component_versions where id=reused)='QA loan 1';
+
+  -- Only an explicit repeat authorization can be used on a separate wage period.
+  dated_source:=public.payroll_draft_adjustment_save(gen_random_uuid(),run,worker,'add',null,advance_id,100,
+    'Payroll deduction '||(auth_base||jsonb_build_object('record','QA installment','limit',250,'authorization_through','2026-06-30'))::text);
+  insert into public.payroll_periods(legal_entity_id,period_start,period_end)
+  values(entity,'2026-05-01','2026-05-31') returning id into next_period;
+  insert into public.payroll_runs(period_id,revision,status,foundation_only,reason,created_by_employee_id)
+  values(next_period,1,'draft',false,'QA repeat deduction',actor) returning id into next_run;
+  readback:=public.payroll_deduction_authorizations(advance_id,next_run,worker,null,null,null);
+  assert readback=jsonb_build_array(jsonb_build_object('id',dated_source,'reference','QA installment','limit',250));
+
+  begin
+    perform public.payroll_draft_adjustment_save(gen_random_uuid(),next_run,worker,'add',null,advance_id,251,'QA excessive amount',dated_source);
+    raise exception 'Reused authorization limit was bypassed';
+  exception when invalid_parameter_value then null; end;
+  reused:=public.payroll_draft_adjustment_save(edit_request,next_run,worker,'add',null,advance_id,125,'QA May installment',dated_source);
+  assert reused=edit_request;
+  assert public.payroll_draft_adjustment_save(edit_request,next_run,worker,'add',null,advance_id,125,'QA May installment',dated_source)=reused;
+  assert (select feedx_integrations.payroll_deduction_evidence(reason)->>'record' from public.payroll_run_component_adjustments where id=reused)='QA installment';
+
+  -- The original draft record remains usable for an edit, with exactly one successor on retry.
+  edit_request:=gen_random_uuid();
+  assert public.payroll_draft_adjustment_save(edit_request,next_run,worker,'edit',reused,advance_id,150,'QA updated May installment',reused)=edit_request;
+  assert public.payroll_draft_adjustment_save(edit_request,next_run,worker,'edit',reused,advance_id,150,'QA updated May installment',reused)=edit_request;
+  assert (select count(*) from public.payroll_run_component_adjustments where reverses_id=reused)=1;
+
+  assert public.payroll_deduction_authorizations(advance_id,null,null,null,profile,'2026-06-15')='[]'::jsonb;
+  perform set_config('request.jwt.claim.sub','',true);
+  begin
+    perform public.payroll_deduction_authorizations(advance_id,next_run,worker,null,null,null);
+    raise exception 'Unauthenticated saved authorization was disclosed';
+  exception when insufficient_privilege then null; end;
+  perform set_config('request.jwt.claim.sub',owner_auth,true);
+  perform public.payroll_draft_adjustment_save(gen_random_uuid(),run,worker,'remove',dated_source,null,null,'QA source withdrawn');
+  begin
+    perform public.payroll_draft_adjustment_save(gen_random_uuid(),next_run,worker,'add',null,advance_id,100,'QA outdated proof',dated_source);
+    raise exception 'Withdrawn saved authorization accepted';
+  exception when invalid_parameter_value then null; end;
+
 end
 $qa$;
