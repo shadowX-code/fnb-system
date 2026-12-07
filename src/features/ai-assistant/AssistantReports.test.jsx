@@ -99,3 +99,35 @@ it('exports the verified expense total and its grain without inventing transacti
  expect(report.sources[0].values[0].value).toMatch(/10,000\.00/);
  expect(JSON.stringify(reportRows(report,'Checked'))).toContain('Monthly totals only');
 });
+
+it('sends visible context once on Ask and keeps ordinary follow-ups in the private thread',async()=>{
+ const turns=[];
+ assistantCall.mockImplementation(async(action,args)=>{
+  if(action==='status')return {runtime:{ready:true,capabilities:[{kind:'READ',availability:'connected',related_module_ids:['equipment']}]}};
+  if(action==='session_new')return {session_id:'qa'};
+  if(action==='begin'){
+   expect(args.session_id).toBe('qa');
+   const seq=turns.length+1;
+   turns.push({...base,id:String(seq),seq,prompt:args.text,reply:'Answer '+seq});
+   return {turn_id:String(seq),state:'pending'};
+  }
+  if(action==='respond')return turns.at(-1);
+  if(action==='history')return {turns:[...turns],session_id:'qa'};
+  throw new Error(action);
+ });
+ render(<AnalyzeWithAI auth={auth} moduleId="equipment" context={{Source:'Equipment',Outlet:'Market'}} objective="What changed?"/>);
+ fireEvent.click(await screen.findByText('Analyze with AI'));
+ fireEvent.click(await screen.findByText('Send question'));
+ await screen.findByText('Answer 1');
+ fireEvent.change(screen.getByRole('textbox',{name:'Investigate a finding'}),{target:{value:'What else?'}});
+ fireEvent.click(screen.getByText('Continue investigation'));
+ await screen.findByText('Answer 2');
+ expect(turns.map(t=>t.prompt)).toEqual(['Source · Equipment | Outlet · Market\nWhat changed?','What else?']);
+ expect(screen.queryByText('Print / Export')).toBeNull();
+});
+it('hides contextual analysis when supplementary knowledge authority is denied',async()=>{
+ assistantCall.mockResolvedValue({runtime:{ready:true,capabilities:[{module_id:'docs',kind:'READ',availability:'connected',knowledge:{availability:'denied'}}]}});
+ render(<AnalyzeWithAI auth={auth} moduleId="docs" context={{Source:'Documents'}}/>);
+ await waitFor(()=>expect(assistantCall).toHaveBeenCalled());
+ expect(screen.queryByText('Analyze with AI')).toBeNull();
+});

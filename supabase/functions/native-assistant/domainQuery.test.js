@@ -91,7 +91,7 @@ test('discovery selects a unique owner-declared measure and preserves ambiguity,
 test('Voice supplier discovery follows the saved utterance and exposes only authorized scopes',async()=>{
  const id='96b39786-ae76-499c-a93a-9ba2374acbd3';
  const annual='read_purchase_comparison',monthly='read_purchase_records';
- const access={permissions:{'purchase_input.view':true,'purchase_comparison.view':true,'operating_expenses.view':true}};
+ const access={permissions:{'purchase_input.view':true,'purchase_comparison.view':true,'sales_input.view':true,'sales_channels.view':true,'suppliers.view':true,'tax_settings.view':true,'operating_expenses.view':true}};
  const config={enabled:true,capability_connections:{[monthly]:true,[annual]:false,read_operating_expenses:true}};
  const traces=[];
  let prompt='我想知道 French Corner 每个月的 supplier 采购';

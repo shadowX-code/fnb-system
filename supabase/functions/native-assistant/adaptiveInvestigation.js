@@ -45,8 +45,8 @@ export function investigationRead({operation,description,parameters,resource}){
   fields[key]={type,...options?{enum:options}:{},...items?{items:{type:items.type}}:{},
    ...(hint?{description:hint.slice(0,140)}:{})};
  }
- if(resource?.axes.length)fields.group_by={type:['array','null'],items:{type:'string',enum:resource.axes},
-  description:'For a breakdown or ranking by record count use one or two keys, list page 1. Limit '+resource.group_limit+' matches. Otherwise null.'};
+ if(resource?.axes.length)fields.group_by={type:['array','null'],minItems:1,maxItems:Math.min(2,resource.axes.length),items:{type:'string',enum:resource.axes},
+  description:'Only for counts by category. Use unique keys in list mode on page 1. Never group amounts or other modes. Limit '+resource.group_limit+' matches. Otherwise null.'};
  const compare=resource?.period?' Compare '+resource.period.measure+' via two reads with identical filters and equal, separate periods.':'';
  return {type:'function',name:operation,strict:true,description:description.slice(0,310)+compare,
   parameters:object({...stepFields,filters:object(fields)})};
@@ -60,7 +60,9 @@ export function normalizeDecision(name,input){
   return {...args,action:'discover',operation:'',arguments_json:''};
  }
  if(!sameKeys(input,object({...stepFields,filters:{}}))||!filters||typeof filters!=='object'||Array.isArray(filters))return null;
- return {...args,action:'read',operation:name,arguments_json:JSON.stringify(filters),search:'',page:1};
+ // Empty axes carry no grouping request. Keep nonempty invalid fields for dispatcher validation.
+ const normalized=Array.isArray(filters.group_by)&&!filters.group_by.length?{...filters,group_by:null}:filters;
+ return {...args,action:'read',operation:name,arguments_json:JSON.stringify(normalized),search:'',page:1};
 }
 const decisionSchema=object({...stepFields,action:text,search:text,page:id,operation:text,arguments_json:text});
 
@@ -75,7 +77,7 @@ export const investigationInstructions=
  'Choose checks from results. Verify requested metrics at their owner first. Follow major differences into supporting records and alternatives before explaining. '+
  'Use based_on for earlier evidence IDs. Historical IDs are negative, for selection only. Avoid repeats. '+
  'Cite current positive IDs. Compare compatible coverage only. Use canonical calculations. Counts and samples cannot prove absence, causality or totals outside scope. '+
- 'Cite document title, version and section. A rule is not proof of execution. For broad reviews seek independent sources and explicitly name unexamined areas. '+
+ 'Cite document title, version and section. Excerpts cannot prove compliance or absence elsewhere. For broad reviews seek independent sources and explicitly name unexamined areas. '+
  'Rank broad findings by verified impact and urgency. For follow-ups address the new question first. Quote short excerpts for qualitative findings and describe selection limits. '+
  'Max 3 short findings, 2 gaps, 1 next action. Each field a single line under 160 characters. No internal identifiers. Ask for unresolved scope.';
 

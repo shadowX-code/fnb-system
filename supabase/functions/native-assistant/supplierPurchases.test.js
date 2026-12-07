@@ -91,7 +91,7 @@ test('shared answer amount guard accepts recorded purchases and literal efficien
 
 test('Text renders a source-verified period series when proposed amounts are wrong or assigned to the wrong months',async()=>{
  const operation='read_purchase_comparison',owner=read(operation);
- const business=createBusinessDispatcher({config:{enabled:true,capability_connections:{[operation]:true}},access:{permissions:{[owner.permission]:true}}});
+ const business=createBusinessDispatcher({config:{enabled:true,capability_connections:{[operation]:true}},access:{permissions:{...Object.fromEntries((owner.retainedPermissions||[]).map(p=>[p,true])),[owner.permission]:true}}});
  const caller=scopedCaller({entries:[entry('one',1,500),entry('two',1,14),entry('zero',2,0,'second','Second'),entry('six',6,32)]});
  const args={...annual,month:'2026-01-01'};
  const e=await owner.execute(caller,args);
@@ -134,7 +134,7 @@ test('purchase entry and supplier-group page continuations retain their distinct
  const caller=scopedCaller({entries});
  const input=read('read_purchase_records'),comparison=read('read_purchase_comparison');
  const business=createBusinessDispatcher({caller,config:{capability_connections:{[input.id]:true,[comparison.id]:true}},
-  access:{permissions:{[input.permission]:true,[comparison.permission]:true}}});
+  access:{permissions:{[input.permission]:true,...Object.fromEntries((comparison.retainedPermissions||[]).map(p=>[p,true])),[comparison.permission]:true}}});
  for(const [owner,mode,size] of [[input,'list',20],[input,'supplier_totals',10],[comparison,'supplier_year',10]]){
   const request={mode,outlet_name:shop.name,month:'2026-01-01',page:1};
   const first=await owner.execute(caller,request);
@@ -169,7 +169,7 @@ test('saved Voice failure and correction replay through the authorized read, wit
  const id='260aeb0d-e6ab-40ed-a14a-df93bd29aa18';
  const owner=read('read_purchase_comparison');
  const config={enabled:true,capability_connections:{[owner.id]:true,read_purchase_records:true}};
- const access={admin:true,permissions:{[owner.permission]:true,'purchase_input.view':true}};
+ const access={admin:true,permissions:{...Object.fromEntries((owner.retainedPermissions||[]).map(p=>[p,true])),[owner.permission]:true,'purchase_input.view':true}};
  const amounts=[5859,4859,2888,555,888,900];
  const rows=amounts.map((amount,i)=>entry(String(i),i+1,amount));
  const context=[];
@@ -220,7 +220,7 @@ test('the interrupted v104 Voice sequence retains corrections and resumes across
  const base=scopedCaller({entries:rows,outlet:actual});
  const owner=read('read_purchase_comparison');
  const config={enabled:true,capability_connections:{[owner.id]:true}};
- const access={admin:true,permissions:{[owner.permission]:true}};
+ const access={admin:true,permissions:{...Object.fromEntries((owner.retainedPermissions||[]).map(p=>[p,true])),[owner.permission]:true}};
  const id='260aeb0d-e6ab-40ed-a14a-df93bd29aa18';
  const turns=[
   ['你帮我分析Franchise今年的采购情况。','cancelled'],
@@ -259,7 +259,7 @@ test('a correction retains the Restaurant master-data scope and never borrows an
  const owner=read('read_operating_expenses');
  const caller=scopedCaller({outlet:{id:a,name:'Example Shop',code:'EX'}});
  const business=createBusinessDispatcher({caller,config:{enabled:true,capability_connections:{[owner.id]:true}},
-  access:{permissions:{[owner.permission]:true}}});
+  access:{permissions:{...Object.fromEntries((owner.retainedPermissions||[]).map(p=>[p,true])),[owner.permission]:true}}});
  const turns=[{prompt:'Show the operating expenses for Wrong Shop in 2025.',state:'cancelled'},
   {prompt:'It is 2026, the year.',state:'completed',reply:'Wrong Shop in 2025'}];
  const history=async()=>({turns});
@@ -328,7 +328,7 @@ test('an unplanned ranking follow-up uses the shared verified answer instead of 
  const owner=read('read_purchase_comparison');
  const caller=scopedCaller();
  const config={enabled:true,capability_connections:{[owner.id]:true}};
- const business=createBusinessDispatcher({caller,config,access:{permissions:{[owner.permission]:true}}});
+ const business=createBusinessDispatcher({caller,config,access:{permissions:{...Object.fromEntries((owner.retainedPermissions||[]).map(p=>[p,true])),[owner.permission]:true}}});
  const prompt='那你看到哪一个 supplier，我们是跟他买最多货的。';
  const saved=await owner.execute(caller,annual);
  const committed=[];

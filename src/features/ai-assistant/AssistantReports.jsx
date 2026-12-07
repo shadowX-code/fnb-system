@@ -154,7 +154,7 @@ export default function AssistantReports({ userId, allowExport, context, exportM
       if (!current()) return;
       a.begin = null;
       if (!isAvailable(result)) throw new Error(result?.scope_withheld ? 'Access changed. This answer is unavailable.' : 'No answer was completed. Review the conversation in History.');
-      setBusy('Opening the saved version…');
+      setBusy(ask?'Opening the answer…':'Opening the saved version…');
       const page = await assistantCall('history',{session_id:id},a.controller.signal);
       if (!current()) return;
       setSession({...page,session_id:id});setSelected(a.turn_id);setQuestion('');
@@ -182,7 +182,7 @@ export default function AssistantReports({ userId, allowExport, context, exportM
       <div className="space-y-4 break-words text-sm text-text-primary">
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="btn-secondary" disabled={!!busy} onClick={()=>{setIndex(null);setSession(null);setSelected(null);setDraft(objective);setAsk(Boolean(context));admittedSession.current=null;setQuestion('');setError('');}}>{context?'New analysis':'New report'}</button>
-          <button type="button" className="btn-ghost" disabled={!!busy} onClick={()=>history()}><History size={15}/> Report history</button>
+          <button type="button" className="btn-ghost inline-flex items-center gap-2" disabled={!!busy} onClick={()=>history()}><History size={15}/> Report history</button>
           {session && onOpenThread && <button className="btn-ghost" disabled={!!busy} type="button" onClick={()=>run('Opening conversation…',async()=>{await onOpenThread(session.session_id);onClose();})}>Open conversation</button>}
         </div>
         {busy && <p role="status">{busy}</p>}
@@ -215,12 +215,12 @@ export default function AssistantReports({ userId, allowExport, context, exportM
         </form> : <>
           {versions.length>0 && <SelectField ariaLabel="Saved version" value={selected} disabled={!!busy}
             onChange={openVersion}
-            options={versions.toReversed().map(t=>({value:t.id,label:(isReport(t)?'Report':ask?'Question':'Follow-up')+' · Turn '+t.seq+' · '+reportTime(t)}))}/>}
+            options={versions.toReversed().map((t,i)=>({value:t.id,label:(isReport(t)?'Report':ask?'Question':'Follow-up')+' · '+(versions.length-i)+' · '+reportTime(t)}))}/>}
           {session.has_more && <button type="button" className="btn-ghost" disabled={!!busy} onClick={()=>load(session.session_id,true)}>Older versions</button>}
           {!report ? <p role="status">{turn?.scope_withheld?'Access changed. This version is unavailable.':'No completed report in these messages. Check the conversation in Assistant History.'}</p> :
             <article className="space-y-4">
-              <h3 className="text-base font-semibold">{report.objective}</h3>
-              <p role="status" className="rounded-lg border border-border p-3">{report.coverage} · Turn {turn.seq} · {reportTime(turn)}{!ask&&' · '+freshnessLabels[fresh]}</p>
+              <h3 className="whitespace-pre-line text-base font-semibold">{report.objective}</h3>
+              <p role="status" className="rounded-lg border border-border p-3">{report.coverage} · {ask?'Answer':'Saved'} · {reportTime(turn)}{!ask&&' · '+freshnessLabels[fresh]}</p>
               <div className="flex flex-wrap items-center gap-2">
                 {previousReport && isAvailable(previousReport) && <button type="button" className="btn-secondary" disabled={!!busy} onClick={()=>generate(previousReport.prompt)}><RefreshCw size={15}/> Regenerate</button>}
                 {!ask && allowExport && report.sources.length>0 && <button type="button" className="btn-secondary" disabled={!!busy||fresh==='checking'} onClick={preview}><Download size={15}/> Print / Export</button>}

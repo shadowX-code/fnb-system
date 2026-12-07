@@ -83,7 +83,12 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
   ms:'Siasatan mencapai had pelaksanaan. Semakan selebihnya belum selesai.',
  }[language];
  const outlets=missingOutlets.length>0&&{en:'No verified result for: ',zh:'尚未核实的门店：',ms:'Tiada hasil yang disahkan untuk: '}[language]+missingOutlets.join(', ')+'.';
- return [summary.length?claimLabel[language].partial:claimLabel[language].none,...highlights,...summary,...deltas,support,coverage,note,outlets,limit,why].filter(Boolean).join('\n');
+ const unavailable=!confirmed.length&&!why&&attempts.some(a=>a.operation==='find_business_queries'&&a.status==='unavailable')&&{
+  en:'No matching source was available to check with your current access. No records were verified. Try a narrower subject or specify the outlet and period.',
+  zh:'当前权限下未找到可核实的匹配来源。尚未核实任何记录。请缩小范围或指定门店和时间。',
+  ms:'Tiada sumber sepadan dapat disemak dengan akses semasa. Tiada rekod disahkan. Nyatakan skop, cawangan dan tempoh.',
+ }[language];
+ return [summary.length?claimLabel[language].partial:claimLabel[language].none,unavailable,...highlights,...summary,...deltas,support,coverage,note,outlets,limit,why].filter(Boolean).join('\n');
 }
 
 // Append only current-owner, permission-checked context. A limitation wins

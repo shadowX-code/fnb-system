@@ -192,8 +192,14 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    ...(confirmed.length>1&&(lean||!latest.at(-1)?.output?.includes('verified_comparisons'))?{verified_comparisons:business.analyze?.(confirmed)}:{})};
   // With no evidence there is no legal reference. Omit the field from
   // strict decoding and restore only the empty set before normal validation.
-  const choices=(targets.length&&offered.length?offered:[...offered,investigationTool]).map(tool=>{
+  const missedTwice=attempts.length>=2&&attempts.slice(-2).every(a=>a.operation==='find_business_queries'&&['unavailable','reused'].includes(a.status));
+  const choices=((targets.length||missedTwice)&&offered.length?offered:[...offered,investigationTool]).map(tool=>{
    const properties={...tool.parameters.properties};
+   // After an invalid grouping, offer the original source schema for a bounded recovery.
+   if(properties.filters?.properties?.group_by&&attempts.some(step=>step.operation===tool.name&&step.validation?.field==='group_by')){
+    const {group_by,...fields}=properties.filters.properties;
+    properties.filters={...properties.filters,properties:fields,required:Object.keys(fields)};
+   }
    if(resources){
     delete properties.objective;
     delete properties.question;
@@ -206,7 +212,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    (followUp?' Preserve verified scope unless explicitly changed.':'')+
    (availablePopulation.length?' Select distinct feasible domains before ranking. For broad evidence use summary with no grouping or guessed filters. Use sources for the requested subjects before supporting detail. State which sources limit coverage.':'')+
    (continuation?' Resume the outstanding goal. Prioritize unresolved checks. Verify any earlier fact again before citing it.':'')+
-   (confirmed.length?' Prioritize supporting records for the largest verified contribution. Stop repeating checks that already have a result.':'')+
+   (confirmed.length?' Follow the largest verified contribution. Change source or scope only for a remaining gap. Stop when covered. Do not repeat a total as an unfiltered list.':'')+
    (allowTools?' Decisions left: '+(limits.steps-attempts.length)+'.':' Conclude now. Qualify unfinished checks.');
   return {model:claim.model,instructions:guidance,input:[current,{role:'user',content:JSON.stringify(state)},...lean?[]:latest],
    max_output_tokens:remaining,store:false,text:investigationOutput,
@@ -325,7 +331,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    const remaining=max-(outputTokens??0);
    let allowTools=attempt<maxSteps&&(!investigation||remaining>investigationLimits.minimumFinalTokens&&
     investigation.record().read_attempts<limits.reads&&
-    !(attempts.length>=2&&attempts.slice(-2).every(a=>a.status==='reused')));
+    !(attempts.length>=2&&attempts.slice(-2).every(a=>a.status==='reused'))&&
+    !(attempts.length>=2&&attempts.slice(-2).every(a=>a.operation==='find_business_queries'&&['unavailable','reused'].includes(a.status))&&!confirmed.length&&!catalog.size));
    if(investigation&&!allowTools)stopReason='investigation_limit';
    if(investigation&&remaining<100)throw new AssistantError('investigation_limit',409);
    const body=boundedPayload(Math.max(32,remaining),allowTools);
