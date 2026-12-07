@@ -237,11 +237,21 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
      scopeConflict('outlet',{outlet_name:named.name,outlet_code:named.code});
    }
    if(fields.outlet_id&&(args.outlet_id||args.outlet_name)){
-    const outlet=await resolveOutlet(caller,args,signal);
+    const directory=await outletRows();
+    const named=namedOutlets(directory,wording);
+    const priorOutlets=!named.length&&sameEntity&&!correction?(await prior())?.outlets||[]:[];
+    const expected=named.length?named:priorOutlets.filter(row=>directory.some(value=>value.id===row.id));
+    const expectedName=expected.length===1?{outlet_name:expected[0].name,outlet_code:expected[0].code}:{};
+    let outlet;
+    try{outlet=await resolveOutlet(caller,args,signal);}
+    catch(error){
+     if(expected.length===1&&['entity_ambiguous','entity_unresolved'].includes(error.code))scopeConflict('outlet',expectedName);
+     throw error;
+    }
+    if(!outlet&&expected.length===1)scopeConflict('outlet',expectedName);
     if(!outlet)throw new AssistantError('entity_unresolved',409);
-    const named=namedOutlets(await outletRows(),wording);
-    if(args.outlet_id&&args.outlet_id!==outlet.id||named.length&&!named.some(row=>row.id===outlet.id))
-     scopeConflict('outlet',named.length===1?{outlet_name:named[0].name}:{});
+    if(args.outlet_id&&args.outlet_id!==outlet.id||expected.length&&!expected.some(row=>row.id===outlet.id))
+     scopeConflict('outlet',expectedName);
     result.outlet_id=outlet.id;
     if(supports(fields,'outlet_name'))result.outlet_name=null;
     else delete result.outlet_name;
