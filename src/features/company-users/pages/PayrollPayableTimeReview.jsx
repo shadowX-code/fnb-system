@@ -6,6 +6,7 @@ import DataTable from '../../../components/tables/DataTable.jsx';
 import SelectField from '../../../components/forms/SelectField.jsx';
 import Badge from '../../../components/ui/Badge.jsx';
 import { payrollTimeNeedsReview } from './payrollRunPresentation.js';
+import PayrollPhStatutory from './PayrollPhStatutory.jsx';
 import { DecisionModal, LatestPublishedRoster, publishedRosterLabel, timeReviewEvidence, timeTreatment } from './PayrollTimeExceptionsTab.jsx';
 
 const hours = value => value == null ? '—' : `${(Number(value) / 60).toFixed(2)} h`;
@@ -26,8 +27,9 @@ const differences = {
   extra_time: 'Extra time / OT candidate',
 };
 
-export default function PayrollPayableTimeReview({ employee, month, canManage, canViewLeave = false, frozen = false, onClose, onDecisionSaved, onOpenSynchronization, onReloadEvidence, runId }) {
+export default function PayrollPayableTimeReview({ employee, month, canManage, canTreatPh, canViewLeave = false, frozen = false, onClose, onDecisionSaved, onPhSaved, onOpenSynchronization, onReloadEvidence, runId }) {
   const [decisionDate, setDecisionDate] = useState(null);
+  const [phDate, setPhDate] = useState(null);
   const [correcting, setCorrecting] = useState(false);
   const [queue, setQueue] = useState([]);
   const [latestRows, setLatestRows] = useState(null);
@@ -37,17 +39,21 @@ export default function PayrollPayableTimeReview({ employee, month, canManage, c
   const [dateDirection, setDateDirection] = useState('asc');
   const toggleDateDirection = () => setDateDirection(direction => direction === 'asc' ? 'desc' : 'asc');
   const isUnsynchronized = row => row.review_state?.state === 'unreconciled';
+  const isPh = row => row.review_state?.state === 'ph_review';
+  const needsReview = row => payrollTimeNeedsReview(row)
+    || (isPh(row) && (row.source_state?.updated || row.status === 'review_required'));
   const rows = latestRows || employee.time;
-  const exceptions = rows.filter(payrollTimeNeedsReview);
+  const exceptions = rows.filter(needsReview);
   const syncRows = exceptions.filter(isUnsynchronized);
-  const canReview = row => !isUnsynchronized(row) && !evidenceOnly(row) && !needsEmployerCorrection(row);
+  const canReview = row => !isPh(row) && !isUnsynchronized(row) && !evidenceOnly(row) && !needsEmployerCorrection(row);
   const actionable = exceptions.filter(canReview).sort((a, b) => a.work_date.localeCompare(b.work_date));
   const workflowStatus = row => isUnsynchronized(row) ? 'Needs Sync'
     : row.review_state?.state === 'pay_setup_required' ? 'Pay Setup Required'
-    : row.review_state?.state === 'ph_review' && evidenceOnly(row) ? 'PH Review'
+    : isPh(row) && needsReview(row) ? 'Needs Review'
+    : isPh(row) && evidenceOnly(row) ? 'PH Review'
     : row.review_state?.state === 'no_work_recorded' ? 'No work recorded'
     : row.review_state?.state === 'scheduled_only' ? 'Roster only'
-    : payrollTimeNeedsReview(row) ? 'Needs Review'
+    : needsReview(row) ? 'Needs Review'
     : ['approved_auto', 'approved_manual'].includes(row.status) ? 'Approved'
     : row.review_state?.automatic ? 'Resolved automatically' : human(row.status);
   const reasons = row => [
@@ -64,7 +70,7 @@ export default function PayrollPayableTimeReview({ employee, month, canManage, c
     Approved: matchingRows.filter(row => workflowStatus(row) === 'Approved'),
     'Needs Sync': matchingRows.filter(row => workflowStatus(row) === 'Needs Sync'),
   };
-  const priority = row => isUnsynchronized(row) ? 1 : payrollTimeNeedsReview(row) ? 0 : 2;
+  const priority = row => isUnsynchronized(row) ? 1 : needsReview(row) ? 0 : 2;
   const visibleRows = [...groups[filter]].sort((a, b) =>
     priority(a) - priority(b) || (dateDirection === 'asc' ? 1 : -1) * a.work_date.localeCompare(b.work_date));
   const startReview = row => {
@@ -128,13 +134,16 @@ export default function PayrollPayableTimeReview({ employee, month, canManage, c
       const [first, second, ...more] = reasons(row);
       return first ? <div>{first}{second && <small className="block text-text-secondary">{second}{more.length > 0 && ` +${more.length}`}</small>}</div> : '—';
     } },
-    { key: 'status', header: 'Status', render: row => <Badge tone={row.review_state?.state === 'pay_setup_required' || payrollTimeNeedsReview(row) || isUnsynchronized(row) ? 'warning' : evidenceOnly(row) ? 'neutral' : 'success'}>
+    { key: 'status', header: 'Status', render: row => <Badge tone={row.review_state?.state === 'pay_setup_required' || needsReview(row) ? 'warning' : evidenceOnly(row) ? 'neutral' : 'success'}>
       {workflowStatus(row)}
     </Badge> },
     { key: 'action', header: 'Action', render: row => {
-      if (row.review_state?.state === 'ph_review') return <span className="text-text-secondary">PH review separate</span>;
-      if (evidenceOnly(row)) return '—';
       if (needsEmployerCorrection(row)) return <span className="text-text-secondary">Payroll correction required</span>;
+      if (isPh(row)) return !frozen && canTreatPh
+        ? <button type="button" className="btn-secondary btn-sm min-h-11 md:min-h-0" onClick={() => setPhDate(row.work_date)}>
+          {row.source_state?.updated ? 'Reconcile & Review PH' : 'Review PH'}
+        </button> : '—';
+      if (evidenceOnly(row)) return '—';
       if (isUnsynchronized(row)) return onOpenSynchronization && !frozen
         ? <button type="button" className="btn-secondary btn-sm min-h-11 whitespace-nowrap md:min-h-0" onClick={onOpenSynchronization}>Evidence Sync</button> : '—';
       if (!canDecide) return '—';
@@ -193,6 +202,7 @@ export default function PayrollPayableTimeReview({ employee, month, canManage, c
     </div>;
   };
   const decision = rows.find(row => row.work_date === decisionDate && canReview(row));
+  const phRow = rows.find(row => row.work_date === phDate);
   const index = queue.indexOf(decisionDate);
   const advance = (updated, savedDate) => {
     const unresolved = updated.filter(row => payrollTimeNeedsReview(row) && canReview(row)).sort((a, b) => a.work_date.localeCompare(b.work_date));
@@ -202,6 +212,12 @@ export default function PayrollPayableTimeReview({ employee, month, canManage, c
       setDecisionDate(next.work_date);
     } else onClose();
   };
+  if (phRow && canTreatPh && !frozen) return <PayrollPhStatutory runId={runId} employeeId={employee.id}
+    canManage canReviewTime={canManage} timeRow={phRow} onClose={() => setPhDate(null)}
+    onTimeReconciled={async result => {
+      const updated = await onDecisionSaved(result);
+      setLatestRows(updated);
+    }} onChanged={onPhSaved} />;
   if (decision && canManage && !frozen) return <DecisionModal key={decision.id} row={decision} runId={runId} correction={correcting}
     progress={correcting ? "Correct reviewed payable time" : `${index + 1} of ${queue.length} exceptions`}
     saveLabel={correcting ? 'Save Correction' : actionable.some(row => row.work_date !== decisionDate) ? 'Save & Next' : 'Save & Finish'}
