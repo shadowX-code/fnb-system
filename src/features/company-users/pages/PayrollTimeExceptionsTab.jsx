@@ -15,13 +15,14 @@ export function publishedRosterLabel(roster) {
   return roster.entry_type ? titleCase(roster.entry_type) : "No roster entry";
 }
 
-export function LatestPublishedRoster({ roster }) {
+export function LatestPublishedRoster({ roster, forProposal = false }) {
   if (!roster) return null;
   const schedule = publishedRosterLabel(roster);
   return <small className="mt-1 block text-text-secondary">
     <strong>Latest published roster · Rev {roster.revision}</strong><br />
     {schedule}{roster.entry_type === "working" && roster.break_minutes != null && ` · ${roster.break_minutes}m unpaid break`}<br />
-    For comparison. Existing payable-time decisions are preserved.
+    {forProposal ? 'Used for the current proposal. Existing decisions are preserved.'
+      : 'For comparison. Existing payable-time decisions are preserved.'}
   </small>;
 }
 
@@ -32,6 +33,17 @@ export function timeTreatment(row) {
   if (['approved_manual', 'non_payable'].includes(row.status) && Number(row.approved_minutes) === 0)
     return 'Non Payable · Unpaid absence';
   return 'Non Payable';
+}
+
+const currentTimeFields = new Set(['attendance_id', 'clock_in_at', 'clock_out_at', 'actual_minutes', 'leave_id', 'leave_type', 'holiday_id']);
+
+export function timeReviewEvidence(row, sourceState = row.source_state) {
+  const saved = {...row.evidence, actual_minutes: row.actual_minutes, scheduled_minutes: row.scheduled_minutes};
+  if (!sourceState?.current_roster_proposal) return saved;
+  const changes = Object.fromEntries((sourceState.changes || [])
+    .filter(change => currentTimeFields.has(change.field))
+    .map(change => [change.field, change.after]));
+  return {...saved, ...sourceState.current_roster_proposal, ...changes};
 }
 
 export function sourceChanges(changes = []) {
@@ -46,6 +58,7 @@ export function sourceChanges(changes = []) {
   const result = policy ? [`Holiday: ${holiday(policy.before)} → ${holiday(policy.after)}`] : [];
   for (const c of changes) {
     if (['source_fingerprint', 'paid_holiday_policy'].includes(c.field) || (policy && c.field === 'holiday_id')) continue;
+    if (c.before == null && c.after == null) continue;
     result.push(`${labels[c.field] || titleCase(c.field)}: ${value(c.field, c.before)} → ${value(c.field, c.after)}`);
   }
   if (policy) result.push('Published holiday calendar/policy evidence updated');
@@ -55,6 +68,9 @@ export function sourceChanges(changes = []) {
 export function DecisionModal({ row, onClose, onSaved, progress, saveLabel = 'Record Decision', onPrevious, onNext, onReconciled, runId, correction = false }) {
   const evidence = row.evidence || {};
   const [sourceState, setSourceState] = useState(row.source_state);
+  const current = sourceState?.current_roster_proposal;
+  const attendance = timeReviewEvidence(row, sourceState);
+  const clocksChanged = current && (evidence.clock_in_at !== attendance.clock_in_at || evidence.clock_out_at !== attendance.clock_out_at);
   const hasProposal = row.proposed_minutes != null;
   const rosterClassification = evidence.classification || row.classification;
   const rosterAvailable = row.issue_codes?.some(code => ['missing_punch', 'missing_clock_in', 'missing_clock_out'].includes(code))
@@ -135,12 +151,18 @@ export function DecisionModal({ row, onClose, onSaved, progress, saveLabel = 'Re
       {reviewed && <p role="status">Decision already recorded · {duration(row.approved_minutes)} · {timeTreatment(row)}</p>}
       {recorded && <p role="status">Decision recorded. Refresh the review to restore the latest payroll result; this will not submit another decision.</p>}
       <div className="grid gap-3 rounded-xl border border-border p-4 sm:grid-cols-2">
-        <div><strong>{row.latest_published_roster ? "Roster used for this review" : "Published Roster"}</strong><p>{evidence.roster_entry_type && evidence.roster_entry_type !== "working" ? titleCase(evidence.roster_entry_type) : `${time(evidence.scheduled_start_at)} – ${time(evidence.scheduled_end_at)} · ${evidence.roster_break_minutes ?? "—"}m unpaid break`}</p><small className="text-text-muted">Entry {evidence.roster_entry_id || "None"}</small><LatestPublishedRoster roster={row.latest_published_roster} /></div>
-        <div><strong>Attendance</strong><p>{time(evidence.clock_in_at)} – {time(evidence.clock_out_at)} · {duration(row.actual_minutes)}</p><small className="text-text-muted">Record {evidence.attendance_id || "None"}</small></div>
-        <div><strong>Leave / Holiday</strong><p>{titleCase(evidence.leave_type) || "No approved leave"} · {evidence.holiday_id ? "Public holiday" : "No matching public holiday"}</p></div>
-        <div><strong>Proposed Payable</strong><p>{duration(row.proposed_minutes)} · extra candidate {duration(evidence.extra_candidate_minutes)}</p></div>
+        <div><strong>{current ? "Roster in saved review" : row.latest_published_roster ? "Roster used for this review" : "Published Roster"}</strong><p>{evidence.roster_entry_type && evidence.roster_entry_type !== "working" ? titleCase(evidence.roster_entry_type) : `${time(evidence.scheduled_start_at)} – ${time(evidence.scheduled_end_at)} · ${evidence.roster_break_minutes ?? "—"}m unpaid break`}</p><small className="text-text-muted">Entry {evidence.roster_entry_id || "None"}</small><LatestPublishedRoster roster={row.latest_published_roster} forProposal={!!current} /></div>
+        <div><strong>{current ? 'Current attendance' : 'Attendance'}</strong>
+          <p>{time(attendance.clock_in_at)} – {time(attendance.clock_out_at)} · {duration(attendance.actual_minutes)}</p>
+          <small className="text-text-muted">Record {attendance.attendance_id || "None"}</small>
+          {clocksChanged && <p className="mt-1 text-text-secondary">Clocks in saved review · {time(evidence.clock_in_at)} – {time(evidence.clock_out_at)}</p>}
+        </div>
+        <div><strong>Leave / Holiday</strong><p>{titleCase(attendance.leave_type) || "No approved leave"} · {attendance.holiday_id ? "Public holiday" : "No matching public holiday"}</p></div>
+        <div><strong>{current ? 'Current proposed payable' : 'Proposed Payable'}</strong><p>{current
+          ? `${duration(current.proposed_minutes)} · extra candidate ${duration(current.extra_candidate_minutes)}`
+          : `${duration(row.proposed_minutes)} · extra candidate ${duration(evidence.extra_candidate_minutes)}`}</p></div>
       </div>
-      <div><strong>Issues requiring review</strong><p className="text-text-secondary">{row.issue_codes?.map(titleCase).join(" · ") || "—"}</p></div>
+      <div><strong>Issues requiring review</strong><p className="text-text-secondary">{(current?.issue_codes || row.issue_codes)?.map(titleCase).join(" · ") || "—"}</p></div>
       <fieldset disabled={sourceState?.updated || busy || recorded || !!pendingIntent || !editing} className="grid gap-3 sm:grid-cols-2">
         <SelectField label="Decision" value={action} onChange={chooseAction} options={[
           ...(hasProposal ? [{ value: "approve", label: "Approve proposed time" }] : []), ...(rosterAvailable ? [{ value: "roster", label: "Approve Roster Hours" }] : []), { value: "adjust", label: "Adjust Payable Time" }, { value: "reject", label: "Reject / Non-payable" },

@@ -330,3 +330,43 @@ it.each([
   expect(screen.getByText('Roster used for Payroll review')).toBeTruthy();
   expect(screen.getAllByText('10:00 – 18:00 · 60m unpaid break').length).toBeGreaterThan(0);
 });
+
+it('shows the current roster proposal alongside saved evidence before reconciliation', () => {
+  const changed = {
+    ...row, work_date: '2026-11-03', proposed_minutes: 246,
+    evidence: {...row.evidence, roster_entry_type: 'working', scheduled_start_at: '2026-11-03T00:00:00Z',
+      scheduled_end_at: '2026-11-03T09:00:00Z'},
+    latest_published_roster: {revision: 5, entry_type: 'working', start_time: '08:30', end_time: '14:00', break_minutes: 0},
+    source_state: {updated: true, fingerprint: 'live', current_roster_proposal: {
+      proposed_minutes: 300, extra_candidate_minutes: 5, classification: 'regular', issue_codes: ['late_arrival'],
+    }},
+  };
+  render(<PayrollPayableTimeReview employee={{...employee,time:[changed]}} month="2026-11" canManage onClose={vi.fn()} />);
+  expect(screen.queryByText('Early departure')).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: 'Show details for 2026-11-03'}));
+  expect(screen.getByText('Roster in saved review')).toBeTruthy();
+  expect(screen.getByText('08:00 – 17:00 · 60m unpaid break')).toBeTruthy();
+  expect(screen.getByText('Current proposal 5.00 h · Regular')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: 'Review source changes'}));
+  expect(screen.getByText('5h 00m · extra candidate 0h 05m')).toBeTruthy();
+  expect(screen.getByRole('button', {name: 'Reconcile & Review'})).toBeTruthy();
+  expect(screen.queryByRole('button', {name: 'Save & Next'})).toBeNull();
+});
+
+it('keeps missing current clocks distinct from clocks retained in the saved review', () => {
+  const replaced = {...row, status:'approved_manual', approved_minutes:300,
+    source_state:{updated:true, fingerprint:'live', current_roster_proposal:{
+      scheduled_minutes:300, proposed_minutes:null, issue_codes:['missing_punch'],
+    }, changes:[
+      {field:'clock_in_at', after:null}, {field:'clock_out_at', after:null}, {field:'actual_minutes', after:null},
+    ]}};
+  render(<PayrollPayableTimeReview employee={{...employee,time:[replaced]}} month="2026-09" canManage onClose={vi.fn()} />);
+  const expansion = screen.getByRole('button',{name:'Show details for 2026-09-25'});
+  expect(within(expansion.closest('tr')).getByRole('cell',{name:'— – —'})).toBeTruthy();
+  expect(within(expansion.closest('tr')).getByRole('cell',{name:'5.00 h'})).toBeTruthy();
+  fireEvent.click(expansion);
+  expect(screen.getByText('Clocks in saved review · 09:30 – 17:00')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Review source changes'}));
+  expect(screen.getByText('Current attendance')).toBeTruthy();
+  expect(screen.getByText('Clocks in saved review · 09:30 – 17:00')).toBeTruthy();
+});
