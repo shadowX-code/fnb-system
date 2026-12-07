@@ -264,7 +264,7 @@
     "docs/domains/crew-team-review.md": "9b89b2518dc50391b4cae037f8ab23dca00f8b837483ba95d01a6ec4b719ae3e",
     "docs/domains/crew-workforce.md": "8672d46276bb2ca2a3b03be2c85c148bba9f00efeb93e678a0ec348314cc9610",
     "docs/domains/factory-agent-programme.md": "6bae6b069ead869dce4d2be0833287ff01a31f5d1717f4183908954d0b8a8772",
-    "docs/domains/factory-master-data.md": "58cacfc41f573c23b0f0678224b3d519aa2b334e0c461ae77b26e32b2927d85d",
+    "docs/domains/factory-master-data.md": "7f3a4e094d36590299e89f0ff84eaf515f844be241c85bb7176e03a47a4862ff",
     "docs/domains/factory-product-feedback.md": "60f3a22efdb4087b8fc788e6609fdd73079a9536d40642a72f558882d330fcff",
     "docs/domains/factory-production.md": "d015b4f37dab37b64f0c98b701104b911f02d06dbb68fc6af387c8053ee532fd",
     "docs/domains/factory-warehouse.md": "d6c7528c01fadec51acac6b2a758c35d006be306df6a1101bad682c88b0f1d84",
@@ -338,7 +338,7 @@
     "src/features/factory/pages/FactoryInternalTransferPage.jsx": "e085fe5f1c3a9a486cf29f8a20f3c39249f1f88f306e32573d396ee1ea4cbae2",
     "src/features/factory/pages/FactoryJobOrdersPage.jsx": "cb7631965c0aadf0e473d9985b2946e839e5c763dfe1720e98b825d845cf33c7",
     "src/features/factory/pages/FactoryLabelManagementPage.jsx": "f2243136894a31fa6783c01597c6324e44cae4efcfa8c150261a03a2308d85f9",
-    "src/features/factory/pages/FactoryMestiCalibrationPage.jsx": "4e9baa470cccdfc0ee3c6977a0107ec86645a4545267a272944352b0e9b5e7b2",
+    "src/features/factory/pages/FactoryMestiCalibrationPage.jsx": "2ca2481470f77a4e67e430fbc8a42d69f3a726b3af666fbff7f38f534d36b06d",
     "src/features/factory/pages/FactoryMestiCleaningPage.jsx": "41f32eb65e82d2dc4b44559cd0561283aa4277208ca1b418bea7cdcf588077de",
     "src/features/factory/pages/FactoryMestiEquipmentCleaningPage.jsx": "7f3b9e0ee5d9976933412879ef418cd60d46223e78359aab880cf35ad9222a3f",
     "src/features/factory/pages/FactoryMestiFinishedProductStorageControlPage.jsx": "bc4b540e538f7060d90322de67b6e56057d1b2a38d362b8dc203b71491725a3a",
@@ -460,7 +460,7 @@
     "src/services/externalAgentService.js": "fc502667858d40c46ed7bda56b3aec84e9b582ccd234207e0038c9e22285981d",
     "src/services/factoryLabelService.js": "33046b7b5034e0e7b19ab53140cd828b7f3997d782ec73e1569452e5ac5df7e1",
     "src/services/factoryRecipeDiagnostics.js": "6e5e0416a9e4fa57314426c2109f03b9f02abb8307384f52571813761bb3c5df",
-    "src/services/factoryService.js": "92504d625131eea9fa6142823051030e8c6d547493ae211092606a1e2fb73f64",
+    "src/services/factoryService.js": "7375fd7190770bfcd1a2f4d3e55d6e27bc4d23035722175f41143ac2dff3b138",
     "src/services/importService.js": "c5f32b7a070d9ead89de3e08eb5cd2bc8e12d91171b821bee31e7b412faba52b",
     "src/services/inventoryCompleteRead.js": "040185acb230d5eecd1e99e0d090c92ea36964c7813aea5383fdf1cd97c78bda",
     "src/services/inventoryLifecycleService.js": "a50fbd181d6d2738e41a4c7e01c278cc19695f3bd4650e28d97ef18c509b51d3",
@@ -1195,6 +1195,7 @@
     "supabase/migrations/20261206051112_payroll_employer_attribution_and_daily_evidence.sql": "68e18ead3d69b1cd1cc6c89dee784ed78123139c5951e607d0b9372141e51d68",
     "supabase/migrations/20261206132554_assistant_monthly_reviews.sql": "234d0970556745bbf62ecf3e7dc462fc1be81e1cc3b533d3d7250921afd7e1eb",
     "supabase/migrations/20261206153524_assistant_coverage_evidence.sql": "fb0a524d0cd52a69fd6f99ad3b75c148440feeb736cd6a9a8d021004901af91d",
-    "supabase/migrations/20261207114119_payroll_operator_deductions_unpaid_leave.sql": "949be51457801062baba46edb0e97204c741fc0de47a69d0747e0597a4152053"
+    "supabase/migrations/20261207114119_payroll_operator_deductions_unpaid_leave.sql": "949be51457801062baba46edb0e97204c741fc0de47a69d0747e0597a4152053",
+    "supabase/migrations/20261207144616_factory_mesti_calibration_workflow.sql": "00e80fe488d02eaa6fc5d74494bdab4cf4062957e5e73df9f455abfdf42ac202"
   }
 }
