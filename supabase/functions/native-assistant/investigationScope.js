@@ -8,7 +8,7 @@ const reference=/\b(?:same|that|those|there|these|them|it|continue|earlier|how a
 export const isScopeFollowUp=prompt=>reference.test(prompt||'');
 const populationPhrase=/\b(?:(?:company|business|organisation|organization|enterprise)[- ]wide|across (?:all |the |our )?(?:business|company|departments|organisation|organization|teams|functions)|(?:entire|whole) (?:business|company|organisation|organization))\b|全公司/iu;
 export const companyScope=prompt=>populationPhrase.test(prompt);
-const allOutlets=/\b(?:all|every|across)\s+(?:authorized\s+|my\s+|the\s+)*(?:outlets|branches)\b|所有门店|所有門店|semua cawangan/iu;
+const allOutlets=/\b(?:all|every|across)\s+(?:authorized\s+|my\s+|the\s+)*(?:outlets|branches)\b|(?:所有|全[部體体])(?:获授权|獲授權)?(?:门店|門店|分店)|semua cawangan/iu;
 const relative=/\b(?:this|current|last|previous) (?:calendar )?(?:month|year)\b|\bbulan (?:ini|lepas)\b|\btahun (?:ini|lepas)\b|本月|上[个個]?月|[这這][个個]?月|[这這][个個]?年|今年|去年|本年|上年/giu;
 const monthNames='january|januari|jan|february|februari|feb|march|mac|mar|april|apr|may|mei|june|jun|july|julai|jul|august|ogos|aug|september|sept|sep|october|oktober|oct|november|nov|december|disember|dec';
 const months=Object.fromEntries(['jan januari','feb februari','mar mac','apr','may mei','jun','jul','aug ogo','sep','oct okt','nov','dec dis'].flatMap((names,i)=>names.split(' ').map(name=>[name,i+1])));
@@ -335,6 +335,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     else delete result.outlet_name;
     resolved.outlet=outlet;
    }
+   if(fields.outlet_id&&!supports(fields,'outlet_name')&&result.outlet_name===null)delete result.outlet_name;
    if(fields.brand_id||fields.organization_id){
     const directory=await brandContext();
     const brands=namedBrands(directory.brands,wording);
@@ -433,7 +434,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
      result.outlet_name&&whole(text,result.outlet_name)||result.outlet_id&&whole(text,result.outlet_id);
     const optionalPopulation=adaptive&&operation.populationSummary&&!named.length&&properties.outlet_id.type.includes('null')&&
      (freshPopulation||!follow&&!result.outlet_name&&!result.outlet_id&&!retained?.outlets.length);
-    const population=optionalPopulation||allOutlets.test(text)||adaptive&&companyScope(text)||adaptive&&/\b(?:which (?:outlets|branches)|outlet performance|company[- ]wide|the company|our company|whole business|entire business|all locations|all sites)\b|全公司|所有分店/iu.test(text);
+    const population=optionalPopulation||allOutlets.test(text)||adaptive&&companyScope(text)||adaptive&&/\b(?:which (?:outlets|branches)|outlet performance|company[- ]wide|the company|our company|whole business|entire business|all locations|all sites)\b|全公司|所有分店|(?:哪[个個家間间]|哪些)(?:[^。？！?]{0,8})(?:门店|門店|分店)/iu.test(text);
     if(population&&!named.length&&proposed&&adaptive&&result.measure!=='outlet_review'&&
      currentEvidence.some(item=>item.by_outlet?.some(row=>row.outlet?.id===proposed.id&&row.status==='complete'))){
      result.outlet_id=proposed.id;

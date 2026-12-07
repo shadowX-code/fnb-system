@@ -134,7 +134,7 @@ export function businessReplyLanguage(prompt){
 // Concepts, capability questions and references to prior replies need no live measurement.
 export function asksForMeasure(prompt){
  const conceptual=/\b(?:how (?:do|does|is|are|to)\b[^?!.]{0,100}\b(?:calculat\w*|defin\w*|work|access)|what (?:does|is meant by)\b[^?!.]{0,100}\bmean|definition of|can (?:you|i) access|(?:we|i|you) (?:previously |just )?(?:asked|said|mentioned)|(?:apa maksud|cara (?:kira|mengira)))\b|是什么意思|是什麼意思|如何计算|如何計算|怎么算|怎麼算|之前.{0,8}(?:提到|问过|問過)/iu;
- return !conceptual.test(prompt)&&/\b(?:how (?:many|much)|number of|counts?|totals?|headcount|balances?|amounts?|quantity|quantities|highest|lowest|rank(?:ing)?|berapa(?:kah)?|bilangan|jumlah|baki|tertinggi|terendah)\b|多少|总[共数額额量計计]|總[共數額量計]|数量|數量|余[额額量]|餘[額量]|最高|最低/iu.test(prompt);
+ return !conceptual.test(prompt)&&/\b(?:how (?:many|much)|number of|counts?|totals?|headcount|balances?|amounts?|quantity|quantities|highest|lowest|rank(?:ing)?|berapa(?:kah)?|bilangan|jumlah|baki|tertinggi|terendah)\b|多少|总[共数額额量計计]|總[共數額量計]|数量|數量|余[额額量]|餘[額量]|最高|最低|排名|(?:赚|賺|亏|虧)最多|最(?:赚|賺)[钱錢]/iu.test(prompt);
 }
 export function unverifiedReadReply(prompt){
  return {en:'I couldn’t verify the figures from the current records.',zh:'我还没有从当前记录中核实这些数据。',ms:'Saya belum dapat mengesahkan angka daripada rekod semasa.'}[businessReplyLanguage(prompt)];

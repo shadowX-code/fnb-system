@@ -100,6 +100,14 @@ test('spoken resource names and multilingual business measures discover the same
   assert(found.operations[0].parameters.properties.measure.enum.includes('yearly_outlet_review'));
   assert(found.operations[0].semantics.metrics.annual_management_ebitda);
  }
+ const id='96b39786-ae76-499c-a93a-9ba2374acbd3';
+ const saved=await dispatch({action:'realtime_tool',provider:'openai',request_id:id,session_id:id,turn_id:id,
+  operation:'find_business_queries',arguments:{search:'门店 财务表 包含 盈亏 排行 收益',page:1}},
+  {access,adaptiveInvestigation:true,protectEvidence:true,get:()=>undefined,reserveRealtime:async()=>{},
+   voiceHistory:()=>assert.fail('Discovery must not save evidence'),rpc:async action=>action==='history'?
+    {turns:[{request_id:id,voice_input_available:true,prompt:'帮我查看今年的门店，哪一个门店亏最多，哪一个是最赚钱。'}]}:{config}});
+ assert.equal(saved.preferred_operation,operation);
+ assert.equal(saved.not_business_evidence,true);
  access.permissions['reports.view']=false;
  const denied=createBusinessDispatcher({config,access});
  const result=await denied.execute('find_business_queries',{search:'Outlet P and L',page:1},{},{withOutcome:true});
