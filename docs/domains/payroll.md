@@ -639,30 +639,34 @@ The catalogue includes Salary Advance, Staff Loan Repayment, Hostel Deduction,
 Staff Purchase and Other Deduction. The seeded recurring policy starts
 with the next full eligible period.
 
-Recording a deduction requires the existing Payroll authority, verified dated
-Peninsular Malaysia or Labuan employment, a reason, employer-specific supporting
-references, an authorized monthly amount and reviewer attestation. Salary advances
-use an interest-free wage advance record. FeedX’s current rule for the other categories requires an employee written
-request and Labour Department permission. This is a conservative product rule.
-The lawful basis and documentary requirements under section 24 depend on the
-underlying charge and any employer-specific permit. Hostel charges also require
-a valid accommodation certificate and the authorized charge under the employment
-terms. The existing adjustment or recurring-version reason retains these
-references with the recorded actor and timestamp. Payroll staff verify the
-documents and outstanding obligations, including when a recurring deduction ends.
+Recording a deduction requires Payroll authority, verified dated Peninsular
+Malaysia or Labuan employment, a reason and evidence appropriate to its lawful
+basis. The compact form can reuse an eligible saved authorization or record
+genuine evidence in a short secondary dialog and save both together. Recurring
+assignments retain the effective date and require evidence covering the
+recurring amount. The authorized recorded amount acts as the reuse ceiling.
+The existing immutable adjustment or recurring version records the
+transaction reference, reviewer and timestamp automatically.
 
-The deduction form starts with type, amount and reason. For the same employee,
-legal employer and component, Payroll can reuse verified evidence for an
-existing draft deduction or an active recurring assignment. A separate
-deduction can reuse an original saved authorization only when the supporting
-documents explicitly cover repeat charges through the applicable wage period.
-Payroll rechecks the source, coverage and amount when saving. If a matching
-authorization is unavailable, the form shows a short blocker and directs the
-reviewer to Payroll to verify the lawful basis and obtain any required
-permission. These forms do not register new evidence. The recurring form also
-retains its effective date.
-The adjustment request or recurring version provides the internal transaction
-reference. Supporting document references come from the authorization evidence.
+- Salary Advance covers documented interest-free wage advances under sections
+  22 and 24(2)(c). It uses the wage advance record without a permit or written request.
+- Staff Loan Repayment uses a written request for loans to registered
+  co-operative thrift and loan societies under section 24(3)(a). Other
+  supported loan paths use the section 24(4) evidence or a section 24(7) permit.
+- Staff Purchase uses the written employee request and prior written permission
+  under section 24(4)(d). Employer-provided hostel rental follows section
+  24(4)(e) and needs the accommodation certificate and applicable charge limit.
+- Other Deduction supports a verified employer-error wage overpayment under
+  section 24(2)(a) as a one-off deduction. The source payment must fall within the
+  previous three wage months and cannot be deducted twice. Other permit-based
+  charges use a purpose-specific section 24(7) permit and a written request
+  when that permit requires one.
+
+Payroll rechecks scope, evidence, coverage and amounts on save. Separate
+deductions can reuse original saved evidence only when the documents cover
+repeat charges through the applicable pay period. Legacy approvals retain
+their original interpretation. Statutory deductions and unsupported legal
+bases use their own authorities.
 
 Manual components affect Net Pay only. Attendance, Leave and statutory
 deductions retain their own authorities. Reused debt or charge references

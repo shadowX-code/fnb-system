@@ -124,10 +124,26 @@ it("keeps earnings and deductions separate and requires deduction authority", as
   fireEvent.change(screen.getByRole("spinbutton",{name:/Amount \(RM\)/}),{target:{value:"20"}});
   fireEvent.change(screen.getByRole("textbox",{name:/^Reason/}),{target:{value:"Deduct agreed purchase balance"}});
   expect(add.disabled).toBe(true);
-  await screen.findByText(/No eligible authorization on file/);
+  await screen.findByText(/No eligible evidence on file/);
   expect(screen.queryByRole("group",{name:"Deduction authorization"})).toBeNull();
   expect(add.disabled).toBe(true);
   expect(mocks.saveDraftAdjustment).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Record supporting evidence"}));
+  fireEvent.click(screen.getByRole("button",{name:/Lawful basis/}));
+  fireEvent.click(screen.getByRole("option",{name:"Director General permit for this deduction"}));
+  fireEvent.change(screen.getByRole("textbox",{name:/Charge or obligation reference/}),{target:{value:"QA charge"}});
+  fireEvent.click(screen.getByRole("button",{name:/Does the permit require/}));
+  fireEvent.click(screen.getByRole("option",{name:"No",exact:true}));
+  fireEvent.click(screen.getByRole("checkbox"));
+  const useEvidence=screen.getByRole("button",{name:"Use this evidence"});
+  expect(useEvidence.disabled).toBe(true);
+  fireEvent.change(screen.getByRole("textbox",{name:/Prior Labour Department permission/}),{target:{value:"QA permit"}});
+  fireEvent.click(useEvidence);
+  expect(add.disabled).toBe(false);
+  fireEvent.click(add);
+  await waitFor(()=>expect(mocks.saveDraftAdjustment).toHaveBeenCalledWith(expect.objectContaining({
+    amount:"20", reason:expect.stringContaining('"legal_basis":"director_general_permit"'),
+  })));
 });
 it("advances from committed day read-back without waiting for month projections", async () => {
   mocks.recalculateEmployee.mockClear();

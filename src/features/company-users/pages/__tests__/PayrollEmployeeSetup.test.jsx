@@ -139,7 +139,7 @@ describe('Payroll employee setup',()=>{
   await screen.findByText(/Historical confirmation:/);
  });
 
-it('blocks a first recurring deduction without expanding proof inputs', async () => {
+it('records a first recurring wage advance with its source and without a permit', async () => {
   mocks.adjustRecurring.mockResolvedValue('version');
   const onSaved = vi.fn();
   render(<Components date="2026-09-01" entityId="entity" profile={{id:'p',employee_name:'QA',recurring:[]}}
@@ -150,11 +150,19 @@ it('blocks a first recurring deduction without expanding proof inputs', async ()
   fireEvent.click(screen.getByRole('option',{name:'Salary Advance',exact:true}));
   fireEvent.change(screen.getByRole('spinbutton',{name:/Amount \(MYR\)/}),{target:{value:'50'}});
   fireEvent.change(screen.getByRole('textbox',{name:/^Reason/}),{target:{value:'Approved advance repayment'}});
-  await screen.findByText(/verify the interest-free wage advance record/);
-  expect(screen.getByRole('button',{name:'Save Change'}).disabled).toBe(true);
-  expect(screen.queryByRole('group',{name:'Deduction authorization'})).toBeNull();
-  expect(mocks.adjustRecurring).not.toHaveBeenCalled();
-  expect(onSaved).not.toHaveBeenCalled();
+  await screen.findByText(/No eligible evidence on file/);
+  const save = screen.getByRole('button',{name:'Save Change'});
+  expect(save.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:'Record supporting evidence'}));
+  expect(screen.queryByRole('textbox',{name:/Labour Department permission/})).toBeNull();
+  fireEvent.change(screen.getByRole('textbox',{name:/Wage advance record reference/}),{target:{value:'QA wage advance'}});
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button',{name:'Use this evidence'}));
+  fireEvent.click(save);
+  await vi.waitFor(()=>expect(mocks.adjustRecurring).toHaveBeenCalledWith(expect.objectContaining({
+    effectiveFrom:'2026-09-01', amount:50, reason:expect.stringContaining('"legal_basis":"interest_free_advance"'),
+  })));
+  expect(onSaved).toHaveBeenCalled();
 });
 
 it('reuses the valid saved recurring authorization on Change Amount', async () => {
