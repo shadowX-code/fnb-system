@@ -83,6 +83,13 @@ export function businessCapabilities(config,access){
 export function queryTool(operation){
  if(operation.kind!=='READ')return operation.tool;
  const parameters=operation.tool.parameters;
+ if(operation.workspaceMonthScope){
+  const {organization_id,brand_id,...fields}=parameters.properties;
+  const name={type:['string','null'],maxLength:120};
+  const properties={...fields,organization_name:{...name,description:'Exact organization named by the user, or null for the authorized workspace default.'},
+   brand_name:{...name,description:'Exact Brand named by the user, or null for all authorized Brands or an explicitly retained Brand.'}};
+  return {...operation.tool,parameters:{...parameters,properties,required:Object.keys(properties)}};
+ }
  const extra={};
  if(parameters.properties.outlet_id&&!parameters.properties.outlet_name)extra.outlet_name={type:['string','null'],maxLength:120,description:'Exact human-supplied outlet name/code, or null. Use null for a required outlet_id only when providing this name.'};
  if(parameters.properties.brand_id&&!parameters.properties.brand_name)extra.brand_name={type:['string','null'],maxLength:120,description:'Exact human-supplied Brand name, or null.'};
@@ -276,6 +283,12 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   capabilities,
   guidance_sources:guideAvailable(config||{},access||{})?[{id:systemGuidance.id,module_id:systemGuidance.module_id,...systemGuidance.knowledge,availability:'live_source',retrieval:'current_release'}]:[],
   tools:(()=>{const offered=queryOperations.filter(operation=>indexed.find(item=>item.id===operation.id)?.availability==='connected');return offered.length>8?queryDiscoveryTools:offered.map(queryTool);})(),
+  workspaceRead(prompt){
+   const reads=queryOperations.filter(op=>op.kind==='READ');
+   const operation=discoveryRows(reads,indexed,{search:prompt.slice(0,240),page:1}).preferred_operation;
+   const owner=operation&&assistantQuery(operation);
+   return owner?.workspaceMonthScope?queryTool(owner):null;
+  },
   voiceDiscoveryHint(prompt){
    const reads=queryOperations.filter(op=>op.kind==='READ');
    return discoveryRows(reads,indexed,{search:prompt.slice(0,240),page:1}).preferred_operation;
@@ -491,7 +504,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
       if(groupBy&&args.mode==='summary'&&args.page===1)args.mode='list';
      }
      const properties=operation.tool.parameters.properties;
-     const accepted=queryTool(operation).parameters.properties;
+     const accepted={...properties,...queryTool(operation).parameters.properties};
      if(Object.keys(args).some(key=>!Object.hasOwn(accepted,key)))invalidArgument('unexpected_field');
      if(plan?.textPage&&operation===finishedGoodsRead)args={...args,...plan.textPage.args};
      if(plan?.page||plan?.followUp)args=plan.page?.args||plan.followUp;

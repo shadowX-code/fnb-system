@@ -6,6 +6,32 @@ import {malaysiaPeriod} from '../restaurant/assistantBusinessPeriod.js';
 
 const statuses=['all','planned','in_progress','in_review','revision_needed','completed'];
 const views=['tasks','awaiting_review','reviewable_by_me','assigned_to_me','assigned_to_me_for_review'];
+const reviewerAssignment='Content Planner has no recorded reviewer assignment field. Creative assignment and approval eligibility are separate.';
+const statusLabels={
+ en:{planned:'Planned',in_progress:'In Progress',in_review:'In Review',revision_needed:'Revision Needed',completed:'Completed'},
+ zh:{planned:'计划中',in_progress:'进行中',in_review:'待审核',revision_needed:'待修改',completed:'已完成'},
+ ms:{planned:'Dirancang',in_progress:'Sedang dibuat',in_review:'Dalam semakan',revision_needed:'Perlu disemak semula',completed:'Selesai'},
+};
+function formatPlanner(evidence,prompt=''){
+ const {planning_scope:scope,review,rows,requested_scope:args,total_matching:count}=evidence;
+ const language=/\p{Script=Han}/u.test(prompt)?'zh':/\b(?:berapa|semak|bulan|tugasan|jenama)\b/iu.test(prompt)?'ms':'en';
+ if(evidence.coverage?.supported===false)return {
+  en:reviewerAssignment,zh:'Content Planner 没有记录审核人指派。创作任务的分配和审核资格是不同的。',ms:'Content Planner tidak merekodkan penugasan penyemak. Penugasan kerja kreatif dan kelayakan semakan adalah berasingan。',
+ }[language];
+ if(!scope||!review||!args||!Number.isSafeInteger(count)||!Array.isArray(rows))return null;
+ const labels={
+  en:{all:'All authorized brands',tasks:'creative tasks',awaiting_review:'awaiting production review',reviewable_by_me:'eligible for your review',assigned_to_me:'assigned to you for creative work',blocked:'blocked'},
+  zh:{all:'全部获授权品牌',tasks:'项创作任务',awaiting_review:'项待制作审核',reviewable_by_me:'项您可审核的任务',assigned_to_me:'项分配给您的创作任务',blocked:'项受阻'},
+  ms:{all:'Semua jenama yang dibenarkan',tasks:'tugasan kreatif',awaiting_review:'menunggu semakan produksi',reviewable_by_me:'layak untuk anda semak',assigned_to_me:'ditugaskan kepada anda untuk kerja kreatif',blocked:'tersekat'},
+ }[language];
+ const lines=[scope.month.slice(0,7)+' · '+(scope.brand||labels.all)+' · '+count+' '+labels[args.view]];
+ if(args.view==='awaiting_review')lines.push(review.blocked_awaiting_review+' '+labels.blocked);
+ if(args.view==='reviewable_by_me'&&args.status==='all')
+  lines.push(review.reviewable_awaiting+' '+labels.awaiting_review);
+ for(const row of rows.slice(0,8))lines.push('• '+row.title+' · '+row.brand_name+' · '+statusLabels[language][row.status]+(row.blocked?' · '+labels.blocked:''));
+ if(count>rows.length||rows.length>8)lines.push({en:'Showing '+Math.min(rows.length,8)+' from this page.',zh:'本页显示 '+Math.min(rows.length,8)+' 项。',ms:'Memaparkan '+Math.min(rows.length,8)+' daripada halaman ini.'}[language]);
+ return lines.join('\n');
+}
 const rowFields=['id','title','brand_name','status','content_type','due_date','revision','updated_at','blocked','carried_forward'];
 
 export const plannerRead=readContract({
@@ -14,19 +40,20 @@ export const plannerRead=readContract({
  workspaceMonthScope:true,scope:'Current human organization membership and authorized Brands',source:'/marketing/planner',
  discoveryPhrases:['marketing plan','creative plan','creative tasks','content planner','content planning','creative production review','content review','perancangan kandungan','内容计划','內容計劃','内容策划','內容策劃'],
  description:'Read Content Planner creative production tasks. Null month uses the current Malaysia planning month. Null Brand covers authorized Brands in the Planner organization. Includes unfinished tasks carried forward. Distinguish the In Review queue, approval eligibility and explicitly assigned creative work. Publishing has a separate source.',
- properties:{organization_id:{...uuid,nullable:true},brand_id:{...uuid,nullable:true},month:{...month,nullable:true},page,
+ properties:{organization_id:{...uuid,nullable:true},brand_id:{...uuid,nullable:true},
+  month:{...month,nullable:true,description:'Use null unless the user selected a month. The authorized workspace defaults to the current Malaysia month.'},page,
   status:{type:'string',enum:statuses},
-  view:{type:'string',enum:views,description:'Use awaiting_review for all In Review tasks, including blocked. Use reviewable_by_me for tasks eligible for this caller’s production review, including eligible Planned and In Progress tasks. Set status=in_review for the actionable review queue. assigned_to_me means creative work assignment only. assigned_to_me_for_review is unsupported: Planner has no recorded reviewer assignment.'}},
+  view:{type:'string',enum:views,description:'Use awaiting_review for all In Review tasks, including blocked. Use reviewable_by_me with status=in_review for work waiting for this caller to review. Use reviewable_by_me with status=all only to include tasks that are eligible for production completion but have not been submitted. Approval eligibility is not reviewer assignment. assigned_to_me means creative work assignment only. assigned_to_me_for_review is unsupported: Planner has no recorded reviewer assignment.'}},
  normalizeArguments:args=>args&&typeof args==='object'&&!Array.isArray(args)?
   {organization_id:null,brand_id:null,month:null,page:1,status:'all',view:'tasks',...args}:args,
  rpc:'marketing_planner_read',
  async load(caller,args,signal){
-  if(args.view==='assigned_to_me_for_review')return {};
   const context=await readBrandContext(caller,signal,{organizationNames:true});
   const brand=args.brand_id?context.brands.find(row=>row.id===args.brand_id):null;
   const organization=context.organizations.find(row=>row.id===(args.organization_id||brand?.organization_id||context.organizations[0]?.id));
   if(!organization||args.brand_id&&(!brand||brand.organization_id!==organization.id))
    throw new AssistantError('business_read_denied',403);
+  if(args.view==='assigned_to_me_for_review')return {};
   const period=args.month||malaysiaPeriod('month').from;
   const [planner,approval]=await Promise.all([
    caller.rpc('marketing_planner_read',{p_org:organization.id,p_brand:brand?.id??null,p_month:period}).abortSignal(signal),
@@ -41,8 +68,8 @@ export const plannerRead=readContract({
    planning_scope:{organization:organization.name,brand:brand?.name??null,month:period}};
  },
  project(data,args){
-  if(args.view==='assigned_to_me_for_review')return {no_evidence:true,not_business_evidence:true,query_outcome:'UNSUPPORTED',
-   answer_hint:'Content Planner records creative work assignees and production review eligibility. It has no reviewer assignment field.'};
+  if(args.view==='assigned_to_me_for_review')return {query_outcome:'UNSUPPORTED',coverage:{supported:false,reason:'reviewer_assignment_not_recorded'},
+   answer_hint:reviewerAssignment};
   const {tasks,canApprove,actor,planning_scope}=data;
   const visible=tasks.filter(task=>args.status==='all'||task.status===args.status);
   const awaiting=visible.filter(task=>task.status==='in_review');
@@ -57,6 +84,8 @@ export const plannerRead=readContract({
     reviewable_awaiting:awaiting.filter(task=>canReviewPlannerTask(task,canApprove)).length,reviewable_production:reviewable.length,
     assigned_creative_work:assigned.length,caller_can_approve:canApprove,reviewer_assignment_available:false}};
  },
+ authoritativeSummary:e=>e.total_matching===0&&e.aggregate_complete===true&&Boolean(e.planning_scope),
+ format:formatPlanner,formatEvidence:formatPlanner,formatFollowUpAnswer:formatPlanner,
  interface:{fields:[...rowFields,'can_review_production','assigned_to_me'],semantics:{
   entities:['Content Planner','creative production task','Brand'],time:'Selected Malaysia planning month and unfinished work carried forward.',
   relationships:['Creative work assignment and authority to review production are independent. Publishing has its own workflow.'],

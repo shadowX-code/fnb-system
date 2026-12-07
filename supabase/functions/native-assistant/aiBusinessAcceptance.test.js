@@ -182,7 +182,7 @@ test('Planner review evidence separates queue, human eligibility, creative assig
  assert.equal((await read('assigned_to_me')).total_matching,3);
  const unsupported=await read('assigned_to_me_for_review');
  assert.equal(unsupported.query_outcome,'UNSUPPORTED');
- assert(unsupported.no_evidence);
+ assert.equal(unsupported.coverage.supported,false);
  assert.equal(unsupported.total_matching,undefined);
  const empty=await read('awaiting_review',{brand_id:id});
  assert.equal(empty.total_matching,0);

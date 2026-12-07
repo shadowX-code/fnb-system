@@ -13,7 +13,7 @@ export function failureOutcome(code){
 
 export function outcomeFor(evidence){
  if(evidence.error)return failureOutcome(evidence.error);
- if(evidence.no_evidence&&evidence.query_outcome==='UNSUPPORTED')return 'UNSUPPORTED';
+ if(evidence.coverage?.supported===false)return 'UNSUPPORTED';
  if(evidence.discovery_only&&evidence.requested_query_unavailable)return 'UNAUTHORIZED';
  if(evidence.discovery_only)return evidence.total_operations?'SUCCESS':'UNSUPPORTED';
  if(evidence.match_status==='ambiguous'||evidence.knowledge?.status==='ambiguous_source'||evidence.ranking?.status==='unit_required')return 'AMBIGUOUS';
