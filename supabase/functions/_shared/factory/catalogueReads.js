@@ -8,7 +8,7 @@ export const factoryCatalogueReads=[
  factoryRawMovementRead,
  productionRecordRead,
  directoryRead({id:'read_factory_equipment',module_id:'factory_equipment',label:'factory equipment',permission:'factory_equipment.view',
-  source:'/factory/master-data/equipment',scope:'Factory equipment catalogue under current human permission and RLS.',table:'factory_equipment',
+  source:'/factory/master-data/equipment',scope:'Factory equipment catalogue under current human permission and RLS.',table:'factory_equipment',code:'equipment_code',
   fields:['id','equipment_code','name','status','category_id','current_location_id','updated_at'],voiceVocabulary:['name','equipment_code']}),
  directoryRead({id:'read_factory_suppliers',module_id:'factory_suppliers',label:'Factory suppliers',permission:'factory_suppliers.view',
   source:'/factory/master-data/suppliers',scope:'Factory shared directory under current human permission and RLS.',table:'factory_suppliers',

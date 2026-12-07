@@ -242,6 +242,9 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     const priorOutlets=!named.length&&sameEntity&&!correction?(await prior())?.outlets||[]:[];
     const expected=named.length?named:priorOutlets.filter(row=>directory.some(value=>value.id===row.id));
     const expectedName=expected.length===1?{outlet_name:expected[0].name,outlet_code:expected[0].code}:{};
+    // A guessed ID must not turn an authorized named scope into an access denial.
+    if(expected.length===1&&args.outlet_id&&args.outlet_id!==expected[0].id)
+     scopeConflict('outlet',expectedName);
     let outlet;
     try{outlet=await resolveOutlet(caller,args,signal);}
     catch(error){

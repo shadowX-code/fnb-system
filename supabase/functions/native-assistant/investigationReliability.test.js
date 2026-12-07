@@ -193,6 +193,9 @@ test('model-driven scope checks reject an explicit entity or period conflict wit
  const validate=(prompt,args)=>createInvestigationScope(prompt,fixture).validate(finance,args);
  await assert.rejects(validate('I meant Friends Corner in January 2026.',financeArgs),error=>
   error.code==='scope_conflict'&&error.diagnostic.scope_conflict.expected.outlet_name===friends.name);
+ await assert.rejects(validate('Switch to Friends Corner, same question.',{...financeArgs,outlet_id:unknown}),error=>
+  error.code==='scope_conflict'&&error.diagnostic.scope_conflict.expected.outlet_name===friends.name);
+ assert(!fixture.calls.some(([rpc,args])=>rpc==='current_user_can_access_outlet'&&args.target_outlet_id===unknown));
  await assert.rejects(validate('I meant J-Y-M-T Kopitiam in February 2026.',financeArgs),error=>
   error.code==='scope_conflict'&&error.diagnostic.scope_conflict.expected.from==='2026-02-01');
  const proposed={...financeArgs,month:2};
