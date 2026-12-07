@@ -1356,6 +1356,11 @@ Recalculation appends a financial calculation version only when its required tot
 
 Confirmed unpaid-absence and approved unpaid-leave evidence remain confirmed when workplace/jurisdiction evidence prevents pricing; only the deduction amount is pending. Authorized Draft reviewers can open the employee's canonical People employment section to resolve payroll-period Employment Jurisdiction evidence. Payroll does not write employment jurisdiction or workplace facts. Recurring-component summaries show the payable result with full-month/prorated calendar-day context; original pricing arithmetic and sources remain under Calculation details.
 
+### Manual deduction employment scope
+
+A one-off deduction uses the Payroll period employment resolver and the verified jurisdiction on each effective active People assignment in that period. Recurring deduction setup validates the effective assignment on its start date. The same jurisdiction check applies when Payroll projects either type of deduction. Replaced cutover records and the current employee profile do not override dated assignments. Missing employer or jurisdiction facts are resolved through People Change Employment for the applicable dates. Unsupported jurisdictions, deduction-specific authorization and statutory limits remain enforced.
+
+
 ## PH decision evidence compatibility
 
 Persisted PH reviews retain their original source snapshot and fingerprint. The review lifecycle verifies that binding, then compares canonical context with only absent/null `employment_jurisdiction` treated equivalently for pre-column history. A schema-only nullable-field addition does not reopen a confirmed decision. Non-null jurisdiction changes and every other context change remain fail-closed. Current confirmation/quote fingerprints remain exact for concurrency; this compatibility does not rewrite decisions, approve new treatments or alter finalized snapshots.
