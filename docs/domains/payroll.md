@@ -199,11 +199,14 @@ append a reasoned payable-treatment correction on a non-Leave day, including
 automatically resolved attendance. Approved Leave is read-only here and links to
 its owning Leave authority; Payroll never creates Leave evidence. Returning from
 a saved correction resumes the existing stale → automatic calculation flow.
-Draft Time & Attendance displays the latest published roster for the same outlet
-and week when a newer publication exists. A change in shift type, hours or break
-is flagged on the row. Expand the row to compare it with the roster used for
-Payroll review. The decision dialog also shows both versions. The comparison
-is read-only and stays outside payable-time evidence, fingerprints and decisions.
+Draft Time & Attendance displays the latest applicable published roster. The
+clock-in link identifies the outlet, roster week and work date even when a later
+publication removes the shift. The row and decision dialog separate the current
+proposal from the roster in the saved review. Read requests do not write evidence.
+Prepare and Evidence Sync may append a refreshed unapproved proposal. Material
+changes to approved time require date-level reconciliation before a new decision.
+Republishing an identical shift preserves approval validity. The original
+publication, clocks, review evidence and decision history remain intact.
 Finalized View Time reads only pinned `payroll_run_time_snapshots` and immutable
 versions/history up to the pinned revision through the existing finalized record
 read shared by the Run header and record. Missing legacy snapshots are explicitly unavailable; later source changes
@@ -605,7 +608,7 @@ authority.
 ## Payable Time (Phase 2)
 
 Phase 2 stores append-only employee/day time versions. Reconciliation reads
-the attendance-pinned published roster revision where available, original
+the latest applicable published roster revision, original
 Attendance, approved Leave, effective compensation context and the Payroll
 holiday calendar. Normal completed shifts use the published duration less its
 unpaid break; small clock noise does not add payable time. Late/early time,

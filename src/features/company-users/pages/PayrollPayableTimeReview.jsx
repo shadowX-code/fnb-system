@@ -53,7 +53,8 @@ export default function PayrollPayableTimeReview({ employee, month, canManage, c
   const reasons = row => [
     ...(row.source_state?.employer_changed ? ['Employer attribution changed'] : []),
     ...(row.source_state?.updated ? ['Source Updated'] : []),
-    ...new Set((row.issue_codes || []).map(issue => differences[issue] || human(issue))),
+    ...new Set(((!frozen && row.source_state?.current_roster_proposal?.issue_codes) || row.issue_codes || [])
+      .map(issue => differences[issue] || human(issue))),
   ];
   const issueOptions = [...new Set(rows.flatMap(reasons))].sort();
   const matchingRows = issueFilter ? rows.filter(row => reasons(row).includes(issueFilter)) : rows;
@@ -136,38 +137,49 @@ export default function PayrollPayableTimeReview({ employee, month, canManage, c
       }}>{row.status === 'review_required' ? 'Adjust Payable Time' : 'Correct Decision'}</button>;
     } },
   ];
-  const renderExpandedRow = row => expandedId === row.id && <div className="grid gap-4 py-2 text-sm md:grid-cols-3">
-    <section>
-      <h3 className="font-semibold">Roster comparison</h3>
-      {!frozen && <LatestPublishedRoster roster={row.latest_published_roster} />}
-      <p className="mt-2 text-xs text-text-secondary">{evidenceOnly(row) || row.source_state?.employer_changed ? 'Published roster evidence' : 'Roster used for Payroll review'}</p>
-      <p>{rosterLabel(row)}{row.evidence?.roster_break_minutes != null ? ` · ${row.evidence.roster_break_minutes}m unpaid break` : ''}</p>
-      {row.scheduled_minutes != null && <p className="text-text-secondary">{hours(row.scheduled_minutes)} scheduled payable</p>}
-    </section>
-    <section>
-      <h3 className="font-semibold">Payroll review</h3>
-      <p className="mt-1">{timeTreatment(row) || 'Classification unavailable'}</p>
-      {reasons(row).length > 0 && <p className="text-text-secondary">{reasons(row).join(' · ')}</p>}
-      {row.proposed_minutes != null && <p>Proposed {hours(row.proposed_minutes)}</p>}
-      {row.evidence?.extra_candidate_minutes > 0 && <p>Extra candidate {hours(row.evidence.extra_candidate_minutes)}</p>}
-      {row.approved_extra_minutes > 0 && <p>Approved OT {hours(row.approved_extra_minutes)}</p>}
-      {needsEmployerCorrection(row) ? <p>Check the prior employer’s payroll and use the correction workflow for previously approved or finalized time.</p>
-        : row.review_state?.state === 'pay_setup_required' ? <p>Confirm pay for this Legal Employer in Employee Review. The roster and clocks are available for reference.</p>
-        : row.review_state?.state === 'ph_review' ? <p>Review PH treatment separately in Employee Review.</p>
-        : isUnsynchronized(row) ? <p>Synchronize evidence before recording a Payroll decision.</p>
-        : row.source_state?.updated ? <p>Review source changes before recording a new decision.</p>
-        : payrollTimeNeedsReview(row) && <p>Review the exception before recording payable time.</p>}
-      {row.evidence?.leave_id && canManage && canViewLeave && <a className="inline-flex min-h-11 items-center font-semibold text-primary"
-        href={canonicalPathForRoute('crew_leave')} target="_blank" rel="noopener noreferrer">View in Leave</a>}
-    </section>
-    <section>
-      <h3 className="font-semibold">Evidence / History</h3>
-      {row.actual_minutes >= 1440 && <p className="mt-1 text-text-secondary">Recorded clock span of {hours(row.actual_minutes)}. This span is included in the clock total.</p>}
-      {row.history?.length ? <ul className="mt-1 space-y-1 text-text-secondary">{row.history.map(version => <li key={version.id}>
-        {human(version.status)} · {hours(version.approved_minutes)}{version.reason ? ` · ${version.reason}` : ''}{version.at ? ` · ${new Date(version.at).toLocaleString()}` : ''}
-      </li>)}</ul> : <p className="mt-1 text-text-secondary">No decision history recorded.</p>}
-    </section>
-  </div>;
+  const renderExpandedRow = row => {
+    if (expandedId !== row.id) return null;
+    const current = frozen ? null : row.source_state?.current_roster_proposal;
+    return <div className="grid gap-4 py-2 text-sm md:grid-cols-3">
+      <section>
+        <h3 className="font-semibold">Roster comparison</h3>
+        {!frozen && <LatestPublishedRoster roster={row.latest_published_roster} forProposal={!!current} />}
+        <p className="mt-2 text-xs text-text-secondary">{current ? 'Roster in saved review'
+          : evidenceOnly(row) || row.source_state?.employer_changed ? 'Published roster evidence' : 'Roster used for Payroll review'}</p>
+        <p>{rosterLabel(row)}{row.evidence?.roster_break_minutes != null ? ` · ${row.evidence.roster_break_minutes}m unpaid break` : ''}</p>
+        {row.scheduled_minutes != null && <p className="text-text-secondary">{hours(row.scheduled_minutes)} scheduled payable</p>}
+      </section>
+      <section>
+        <h3 className="font-semibold">Payroll review</h3>
+        <p className="mt-1">{timeTreatment(row) || 'Classification unavailable'}</p>
+        {reasons(row).length > 0 && <p className="text-text-secondary">{reasons(row).join(' · ')}</p>}
+        {current ? <>
+          <p>Current proposal {hours(current.proposed_minutes)} · {human(current.classification)}</p>
+          {current.extra_candidate_minutes > 0 && <p>Current extra candidate {hours(current.extra_candidate_minutes)}</p>}
+        </> : <>
+          {row.proposed_minutes != null && <p>Proposed {hours(row.proposed_minutes)}</p>}
+          {row.evidence?.extra_candidate_minutes > 0 && <p>Extra candidate {hours(row.evidence.extra_candidate_minutes)}</p>}
+        </>}
+        {row.approved_extra_minutes > 0 && <p>Approved OT {hours(row.approved_extra_minutes)}</p>}
+        {needsEmployerCorrection(row) ? <p>Check the prior employer’s payroll and use the correction workflow for previously approved or finalized time.</p>
+          : row.review_state?.state === 'pay_setup_required' ? <p>Confirm pay for this Legal Employer in Employee Review. The roster and clocks are available for reference.</p>
+          : row.review_state?.state === 'ph_review' ? <p>Review PH treatment separately in Employee Review.</p>
+          : isUnsynchronized(row) ? <p>Synchronize evidence before recording a Payroll decision.</p>
+          : row.source_state?.updated ? <p>Review source changes before recording a new decision.</p>
+          : payrollTimeNeedsReview(row) && <p>Review the exception before recording payable time.</p>}
+        {row.evidence?.leave_id && canManage && canViewLeave && <a className="inline-flex min-h-11 items-center font-semibold text-primary"
+          href={canonicalPathForRoute('crew_leave')} target="_blank" rel="noopener noreferrer">View in Leave</a>}
+      </section>
+      <section>
+        <h3 className="font-semibold">Evidence / History</h3>
+        {row.actual_minutes >= 1440 && <p className="mt-1 text-text-secondary">Recorded clock span of {hours(row.actual_minutes)}. This span is included in the clock total.</p>}
+        {row.history?.length ? <ul className="mt-1 space-y-1 text-text-secondary">{row.history.map(version => <li key={version.id}>
+          {human(version.status)} · {hours(version.approved_minutes)}{version.reason ? ` · ${version.reason}` : ''}{version.at ? ` · ${new Date(version.at).toLocaleString()}` : ''}
+          {version.roster && <small className="block">{rosterLabel({ evidence: version.roster })}{version.roster.roster_break_minutes != null ? ` · ${version.roster.roster_break_minutes}m unpaid break` : ''}</small>}
+        </li>)}</ul> : <p className="mt-1 text-text-secondary">No decision history recorded.</p>}
+      </section>
+    </div>;
+  };
   const decision = rows.find(row => row.work_date === decisionDate && canReview(row));
   const index = queue.indexOf(decisionDate);
   const advance = (updated, savedDate) => {
