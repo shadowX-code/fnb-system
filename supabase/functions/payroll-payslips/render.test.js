@@ -19,8 +19,9 @@ it.each([true, false])('renders only meaningful Units / Rate details (draft: %s)
       { label: 'Overtime', amount: 24, minutes: 120, rate: 8, multiplier: 1.5 },
       { label: 'Meal Allowance', amount: 10, units: ' ' },
     ],
-    deductions: [], statutory: [{ scheme: 'epf', applicable: true, amount: 200 }],
-    gross_earnings: 1866, total_deductions: 200, net_pay: 1666,
+    deductions: [{ label: 'Salary Advance', amount: 75 }, { label: 'Staff Loan Repayment', amount: 100 }],
+    statutory: [{ scheme: 'epf', applicable: true, amount: 200 }],
+    gross_earnings: 1866, total_deductions: 375, net_pay: 1491,
   };
 
   await renderPayslip(manifest, { PDFDocument: { create: async () => pdf }, StandardFonts: {}, rgb: () => null });
@@ -29,5 +30,9 @@ it.each([true, false])('renders only meaningful Units / Rate details (draft: %s)
   expect(drawn.filter(row => row.x === unitsColumnX).map(row => row.text)).toEqual([
     'UNITS / RATE', 'Partial employment period', '4.00 h x RM 8.00', '2.00 h x RM 8.00 x 1.5',
   ]);
-  expect(drawn.map(row => row.text)).toEqual(expect.arrayContaining(['Basic Salary', 'RM 2,000.00', 'EPF Employee', 'RM 200.00']));
+  const labels = drawn.map(row => row.text);
+  expect(labels).toEqual(expect.arrayContaining([
+    'Basic Salary', 'RM 2,000.00', 'EPF Employee', 'RM 200.00', 'Salary Advance', 'RM 75.00',
+    'Staff Loan Repayment', 'RM 100.00', 'RM 375.00', 'RM 1,491.00',
+  ]));
 });

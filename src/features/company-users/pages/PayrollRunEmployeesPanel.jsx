@@ -20,6 +20,7 @@ import RecordViewAction from "../../../components/ui/RecordViewAction.jsx";
 import { canonicalPathForRoute } from '../../../app/routeOwnership.js';
 import { statutorySchemes, statutoryName, statutoryReviewSummary } from "./payrollStatutoryLabels.js";
 import { statutorySchemeLabel } from "./PayrollStatutorySetup.jsx";
+import PayrollDeductionFields, { deductionEvidence, deductionEvidenceComplete, manualDeductionComponent, payrollComponentReason, serializeDeductionReason } from "./PayrollDeductionFields.jsx";
 import { payComponentIsConfigured, payrollEmployeeResult, payrollReviewRows, payrollIssueLabel, payrollStatutoryCell, payrollTimeNeedsReview, payrollConfirmedUnpaidEvidence } from "./payrollRunPresentation.js";
 
 const money = (value) => value == null ? "—" : new Intl.NumberFormat("en-MY", {
@@ -151,18 +152,23 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
       result:payrollEmployeeResult(calculation,statutory),time:detailData.time || [],
       pcb:detailData.pcb?.results?.[0],adjustments:detailData.calculation?.adjustments || []};
   })() : selectedSummary;
+  const openAdjustment = (kind) => setAdjustment({ requestId: crypto.randomUUID(), kind, componentId: "", amount: "", reason: "" });
   const adjustmentComponent = (data.components || []).find((item) => item.id === adjustment?.componentId);
   const active = ["draft", "review_required"].includes(run.status);
   const showPcbEvidence = active || run.status === "ready";
+  const adjustmentTitle = adjustment && `${human(adjustment.action || "add")} ${human(adjustment.kind)}`;
+  const isDeduction = adjustment?.kind === "deduction";
   const adjustmentActions = (item) => active && permissions.adjust && <span className="ml-3 inline-flex gap-3">
     {["edit", "remove"].map(action => <button key={action} type="button" className="font-semibold text-primary" disabled={busy}
-      onClick={() => setAdjustment({ requestId: crypto.randomUUID(), action, adjustmentId: item.id, componentId: item.component_id, amount: String(item.amount), reason: "" })}>{human(action)}</button>)}
+      onClick={() => setAdjustment({ requestId: crypto.randomUUID(), action, kind: ['deduction', 'reimbursement'].includes(item.component_type) ? item.component_type : 'earning',
+        adjustmentId: item.id, componentId: item.component_id, amount: String(item.amount), reason: "",
+        evidence: {...deductionEvidence(item.reason), confirmed: false} })}>{human(action)}</button>)}
   </span>;
   const financialLine = (line, index, detailed = false) => {
     const saved = selected.adjustments.find(item => item.id === line.source?.run_adjustment_id);
     return <div key={`${line.code}-${index}`} className="py-2"><div className="flex justify-between gap-3"><span>{line.code === "monthly_basic" && !line.presentation_model ? "Payable Basic Salary" : line.label}
-      <small className="block text-text-secondary">{payrollConfirmedUnpaidEvidence(line) || (saved ? `This period adjustment · ${saved.reason}` : line.minutes != null ? `${hours(line.minutes)}${line.rate != null ? ` · ${money(line.rate)}/hour` : ""}${line.multiplier != null ? ` · ${line.multiplier}×` : ""}` : line.units ? line.units : line.source?.effective_from ? `Effective ${line.source.effective_from}` : "Approved period evidence")}</small></span>
-      <span className="shrink-0 text-right"><strong className="tabular-nums">{selected.result.earningsAvailable ? line.amount == null ? payrollConfirmedUnpaidEvidence(line) ? "Amount pending" : "Review Required" : `${line.kind === "deduction" ? "−" : ""}${money(line.amount)}` : "Pending review"}</strong>
+      <small className="block text-text-secondary">{payrollConfirmedUnpaidEvidence(line) || (saved ? `This period adjustment · ${payrollComponentReason(saved.reason)}` : line.minutes != null ? `${hours(line.minutes)}${line.rate != null ? ` · ${money(line.rate)}/hour` : ""}${line.multiplier != null ? ` · ${line.multiplier}×` : ""}` : line.units ? line.units : line.kind === "deduction" && line.source?.recurring_period ? "Recurring deduction" : line.source?.effective_from ? `Effective ${line.source.effective_from}` : "Approved period evidence")}</small></span>
+      <span className="shrink-0 text-right"><strong className="tabular-nums">{(selected.result.earningsAvailable || saved && line.kind === "deduction") ? line.amount == null ? payrollConfirmedUnpaidEvidence(line) ? "Amount pending" : "Review Required" : `${line.kind === "deduction" ? "−" : ""}${money(line.amount)}` : "Pending review"}</strong>
         {saved && adjustmentActions(saved)}</span></div>
       {selected.result.earningsAvailable && <PayrollMonthlyBasicBreakdown line={line} />}
       <PayrollRecurringBreakdown line={line} detailed={detailed} /></div>;
@@ -223,7 +229,11 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
   };
   const saveAdjustment = async () => {
     setBusy(true); setError("");
-    try { await payrollService.saveDraftAdjustment({ ...adjustment, runId: run.id, employeeId: selected.id, reason: adjustment.reason.trim() });
+    try {
+      const reason = isDeduction && adjustment.action !== "remove"
+        ? serializeDeductionReason(adjustment.reason, adjustment.evidence, entityId)
+        : adjustment.reason.trim();
+      await payrollService.saveDraftAdjustment({ ...adjustment, runId: run.id, employeeId: selected.id, reason });
       setAdjustment(null);
       if (runRead?.invalidateEmployee) runRead.invalidateEmployee(selected.id);
       else await updateCalculation(selected.id);
@@ -231,6 +241,13 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
     catch (cause) { await refresh(); setError(cause.message || "Unable to save adjustment or refresh payroll. Review saved evidence and retry the failed calculation."); }
     finally { setBusy(false); }
   };
+  const pendingAdjustments = kind => (selected?.adjustments || []).filter(item =>
+    (kind === "deduction" ? item.component_type === "deduction" : item.component_type !== "deduction")
+    && !selected.calculation?.lines?.some(line => line.source?.run_adjustment_id === item.id));
+  const pendingAdjustmentLines = kind => pendingAdjustments(kind).map(item => <div key={item.id} className="flex justify-between gap-3 py-2">
+    <span>{item.component_name}<small className="block text-text-secondary">Awaiting calculation · {payrollComponentReason(item.reason)}</small></span>
+    <span className="shrink-0 text-right"><strong>{kind === "deduction" && "−"}{money(item.amount)}</strong>{adjustmentActions(item)}</span>
+  </div>);
   const timeDecisionSaved = async result => {
     if (result?.row) {
       const currentTime = usesSummary ? detailData?.time || [] : evidence.time;
@@ -354,7 +371,7 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
         <section className="border-b border-border pb-4"><div className="flex items-center justify-between gap-3"><h4 className="font-bold">Compensation</h4>{active && permissions.setup && (selected.profile || permissions.statutory) && (!selected.pay?.id || selected.projection?.issues?.some(issue=>issue.startsWith("compensation_history_missing") || issue === "missing_effective_compensation_or_proration_policy")) && <button type="button" className="btn-secondary" onClick={()=>setPaySetup({ employeeId: selected.id, profile: selected.profile, confirmationEmployerId: selected.employerPayRequired ? entityId : undefined, effectiveFrom: selected.joined_date && selected.joined_date > `${month}-01` && selected.joined_date <= periodEnd(month) ? selected.joined_date : `${month}-01` })}>{selected.employerPayRequired ? "Confirm Employer Pay" : "Set up pay"}</button>}</div><dl className="mt-2 grid gap-3 sm:grid-cols-3">{[["Pay Basis", selected.pay ? human(selected.pay.pay_basis) : "Setup required"], [selected.pay?.pay_basis === "hourly" ? "Hourly Rate" : "Basic Salary", money(selected.pay?.pay_basis === "hourly" ? selected.pay?.hourly_rate : selected.pay?.basic_salary)], ["Effective From", selected.pay?.effective_from || "—"]].map(([name, value]) => <div key={name}><dt className="text-xs text-text-secondary">{name}</dt><dd className="font-semibold">{value}</dd></div>)}</dl>
           <p className="mt-3 text-xs text-text-secondary">Recurring components</p><p>{(selected.projection?.lines || selected.calculation?.lines || []).filter(line => line.source?.recurring_period).map(line => line.label).join(" · ") || "None resolved for this period"}</p></section>
         <section className="border-b border-border pb-4"><div className="flex items-center justify-between gap-3"><h4 className="text-lg font-bold">Earnings</h4>
-          {active && permissions.adjust && <button className="font-semibold text-primary" type="button" disabled={busy} onClick={() => setAdjustment({ requestId: crypto.randomUUID(), componentId: "", amount: "", reason: "" })}>Add Adjustment</button>}</div>
+          {active && permissions.adjust && <button className="font-semibold text-primary" type="button" disabled={busy} onClick={() => openAdjustment("earning")}>Add Earning</button>}</div>
           <p className="mt-1 text-xs text-text-secondary">{selected.pay ? `${human(selected.pay.pay_basis)} · Pay effective ${selected.pay.effective_from}` : "Complete Employee pay setup"}</p>
           <div className="mt-2 divide-y divide-border">{(selected.calculation?.earning_groups || []).map((line,index) => financialLine(line,index))}
             {!selected.calculation?.lines?.some((line) => line.kind === "earning") && <p className="py-2 text-text-secondary">No earning lines are resolved yet. Review the blockers above.</p>}
@@ -363,8 +380,15 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
           {selected.calculation?.status !== "ready" && <p className="mt-2 text-xs text-amber-800">Resolved earning lines are shown. Gross and Net remain pending until independent blockers are resolved.</p>}
         </section>
         <div className="flex justify-between border-t border-border pt-3 font-bold"><span>Gross Earnings</span><span className="tabular-nums">{money(selected.result.gross)}</span></div>
-        {selected.calculation?.lines?.some(line => line.kind === "reimbursement") && <section><h4 className="font-semibold">Business Reimbursements</h4><p className="text-xs text-text-secondary">Outside Gross Earnings; added to employee payment.</p><div className="divide-y divide-border">{selected.calculation.lines.filter(line => line.kind === "reimbursement").map((line,index) => financialLine(line,index))}</div></section>}
-        {selected.adjustments.some(item => !selected.calculation?.lines?.some(line => line.source?.run_adjustment_id === item.id)) && <section><h4 className="font-semibold">Awaiting Calculation</h4>{selected.adjustments.filter(item => !selected.calculation?.lines?.some(line => line.source?.run_adjustment_id === item.id)).map(item => <div key={item.id} className="flex justify-between py-2"><span>{item.component_name}<small className="block text-text-secondary">Saved adjustment · {item.reason}</small></span>{adjustmentActions(item)}</div>)}</section>}
+        {(selected.calculation?.lines?.some(line => line.kind === "reimbursement") || (active && permissions.adjust
+          && data.components?.some(item => item.is_active && item.component_type === "reimbursement"))) && <section>
+          <div className="flex items-center justify-between gap-3"><h4 className="font-semibold">Business Reimbursements</h4>
+            {active && permissions.adjust && <button type="button" className="font-semibold text-primary" onClick={() => openAdjustment("reimbursement")}>Add Reimbursement</button>}
+          </div>
+          <p className="text-xs text-text-secondary">Outside Gross Earnings; added to employee payment.</p>
+          <div className="divide-y divide-border">{(selected.calculation?.lines || []).filter(line => line.kind === "reimbursement").map((line,index) => financialLine(line,index))}</div>
+        </section>}
+        {pendingAdjustments("earning").length > 0 && <section><h4 className="font-semibold">Awaiting Calculation</h4>{pendingAdjustmentLines("earning")}</section>}
         <section className="border-t border-border pt-4"><div className="flex items-center justify-between"><h4 className="font-bold">Time & Attendance — {selected.timeNeedsReview ? "Review Required" : selected.recordedAttendance ? "Pay Setup Required" : "Ready"}</h4><button type="button" className="font-semibold text-primary" onClick={openTimeReview}>{selected.timeNeedsReview ? "Review Time" : "View Time"}</button></div><p className="mt-1 text-text-secondary">{selected.timeNeedsReview ? `${selected.timeExceptionCount} pay-impacting exception${selected.timeExceptionCount === 1 ? "" : "s"} require review.` : selected.recordedAttendance ? "Recorded attendance is available. Confirm pay for this employer before reviewing payable time." : selected.pay?.pay_basis === "monthly" ? "Normal attendance does not require daily hours approval. Approved leave and period employment use their canonical pay rules." : "Approved payable hours determine Regular Pay."} Public Holiday treatment is reviewed separately.</p></section>
         <details className="border-t border-border pt-4" open={showPh} onToggle={event => setShowPh(event.currentTarget.open)}>
           <summary className="cursor-pointer font-semibold">Public Holiday treatment</summary>
@@ -375,6 +399,7 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
         </details>
         <section className="border-t border-border pt-4"><div className="flex justify-between gap-3"><h4 className="text-base font-bold">Employee Deductions</h4>{active && permissions.statutory && selected.pcb?.applicable && <button className="font-semibold text-primary" type="button"
           onClick={() => setPcbDraft({ requestId: crypto.randomUUID(), employeeId: selected.id, correcting: Boolean(selected.pcb?.confirmation), amount: selected.pcb?.confirmation?.amount == null ? "" : String(selected.pcb.confirmation.amount), sourceReference: "", note: "", reason: "" })}>{selected.pcb.confirmation ? "Correct PCB" : "Confirm PCB"}</button>}</div>
+          <h5 className="mt-3 text-xs font-semibold text-text-secondary">Statutory Deductions</h5>
           <div className="mt-2 divide-y divide-border">{statutorySchemes.filter(scheme => active || scheme !== "lindung" || selected.statutory?.lines?.some(line => line.scheme === scheme)).map((scheme) => {
             const line = selected.statutory?.lines?.find((item) => item.scheme === scheme);
             const setup = scheme === "lindung" && !active ? line && { ...line, state: line.applicable ? "confirmed" : "not_applicable", status: line.participation_status } : selected.preparation?.statutory_setup?.schemes?.[scheme];
@@ -387,7 +412,15 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
                 : setup ? statutorySchemeLabel(scheme, setup) : "Period setup required"}</small></span>
               <strong className="tabular-nums">{notApplicable ? "N/A" : employeeAmount != null ? money(employeeAmount) : "Pending review"}</strong></div>;
           })}</div>
-          <h5 className="mt-4 text-xs font-semibold text-text-secondary">Other Deductions</h5><div className="mt-2 divide-y divide-border">{(selected.calculation?.lines || []).filter(line => line.kind === "deduction").map((line,index) => financialLine(line,index))}</div>
+          <div className="mt-4 flex items-center justify-between gap-3"><h5 className="font-semibold">Manual Deductions</h5>
+            {active && permissions.adjust && <button type="button" className="font-semibold text-primary" disabled={busy} onClick={() => openAdjustment("deduction")}>Add Deduction</button>}
+          </div>
+          <div className="mt-2 divide-y divide-border">{(selected.calculation?.lines || []).filter(line =>
+            line.kind === "deduction" && line.source?.component_definition_id).map((line,index) => financialLine(line,index))}{pendingAdjustmentLines("deduction")}</div>
+          {(selected.calculation?.lines || []).some(line => line.kind === "deduction" && !line.source?.component_definition_id) && <>
+            <h5 className="mt-4 text-xs font-semibold text-text-secondary">Payable-time deductions</h5>
+            <div className="divide-y divide-border">{selected.calculation.lines.filter(line => line.kind === "deduction" && !line.source?.component_definition_id).map((line,index) => financialLine(line,index))}</div>
+          </>}
           <div className="flex justify-between border-t border-border pt-3 font-bold"><span>Total Deductions</span><span className="tabular-nums">{selected.result.deductions == null ? "Pending" : money(selected.result.deductions)}</span></div>
         </section>
         <section className="rounded-xl bg-primary/5 p-4"><h4 className="text-lg font-bold">Net Pay</h4><div className="mt-2 divide-y divide-border">
@@ -418,14 +451,25 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
       <div className="space-y-3"><AdminFormField label="Confirmed PCB (RM)" required><input className="control" type="number" min="0" step="0.01" value={pcbDraft.amount} onChange={(event) => setPcbDraft((old) => ({ ...old, amount: event.target.value }))} /></AdminFormField>
         <AdminFormField label="Source / reference"><input className="control" value={pcbDraft.sourceReference} onChange={(event) => setPcbDraft((old) => ({ ...old, sourceReference: event.target.value }))} /></AdminFormField>
         <AdminFormField label="Reason" required><input className="control" value={pcbDraft.reason} onChange={(event) => setPcbDraft((old) => ({ ...old, reason: event.target.value }))} /></AdminFormField></div></Modal>}
-    {adjustment && selected && <Modal title={`${human(adjustment.action || "add")} Adjustment · ${selected.name}`} description="This changes this Draft Payroll Run only; permanent employee setup and previous evidence are retained." onClose={() => !busy && setAdjustment(null)}
-      footer={<><button className="btn-secondary" type="button" onClick={() => setAdjustment(null)}>Cancel</button><button className="btn-primary" type="button" disabled={busy || (adjustment.action !== "remove" && (!adjustment.componentId || !Number.isFinite(Number(adjustment.amount)) || Number(adjustment.amount) <= 0))} onClick={saveAdjustment}>{busy ? "Saving…" : `${human(adjustment.action || "add")} Adjustment`}</button></>}>
-      <div className="space-y-3">{adjustment.action !== "remove" && <><SelectField label="Pay Component" searchable required value={adjustment.componentId} onChange={(componentId) => setAdjustment((old) => ({ ...old, componentId }))}
-        options={(data.components || []).filter((item) => item.is_active).map((item) => ({ value: item.id, label: `${item.name} · ${human(item.component_type)}${payComponentIsConfigured(item) ? "" : " · Setup required"}`, disabled: !payComponentIsConfigured(item) }))} />
-        <AdminFormField label="Type"><p>{adjustmentComponent ? human(adjustmentComponent.component_type) : "Select a Pay Component"}</p></AdminFormField>
-        <AdminFormField label="Amount (RM)" required><input className="control" type="number" min="0.01" step="0.01" value={adjustment.amount} onChange={(event) => setAdjustment((old) => ({ ...old, amount: event.target.value }))} /></AdminFormField></>}
-        {adjustment.action === "remove" && <p>Remove this adjustment from the current Draft? Its history will be retained.</p>}
-        <AdminFormField label="Remark (Optional)"><input className="control" value={adjustment.reason} onChange={(event) => setAdjustment((old) => ({ ...old, reason: event.target.value }))} /></AdminFormField>{error && <p role="alert" className="text-rose-700">{error}</p>}</div></Modal>}
+    {adjustment && selected && <Modal title={`${adjustmentTitle} · ${selected.name}`} description="This change applies to this Draft Payroll Run." onClose={() => !busy && setAdjustment(null)}
+      footer={<><button className="btn-secondary" type="button" disabled={busy} onClick={() => setAdjustment(null)}>Cancel</button>
+        <button className="btn-primary" type="button" disabled={busy || (isDeduction && !adjustment.reason.trim())
+          || (adjustment.action !== "remove" && (!adjustment.componentId || !Number.isFinite(Number(adjustment.amount))
+          || Number(adjustment.amount) <= 0 || (isDeduction && !deductionEvidenceComplete(adjustment.evidence, adjustmentComponent, adjustment.amount))))} onClick={saveAdjustment}>
+          {busy ? "Saving…" : adjustmentTitle}</button></>}>
+      <div className="space-y-3">{adjustment.action !== "remove" && <><SelectField label={isDeduction ? "Deduction Type" : "Pay Component"} searchable required value={adjustment.componentId}
+        onChange={componentId => setAdjustment(old => ({ ...old, componentId, evidence: {} }))}
+        options={(data.components || []).filter(item => item.is_active && (isDeduction ? manualDeductionComponent(item)
+          : adjustment.kind === "reimbursement" ? item.component_type === "reimbursement" : ["earning", "allowance"].includes(item.component_type)))
+          .map(item => ({ value: item.id, label: `${item.name}${payComponentIsConfigured(item) ? "" : " · Setup required"}`, disabled: !payComponentIsConfigured(item) }))} />
+        <AdminFormField label="Amount (RM)" required><input className="control" type="number" min="0.01" step="0.01" value={adjustment.amount} onChange={event => setAdjustment(old => ({ ...old, amount: event.target.value }))} /></AdminFormField></>}
+        {adjustment.action === "remove" && <p>Remove this item from the current Draft? Its history will be retained.</p>}
+        <AdminFormField label={isDeduction ? "Reason" : "Remark (Optional)"} required={isDeduction}><input className="control" value={adjustment.reason} onChange={event => setAdjustment(old => ({ ...old, reason: event.target.value }))} /></AdminFormField>
+        {isDeduction && adjustment.action !== "remove" && adjustmentComponent && <PayrollDeductionFields component={adjustmentComponent} evidence={adjustment.evidence}
+          onChange={(key,value) => setAdjustment(old => ({ ...old, evidence: { ...old.evidence, [key]: value } }))} />}
+        {error && <p role="alert" className="text-rose-700">{error}</p>}
+      </div>
+    </Modal>}
     {paySetup && <FoundationForm mode={paySetup.profile ? "compensation" : "pay"} profile={paySetup.profile} initialEmployeeId={paySetup.employeeId} initialEffectiveFrom={paySetup.effectiveFrom} confirmationEmployerId={paySetup.confirmationEmployerId} payrollMonth={month} data={data} onClose={()=>setPaySetup(null)} onSaved={async ()=>{
       if (usesSummary && onChanged) {
         runRead.invalidateEmployee(paySetup.employeeId);

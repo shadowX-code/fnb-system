@@ -96,6 +96,14 @@ export function payrollIssueLabel(issue, context = {}) {
     ph_wage_period_requires_review: "PH pricing requires a supported monthly wage period.",
     ph_official_pack_required: "The applicable official PH formula pack requires review.",
   };
+  const deductionReasons = {
+    manual_deduction_jurisdiction_required: "Confirm Peninsular Malaysia or Labuan employment jurisdiction in People before applying manual deductions.",
+    manual_deduction_authorization_required: "Review the manual deduction authorization and amount. Edit one-off deductions here or change recurring setup in Payroll Profiles.",
+    manual_deduction_duplicate: "Two deductions use the same debt or charge reference. Remove the duplicate deduction.",
+    manual_deduction_hostel_limit: "The combined hostel deduction exceeds the applicable monthly accommodation limit.",
+    manual_deduction_monthly_limit: "Manual deductions plus employee statutory deductions exceed 50% of eligible core wages. Reduce the applicable deduction amount.",
+  };
+  if (deductionReasons[code]) return deductionReasons[code];
   if (phReasons[code]) return `${phReasons[code]}${detail ? ` · ${detail}` : ""}`;
   if (code === "pay_history_missing") return `Pay history missing · ${range(detail)}`;
   if (code === "employment_history_unresolved") return `Historical employment is unverified for ${range(detail)}.`;

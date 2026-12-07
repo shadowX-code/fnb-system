@@ -137,3 +137,27 @@ describe('Payroll employee setup',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Effective Payroll Month'}));fireEvent.click(screen.getByRole('gridcell',{name:'Sept',exact:true}));
   await screen.findByText(/Historical confirmation:/);
  });
+
+it('assigns a configured recurring deduction with employer-specific authorization', async () => {
+  mocks.adjustRecurring.mockResolvedValue('version');
+  const onSaved = vi.fn();
+  render(<Components date="2026-09-01" entityId="entity" profile={{id:'p',employee_name:'QA',recurring:[]}}
+    components={[{id:'advance',name:'Salary Advance',code:'salary_advance',component_type:'deduction',
+      is_active:true,mid_period_policy:'next_full_period'}]} onClose={vi.fn()} onSaved={onSaved} />);
+  fireEvent.click(screen.getByRole('button',{name:'Add Component'}));
+  fireEvent.click(screen.getByRole('button',{name:/Pay Component/}));
+  fireEvent.click(screen.getByRole('option',{name:'Salary Advance',exact:true}));
+  fireEvent.change(screen.getByRole('spinbutton',{name:/Amount \(MYR\)/}),{target:{value:'50'}});
+  fireEvent.change(screen.getByRole('textbox',{name:/^Reason/}),{target:{value:'Approved advance repayment'}});
+  const save = screen.getByRole('button',{name:'Save Change'});
+  expect(save.disabled).toBe(true);
+  fireEvent.change(screen.getByRole('textbox',{name:/Interest-free wage advance record/}),{target:{value:'QA-advance'}});
+  fireEvent.change(screen.getByRole('spinbutton',{name:/Authorized monthly amount/}),{target:{value:'50'}});
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(save);
+  await vi.waitFor(()=>expect(mocks.adjustRecurring).toHaveBeenCalledWith(expect.objectContaining({
+    profileId:'p',componentId:'advance',effectiveFrom:'2026-09-01',amount:50,active:true,
+    reason:expect.stringContaining('"employer":"entity"'),
+  })));
+  expect(onSaved).toHaveBeenCalled();
+});

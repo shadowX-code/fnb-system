@@ -6,6 +6,7 @@ import Badge from '../../../components/ui/Badge.jsx';
 import SelectField from '../../../components/forms/SelectField.jsx';
 import DatePickerField from '../../../components/forms/DatePickerField.jsx';
 import AdminFormField from '../../../components/forms/AdminFormField.jsx';
+import PayrollDeductionFields, { deductionEvidence, deductionEvidenceComplete, manualDeductionComponent, payrollComponentReason, serializeDeductionReason } from './PayrollDeductionFields.jsx';
 import { payrollService } from '../../../services/payrollService.js';
 
 const money = (value) => new Intl.NumberFormat('en-MY', { style: 'currency', currency: 'MYR' }).format(value);
@@ -23,10 +24,10 @@ export function ComponentSummary({ profile, components, date }) {
   }) : <p className="text-sm text-text-secondary">No recurring components. Add allowances or deductions through Manage Components.</p>}</div>;
 }
 
-export default function PayrollEmployeeComponents({ profile, components, date, onClose, onSaved }) {
+export default function PayrollEmployeeComponents({ profile, components, entityId, date, onClose, onSaved }) {
   const [selection, setSelection] = useState('');
   const [mode, setMode] = useState('');
-  const [draft, setDraft] = useState({ componentId: '', amount: '', effectiveFrom: date, reason: '' });
+  const [draft, setDraft] = useState({ componentId: '', amount: '', effectiveFrom: date, reason: '', evidence: {} });
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const rows = [...new Set((profile.recurring || []).map(v => v.component_id))].map(id => ({
@@ -35,29 +36,36 @@ export default function PayrollEmployeeComponents({ profile, components, date, o
   const selected = rows.find(r => r.id === selection);
   const begin = (action, row) => {
     setMode(action); setError('');
-    setDraft({ componentId: row?.id || '', amount: row?.latest?.amount || '', effectiveFrom: date, reason: '' });
+    setDraft({ componentId: row?.id || '', amount: row?.latest?.amount || '', effectiveFrom: date, reason: '', evidence: row ? {...deductionEvidence(row.latest?.reason), confirmed: false} : {} });
   };
   const save = async () => {
     setBusy(true);setError('');
     try {
-      await payrollService.adjustRecurring({ ...draft, profileId: profile.id, amount: Number(draft.amount), active: mode !== 'stop' });
+      const reason = isDeduction && mode !== 'stop'
+        ? serializeDeductionReason(draft.reason, draft.evidence, entityId) : draft.reason.trim();
+      await payrollService.adjustRecurring({ ...draft, reason, profileId: profile.id, amount: Number(draft.amount), active: mode !== 'stop' });
       await onSaved(); setMode('');
     } catch(e) { setError(e.message || 'Unable to save component change.'); }
     finally { setBusy(false); }
   };
   const selectedForDraft = rows.find(r => r.id === draft.componentId);
+  const draftDefinition = components.find(c => c.id === draft.componentId);
+  const isDeduction = draftDefinition?.component_type === 'deduction';
   const allowed = draft.componentId && draft.effectiveFrom && draft.reason.trim()
     && (!selectedForDraft || draft.effectiveFrom > selectedForDraft.latest.effective_from)
-    && (mode === 'stop' || Number(draft.amount) > 0);
+    && (mode === 'stop' || (Number(draft.amount) > 0
+      && (!isDeduction || (entityId && deductionEvidenceComplete(draft.evidence, draftDefinition, draft.amount)))));
   if (mode) return <Modal title={{add:'Add Component',change:'Change Amount',stop:'Stop Component'}[mode]} size="lg" onClose={() => setMode('')}
     description="Permanent employee setup. This creates a new effective-dated version; previous payroll evidence is never overwritten."
     footer={<><button className="btn-secondary" disabled={busy} onClick={() => setMode('')}>Back</button><button className="btn-primary" disabled={!allowed || busy} onClick={save}>{busy ? 'Saving…' : mode === 'stop' ? 'Stop Component' : 'Save Change'}</button></>}>
-    <div className="space-y-4">{mode === 'add' ? <SelectField label="Pay Component" searchable value={draft.componentId} onChange={componentId => setDraft(v=>({...v,componentId}))}
-      options={[{value:'',label:'Select component'},...components.filter(c=>c.is_active && ['allowance','deduction'].includes(c.component_type) && !rows.some(r=>r.id===c.id && r.latest.is_active)).map(c=>({value:c.id,label:c.name}))]} /> : <p className="font-bold">{selectedForDraft?.definition?.name}</p>}
+    <div className="space-y-4">{mode === 'add' ? <SelectField label="Pay Component" searchable value={draft.componentId} onChange={componentId => setDraft(v=>({...v,componentId,evidence:{}}))}
+      options={[{value:'',label:'Select component'},...components.filter(c=>c.is_active && (c.component_type === 'allowance' || (manualDeductionComponent(c) && c.mid_period_policy)) && !rows.some(r=>r.id===c.id && r.latest.is_active)).map(c=>({value:c.id,label:c.name}))]} /> : <p className="font-bold">{selectedForDraft?.definition?.name}</p>}
       {mode !== 'stop' && <AdminFormField label="Amount (MYR)" required><input className="control" inputMode="decimal" type="number" min="0.01" step="0.01" value={draft.amount} onChange={e=>setDraft(v=>({...v,amount:e.target.value}))} /></AdminFormField>}
       <DatePickerField label={mode === 'stop' ? 'Effective Stop Date' : 'Effective From'} required value={draft.effectiveFrom} onChange={effectiveFrom=>setDraft(v=>({...v,effectiveFrom}))} />
       {selectedForDraft && <p className="text-sm text-text-secondary">Latest scheduled version: {selectedForDraft.latest.effective_from}. Choose a later date; scheduled changes cannot overlap or be overwritten.</p>}
       <AdminFormField label="Reason" required><input className="control" value={draft.reason} onChange={e=>setDraft(v=>({...v,reason:e.target.value}))} /></AdminFormField>
+      {isDeduction && mode !== 'stop' && <PayrollDeductionFields component={draftDefinition} evidence={draft.evidence}
+        onChange={(key,value)=>setDraft(v=>({...v,evidence:{...v.evidence,[key]:value}}))} />}
       {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
     </div>
   </Modal>;
@@ -65,7 +73,7 @@ export default function PayrollEmployeeComponents({ profile, components, date, o
     footer={<><button className="btn-secondary" onClick={()=>setSelection('')}>Back</button>{selected.latest.is_active && <><button className="btn-secondary" onClick={()=>begin('stop',selected)}>Stop Component</button><button className="btn-primary" onClick={()=>begin('change',selected)}>Change Amount</button></>}</>}>
     <div className="space-y-4"><p>Current: <strong>{selected.current?.is_active ? money(selected.current.amount) : 'Stopped / not started'}</strong></p>
       {selected.upcoming.length>0 && <section><h3 className="font-bold">Future Changes</h3>{selected.upcoming.map(v=><p key={v.id} className="text-sm">{v.effective_from} · {v.is_active ? money(v.amount) : 'Stop scheduled'}</p>)}</section>}
-      <section><h3 className="mb-2 font-bold">Effective-dated History</h3><div className="divide-y divide-border">{[...selected.versions].reverse().map(v=><div key={v.id} className="py-2 text-sm"><strong>{v.effective_from} · {v.is_active ? money(v.amount) : 'Stopped'}</strong><p className="text-text-secondary">{v.reason} · Recorded {v.created_at?.slice(0,10) || '—'}</p></div>)}</div></section></div>
+      <section><h3 className="mb-2 font-bold">Effective-dated History</h3><div className="divide-y divide-border">{[...selected.versions].reverse().map(v=><div key={v.id} className="py-2 text-sm"><strong>{v.effective_from} · {v.is_active ? money(v.amount) : 'Stopped'}</strong><p className="text-text-secondary">{payrollComponentReason(v.reason)} · Recorded {v.created_at?.slice(0,10) || '—'}</p></div>)}</div></section></div>
   </Modal>;
   return <Modal title={`Manage Components · ${profile.employee_name}`} size="xl" onClose={onClose}
     description="Recurring allowances and deductions. One-period adjustments belong in the Payroll Run."
