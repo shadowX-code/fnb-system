@@ -149,9 +149,19 @@ export function createAdaptiveInvestigation(secret,depth='standard'){
     if(evidence.some(item=>outcomeFor(item)!=='SUCCESS'))invalid('source_outcome');
     // A register total has no evidence for a distribution or any record's
     // attributes. Render only its scoped count when no breakdown was read.
-    if(evidence.some(item=>item.requested_scope?.mode==='summary'&&item.aggregate_complete===true&&
+    const includesCount=evidence.some(item=>item.requested_scope?.mode==='summary'&&item.aggregate_complete===true&&
       Number.isSafeInteger(item.total_matching)&&!item.summary&&!item.grouping&&!item.requisition_status&&!item.analysis&&
-      !item.metric_evidence&&!item.monthly_totals&&!item.ranking&&!item.rows?.length&&Object.keys(item).every(k=>!k.endsWith("_count")||["returned_count","total_count"].includes(k)))&&!business.analyze?.(evidence))continue;
+      !item.metric_evidence&&!item.monthly_totals&&!item.ranking&&!item.rows?.length&&Object.keys(item).every(k=>!k.endsWith("_count")||["returned_count","total_count"].includes(k)));
+    if(includesCount&&!business.analyze?.(evidence)){
+     if(row.type==='confirmed'&&evidence.length===1&&!findings.some(f=>f.evidence.includes(references[0]))){
+      const verified=business.formatCount?.(evidence[0],prompt);
+      if(verified){
+       findings.push({type:'confirmed',evidence:references});
+       facts.push(language.confirmed+' · '+verified+' ['+references[0]+']');
+      }
+     }
+     continue;
+    }
     if(row.type==='derived'&&!business.analyze?.(evidence)&&!evidence.some(item=>item.grouping?.status==='verified')&&!evidence.some(item=>item.analysis||item.metric_evidence?.some(metric=>metric.status==='available')))
      continue;
     if(row.type==='possible'&&(!attempts.some(step=>['alternative','corroboration'].includes(step.decision?.purpose)&&

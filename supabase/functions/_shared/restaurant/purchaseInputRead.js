@@ -1,5 +1,6 @@
 import {countedRows,invalidArgument,month,readContract} from '../assistant/readContract.js';
 import {formatSupplierPurchases,formatSupplierRanking,loadSupplierPurchases,purchaseAnswerAmounts,purchaseOutlet,purchaseOutletFields,purchasePageSize,supplierFilter,supplierPurchaseIntent,supplierPurchaseMetrics,validatePurchaseScope} from './supplierPurchases.js';
+import {sumAmount} from './analytics.js';
 import {purchaseRecordLabels} from './purchaseRecordLabels.js';
 
 const fields=['id','outlet_id','year','month','supplier_id','category_id','amount','updated_at'];
@@ -19,6 +20,10 @@ export const purchaseInputRead=readContract({
  formatEvidence(evidence,prompt){
   if(evidence.requested_scope.mode==='supplier_totals')
    return formatSupplierPurchases(evidence,prompt,{evidenceOnly:true});
+  if(Number.isFinite(evidence.recorded_total)){
+   const money=new Intl.NumberFormat('en-MY',{style:'currency',currency:'MYR'}).format(evidence.recorded_total);
+   return [evidence.outlet.name,evidence.requested_scope.month,'Recorded purchases '+money].join(' · ')+'.';
+  }
   const [row]=evidence.rows||[];
   if(evidence.entry_count!==1||evidence.requested_scope.mode!=='list'||!row?.category_name||!row.supplier_name)return null;
   const amount=Number(row.amount);
@@ -48,7 +53,10 @@ export const purchaseInputRead=readContract({
   if(args.sort!=='id')query=query.order('amount',{ascending:args.sort==='amount_asc',nullsFirst:false});
   const result=await countedRows(query.order('id'),args,[...fields,'supplier','category'],signal);
   const rows=result.rows.map(({supplier,category,...row})=>({...row,...purchaseRecordLabels({supplier,category})}));
-  return {...result,outlet,rows,entry_count:result.total_matching,returned_count:rows.length,complete:false};
+  const completeAmounts=args.mode==='list'&&args.page===1&&rows.length>0&&rows.length===result.total_matching&&
+   rows.every(row=>row.amount!=null&&Number.isFinite(Number(row.amount)));
+  return {...result,outlet,rows,entry_count:result.total_matching,returned_count:rows.length,complete:false,
+   ...(completeAmounts?{recorded_total:Math.round(sumAmount(rows)*100)/100}:{})};
  },
  project:data=>data,
  interface:{authority:'Restaurant Purchase Input monthly records and the Admin purchase-record display labels',

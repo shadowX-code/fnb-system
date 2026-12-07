@@ -32,7 +32,7 @@ import {systemGuidance} from '../_shared/assistant/systemGuidance.js';
 import {entityKey,namedOutlets,outletDirectory,resolveBrand,resolveOutlet} from '../_shared/assistant/entityResolution.js';
 import {invalidArgument,permitted} from '../_shared/assistant/readContract.js';
 import {operationalAnalysis,verifiedAnswerAmounts,verifyReadEvidence} from '../_shared/assistant/evidence.js';
-import {affirmedOutlet,asksForAnalysis,businessReplyLanguage,confirmedOutlet,continuedPage,correctedOutletWording,outcomeFor,outletContinuation,pageRequest,previousBusinessResult,previousNamedTurn} from './businessQuery.js';
+import {affirmedOutlet,asksForAnalysis,businessReplyLanguage,confirmedOutlet,continuedPage,correctedOutletWording,outcomeFor,outletContinuation,pageRequest,previousBusinessResult,previousNamedTurn,sourcedResultSummary} from './businessQuery.js';
 
 // Composition of implemented module contracts, not a permission or grant store.
 // Discovery never makes a module executable. ACTION tools create previews only.
@@ -303,10 +303,23 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    const deltas=periodDeltas(evidences,assistantQuery);
    return deltas.length?{...analysis,period_deltas:deltas}:analysis;
   },
-  supportingChecks(items,prompt){
+  supportingChecks(items,prompt,outlets=[]){
    if(!items.length)return [];
    const owners=new Set(items.map(e=>assistantQuery(e.capability)).filter(op=>op.supportingChecks));
-   return [...owners].flatMap(op=>op.supportingChecks(items.filter(e=>e.capability===op.id),items,prompt));
+   const support=[...owners].flatMap(op=>op.supportingChecks(items.filter(e=>e.capability===op.id),items,prompt));
+   const remaining=[];
+   for(const item of items){
+    const {outlet,period}=item.resolved_scope||{};
+    if(!outlet||!outlets.some(row=>row.id===outlet.id))continue;
+    for(const next of outlets){
+     const covered=items.some(e=>e.capability===item.capability&&e.resolved_scope?.outlet?.id===next.id&&
+      e.resolved_scope?.period?.from===period?.from&&e.resolved_scope?.period?.to===period?.to);
+     if(!covered&&!remaining.some(e=>e.operation===item.capability&&e.outlet_name===next.name&&e.month===period?.from))
+      remaining.push({operation:item.capability,requirement:'Compare the same requested measure for the other outlet',
+       outlet_name:next.name,month:period?.from,scope_coverage:true});
+    }
+   }
+   return [...support,...remaining];
   },
   groundedRecommendation,
   reviewPriorities(items){
@@ -565,7 +578,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
        JSON.stringify(row.requested_scope[key])===JSON.stringify(value));
      });
      if(prior)return {operation:id,query_outcome:outcomeFor(prior),already_read:true,not_business_evidence:true,
-      instruction:'This result is already covered by a verified read in this turn. Use its earlier evidence. Ask for clarification if unresolved.'};
+      instruction:'This exact scope is already covered. Use its earlier evidence. For another requested part, use the other entity, measure or source.'};
     }
     // caller is the authenticated human client, never the service-role client.
     const evidence=await (readFactory&&id===finishedGoodsRead.id?readFactory(args,signal):operation.kind==='GUIDANCE'?operation.execute(caller,args,signal,sessionId,query=>workflowKnowledge(query,operations,
@@ -618,6 +631,12 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    const owner=assistantQuery(e.capability);
    if(owner.kind!=='READ'||owner.moduleInterface.source!==e.source||owner.moduleInterface.evidence_version!==e.version)return null;
    return owner.reportContext?.(e,prompt,language);
+  },
+  formatCount(item,prompt){
+   const owner=assistantQuery(item.capability);
+   const filters=item.requested_scope;
+   return owner.format?.(item,prompt)||
+    [owner.label,filters.name,filters.code].filter(Boolean).join(' · ')+' — '+sourcedResultSummary(item,prompt);
   },
   authoritativeSummary(item,prompt){return Boolean(item.grouping)||assistantQuery(item.capability).authoritativeSummary?.(item,prompt);},
   sourceLabel(id){return assistantQuery(id)?.label;},

@@ -213,14 +213,20 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
      adaptive:args.provider==='openai',modelDriven:args.provider==='openai',
      currentEvidence:evidenceItems(turn?.evidence),scopeContext:transcript&&business.turnScope?.(transcript,priorHistory,readSignal)};
     const evidence=await business.execute(tool,args.arguments,readSignal,execution);
+    const saved=execution.currentEvidence;
     if(args.turn_id&&!evidence.not_business_evidence&&!evidence.no_evidence){
      stage='evidence';
      await voiceHistory({...args,step:'evidence',evidence});
     }
     traceTool(stage,evidence.error||(evidence.discovery_only?'discovery':'returned'),
      evidence.discovery_only?evidence:undefined,evidence.validation);
-    result=evidence;
-    return evidence;
+    const outlets=await execution.scopeContext?.comparisonOutlets?.()||[];
+    const owner=evidence.capability||evidence.operation||identity.operation;
+    const pending=outlets.length?business.supportingChecks?.([...saved,evidence],transcript,outlets)
+     ?.filter(check=>check.operation===owner).map(check=>check.outlet_name).filter(Boolean):[];
+    result=pending?.length?{...evidence,remaining_requested_outlets:[...new Set(pending)],
+     scope_instruction:'This result only covers its shown filters. Check other explicitly requested scopes using their own filters.'}:evidence;
+    return result;
    } catch(error) {
     const failure = error.diagnostic?.operation?error:voiceToolFailure(error,identity,stage);
     traceTool(stage,failure.code);

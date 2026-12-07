@@ -27,7 +27,7 @@ export function businessResultForAnswer(evidence, prompt=''){
     (facts.total_matching??facts.total_count??facts.summary?.total)>0){
   delete facts.rows;
   delete facts.returned_count;
-  facts.detail_omitted='Summary only. Use the reported total. Request a list for individual records.';
+  facts.detail_omitted='This mode omits individual records. A record count does not verify any requested amount. Use the available amount mode or list for values.';
  }
  const hint=presentationText(answer_hint,prompt);
  const coverage={

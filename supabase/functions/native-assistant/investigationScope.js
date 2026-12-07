@@ -314,6 +314,15 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    if(windows.length!==1||windows[0].month||!fields.month)return true;
    return Boolean(operation.annualMode||fields.year&&fields.month.type.includes('null'));
   },
+  async comparisonOutlets(){
+   if(!/\b(?:both|each) (?:of (?:the |these )?)?(?:named |these |the )?(?:outlets|branches)\b|\bfor each outlet\b|两个门店|兩個門店|kedua-dua cawangan/iu.test(wording))
+    return [];
+   const named=namedOutlets(await outletRows().catch(error=>{
+    if(['business_read_denied','business_read_unavailable','entity_scope_required'].includes(error.code))return [];
+    throw error;
+   }),wording);
+   return named.length>=2&&named.length<=12?named:[];
+  },
   async missingOutlets(evidence){
    if(!outlets||!evidence.length)return [];
    const requested=namedOutlets(await outlets,wording);

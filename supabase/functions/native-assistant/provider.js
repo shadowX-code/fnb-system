@@ -166,7 +166,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
  };
  const partial=(reason,missingOutlets)=>partialInvestigationReply({confirmed,attempts,prompt:claim.prompt,business,reason,missingOutlets});
  const steps=new Map();
- const openChecks=()=>investigation&&confirmed.length?business.supportingChecks?.(confirmed,claim.prompt)||[]:[];
+ const comparisonOutlets=investigation?await scopeContext.comparisonOutlets?.()||[]:[];
+ const openChecks=()=>investigation&&confirmed.length?business.supportingChecks?.(confirmed,claim.prompt,comparisonOutlets)||[]:[];
  const pendingSteps=()=>goal?.filter(step=>step.tool&&!steps.get(step.operation)?.settled)||[];
  // Rebuild a small working set on each decision. Historical provider calls,
  // repeated instructions and obsolete schemas do not grow with the transcript.
@@ -512,6 +513,10 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
      throw error;
     }
     const assessment=investigation.record();
+    if(allowTools&&openChecks().length&&!diagnostics.followed_pending_check){
+     diagnostics.followed_pending_check=true;
+     continue;
+    }
     if(stopReason==='investigation_limit'&&assessment.stop==='sufficient'&&assessment.findings?.length&&(!assessment.unknowns?.length||diagnostics.synthesis_reserved&&!openChecks().length))stopReason=null;
     if(assessment.stop!=='sufficient'||assessment.unknowns?.length)stopReason??=assessment.stop==='sufficient'?'unresolved_evidence':assessment.stop;
     if(!assessment.findings?.length&&assessment.stop==='sufficient')stopReason??='unresolved_evidence';
@@ -531,12 +536,12 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     }).join('\n');
    }
    const result=confirmed.find(item=>item.capability===plan?.operation);
-   const single=!partialGoal&&confirmed.length===1?confirmed[0]:null;
    const metricResults=confirmed.filter(item=>item.metric_evidence?.length);
    const metricAnswer=metricResults.length&&confirmed.map(item=>
     business?.format?.(item.capability,item,claim.prompt)||sourcedResultSummary(item,claim.prompt)).filter(Boolean).join('\n');
-   const candidate=metricAnswer||result&&planned&&(!scopeContext||!analytical||result.cost_trend)&&business?.format?.(result.capability,result,claim.prompt)||
-    single&&business?.formatFollowUpAnswer?.(single.capability,single,claim.prompt);
+   const ownerAnswers=partialGoal?[]:confirmed.map(item=>business?.formatFollowUpAnswer?.(item.capability,item,claim.prompt));
+   const sharedAnswer=ownerAnswers[0]&&ownerAnswers.every(value=>value===ownerAnswers[0])?ownerAnswers[0]:null;
+   const candidate=metricAnswer||result&&planned&&(!scopeContext||!analytical||result.cost_trend)&&business?.format?.(result.capability,result,claim.prompt)||sharedAnswer;
    const formatted=candidate&&!exposesExecution(candidate,claim.prompt)?candidate:null;
    if(formatted)reply=formatted;
    if(!investigation&&!partialGoal&&!formatted&&!confirmed.some(item=>outcomeFor(item)==='SUCCESS')&&(lastOutcome||plan||goal||analytical&&promptTools.length)){
@@ -593,10 +598,11 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    const missingMetric=requestedMetric&&!metricResults.some(result=>result.metric_evidence.some(entry=>entry.metric===requestedMetric.key));
    if(missingMetric)reply=confirmed.length?partial('missing_metric'):unverifiedReadReply(claim.prompt);
    const outstanding=openChecks();
+   const outstandingReason=outstanding.some(check=>!check.scope_coverage)?'missing_support':'incomplete_scope';
    if(outstanding.length)diagnostics.unresolved_checks=outstanding.map(({requirement,outlet_name,month})=>({requirement,outlet_name,month}));
    const discoveryMiss=investigation&&attempts.some(a=>a.operation==='find_business_queries'&&a.status==='unavailable')&&
     confirmed.length&&confirmed.every(e=>e.knowledge);
-   const reason=discoveryMiss?'unresolved_evidence':outstanding.length?'missing_support':missingMetric?'missing_metric':incompleteMetric?'incomplete_coverage':missingOutlets.length?'incomplete_scope':unrecovered?'source_unavailable':scopeContext&&analytical&&empty?'unverified_empty':
+   const reason=discoveryMiss?'unresolved_evidence':outstanding.length?outstandingReason:missingMetric?'missing_metric':incompleteMetric?'incomplete_coverage':missingOutlets.length?'incomplete_scope':unrecovered?'source_unavailable':scopeContext&&analytical&&empty?'unverified_empty':
     scopeContext&&empirical&&incompleteCoverage?'incomplete_coverage':stopReason||(partialGoal?'incomplete_goal':!confirmed.length&&attempts.length?'source_unavailable':null);
    if(!missingMetric&&reason&&confirmed.length&&scopeContext&&(incompleteMetric||missingOutlets.length||unrecovered||analytical&&empty||empirical&&incompleteCoverage||stopReason==='investigation_limit'))
     reply=partial(reason,missingOutlets);
@@ -615,7 +621,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     const qualified=confirmed.length?[partial(reason,missingOutlets),notice].join('\n'):notice;
     if(qualified.length<=3000)reply=qualified;
    }
-   if(outstanding.length)reply=partial('missing_support',missingOutlets);
+   if(outstanding.length)reply=partial(outstandingReason,missingOutlets);
    const unlinked=investigation&&business.requiresQualification?.(confirmed,reply);
    if(unlinked)reply=partial('unlinked_evidence',missingOutlets);
    if(!unlinked&&!outstanding.length)reply=prioritize(reply,ownerSummary);
