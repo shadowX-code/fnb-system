@@ -5,7 +5,8 @@ import VoiceUsage from './VoiceUsage.jsx';
 import Drawer from '../../components/ui/Drawer.jsx';
 import VoiceInteraction from './VoiceInteraction.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, AudioLines, Download, History, Brain, Plus, Maximize2, Minimize2 } from 'lucide-react';
+import {assistantCall} from './nativeAssistantService.js';
+import { ClipboardCheck, Ellipsis, ArrowLeft, AudioLines, Download, History, Brain, Plus, Maximize2, Minimize2 } from 'lucide-react';
 import { HistoryDrawer, MemoryDrawer } from './AssistantDrawers.jsx';
 import useNetworkFullscreen from '../operations-network/useNetworkFullscreen.js';
 import { ASSISTANT_STAGING_ALLOWED } from './assistantEnvironment.js';
@@ -22,10 +23,32 @@ export default function AiAssistantPage({ ui, auth }) {
   const { fullscreen, notice, toggleFullscreen } = useNetworkFullscreen(root, { native: false });
   useEffect(()=>setHudView(fullscreen),[fullscreen,setHudView]);
   const voiceLocked=realtimeState.active||['connecting','reconnecting','ending'].includes(realtimeState.state);
+  const [compact,setCompact]=useState(false),[pending,setPending]=useState(0);
+  const menu=useRef(null);
+  useEffect(()=>{
+    if(typeof ResizeObserver==='undefined')return;
+    const observer=new ResizeObserver(([entry])=>setCompact(entry.contentRect.width<1240));
+    observer.observe(root.current);
+    return ()=>observer.disconnect();
+  },[]);
+  useEffect(()=>{
+    setPending(0);
+    if(!thread?.id||drawer||!ASSISTANT_STAGING_ALLOWED)return;
+    const controller=new AbortController();
+    assistantCall('action_list',{session_id:thread.id},controller.signal).then(({intents})=>{
+      if(!controller.signal.aborted)setPending(intents.filter(i=>i.state==='preview'&&Date.parse(i.expires_at)>Date.now()).length);
+    }).catch(()=>{});
+    return ()=>controller.abort();
+  },[thread,drawer,auth?.user?.id]);
   const threadControls=<>
-    <button type="button" className="btn-ghost" onClick={()=>setDrawer('actions')}>Pending actions</button>
+    <button type="button" className="btn-ghost" onClick={()=>setDrawer('actions')}><ClipboardCheck size={16}/> Pending actions{pending>0&&' ('+pending+')'}</button>
     <button type="button" className="btn-ghost" aria-label="History" onClick={()=>setDrawer('history')}><History size={16}/> History</button>
     <button type="button" className="btn-ghost" onClick={()=>setDrawer('memory')}><Brain size={16}/> <span className="assistant-memory-label">Personal memory</span></button>
+  </>;
+  const secondary=<>{threadControls}
+    <button type="button" className="btn-ghost" onClick={toggleFullscreen}><Maximize2 size={16}/> Immersive view</button>
+    {auth?.hasPermission?.('reports.export')&&<AnalyzeWithAI auth={auth} label="Export report" exportMode disabled={voiceLocked}/>}
+    <a className="btn-ghost assistant-source-link" href="/open-source/jarvis/source.zip" download aria-label="HUD source & license" title="HUD source & license"><Download size={16}/>{compact&&' HUD source & license'}</a>
   </>;
   async function newThread(){
     setThreadError('');
@@ -51,10 +74,13 @@ export default function AiAssistantPage({ ui, auth }) {
             onChange={value=>{setDepthLabel(value);setDepth(value);}}/>
           <AnalyzeWithAI auth={auth} label="Reports" disabled={voiceLocked} onOpenThread={id=>threadAction('history',id)}/>
         </>}
-        {threadControls}
-        <button type="button" className="btn-secondary" disabled={voiceLocked} title={voiceLocked?'End voice to start a new conversation':undefined} onClick={newThread}><Plus size={16}/> New conversation</button>
-        <button type="button" className="btn-ghost" onClick={toggleFullscreen}><Maximize2 size={15}/> Immersive view</button>
-        <a className="btn-ghost assistant-source-link" href="/open-source/jarvis/source.zip" download aria-label="HUD source & license"><Download size={15}/></a>
+        <button type="button" className="btn-primary" disabled={voiceLocked} aria-label="New conversation" title={voiceLocked?'End voice to start a new conversation':'New conversation'} onClick={newThread}><Plus size={16}/> <span>New conversation</span></button>
+        {compact?<details className="assistant-overflow" ref={menu} onKeyDown={event=>{
+          if(event.key==='Escape'){menu.current.open=false;menu.current.querySelector('summary').focus();}
+        }} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))event.currentTarget.open=false;}}>
+          <summary aria-label="More conversation controls" className="btn-secondary"><Ellipsis size={18}/></summary>
+          <div onClick={event=>{if(event.target.closest('button,a'))menu.current.open=false;}}>{secondary}</div>
+        </details>:secondary}
       </nav>
     </header>}
     {fullscreen&&<header className="assistant-hud-header">

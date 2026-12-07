@@ -1,5 +1,10 @@
 # FeedX Development Log
 
+## 2026-12-07 — Contextual Assistant and agreement knowledge
+
+L3. Added purpose-gated contextual questions and reports, responsive conversation controls, structured validation diagnostics, publication discovery and a separate default-off agreement read. Staging verification distinguishes live answers from contract tests. No model or existing connection change.
+
+
 ## 2026-12-06 — Shared Assistant analysis, reports and monitoring
 
 Live verification replaced free-form tool arguments with strict, scoped READ schemas and added owner-specific recovery, aligned cross-outlet EBITDA contributions and filter-aware evidence summaries. Staging uses the common Assistant dispatcher for adaptive analysis, contextual reports and report source rechecks. Owner contracts extend outlet performance, purchasing and historical Factory evidence. Private monthly monitoring rechecks current Reporting permission and scope, with configurable signals and opt-in follow-up. No scheduled provider spend or business mutations. [Authority](docs/architecture/trusted-authorities.md#adaptive-investigation) · [Coverage](docs/audits/assistant-intelligence-coverage.md)

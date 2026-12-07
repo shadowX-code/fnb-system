@@ -644,8 +644,9 @@ export default function SalesComparisonPage({ store, setStore, ui, auth }) {
   }
 
   const reportOutlet = store.outlets.find(outlet => outlet.id === filters.outletId)?.name;
-  const analysis = <AnalyzeWithAI auth={auth} disabled={!reportOutlet || !filters.year}
-    objective={`Sales Comparison for ${reportOutlet}, calendar year ${filters.year}. Review monthly net sales and investigate channel and deduction changes. Use ${compareWith.toLowerCase()} where the baseline is available. Flag missing periods and recommend next checks.`} />;
+  const analysis = <AnalyzeWithAI auth={auth} moduleId="sales-comparison"
+    context={{Source:"Sales Comparison",Outlet:reportOutlet,Period:String(filters.year),Comparison:compareWith}} disabled={!reportOutlet || !filters.year}
+    objective={`Review monthly net sales and investigate channel and deduction changes. Use ${compareWith.toLowerCase()} where the baseline is available. Flag missing periods and recommend next checks.`} />;
 
   return (
     <div className="space-y-4">

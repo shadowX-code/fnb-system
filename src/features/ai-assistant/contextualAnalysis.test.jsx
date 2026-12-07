@@ -16,10 +16,13 @@ afterEach(()=>{cleanup();localStorage.clear();vi.clearAllMocks();});
 
 it.each([[PurchaseComparisonPage,'Purchase'],[SalesComparisonPage,'Sales']])('prepares an editable contextual question without sending records or making a paid call (%s)',async(Page,name)=>{
   localStorage.setItem('salesPurchase.periodFilters',JSON.stringify({outletId:'outlet-id',year:2025}));
+  assistantCall.mockResolvedValue({runtime:{ready:true,capabilities:[{kind:'READ',availability:'connected',module_id:name.toLowerCase()+'-comparison'}]}});
   render(<Page store={store} setStore={vi.fn()} ui={{notify:vi.fn()}} auth={auth}/>);
-  fireEvent.click(screen.getByRole('button',{name:'Analyze with AI'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Analyze with AI'}));
+  expect((await screen.findAllByText('River Café')).length).toBeGreaterThan(0);
+  fireEvent.click(await screen.findByRole('button',{name:'Generate Report'}));
   const field=await screen.findByRole('textbox',{name:'What should the report cover?'});
-  expect(field.value).toContain(name+' Comparison for River Café, calendar year 2025');
+  expect(field.value).toContain('Review');
   expect(field.value).not.toContain('outlet-id');
-  expect(assistantCall).not.toHaveBeenCalled();
+  expect(assistantCall.mock.calls.every(([action])=>action==='status')).toBe(true);
 });

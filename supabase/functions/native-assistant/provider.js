@@ -177,7 +177,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    if(attempts.filter(a=>a.operation===id&&a.status==='invalid_filter').length>=2)return false;
    if(sameScope&&priorOwners.length&&!confirmed.length&&!lastDiscovery&&!priorOwners.includes(id))return false;
    // Once a scoped read repeats, offer untried paths or discovery instead.
-   if(attempts.at(-1)?.operation===id&&attempts.at(-1)?.status==='reused'&&!targets.includes(id))return false;
+   if(attempts.some(a=>a.operation===id&&['reused','denied','unavailable'].includes(a.status))&&!targets.includes(id))return false;
    if(availablePopulation.includes(id)&&confirmed.some(item=>item.capability===id&&item.requested_scope?.mode==='summary')&&!targets.includes(id))return false;
    if(availablePopulation.length&&attempts.some(a=>a.operation===id&&a.status==='unresolved_scope'))return false;
    if(availablePopulation.length&&!confirmed.length&&!lastDiscovery&&!availablePopulation.includes(id))return false;
@@ -451,7 +451,11 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
      await metadata(reason);
      return {reply:partial(reason),input_tokens:inputTokens,output_tokens:outputTokens,latency_ms:Date.now()-started};
     }
-    reply=investigation.finish(reply,confirmed,claim.prompt,business,attempts);
+    try{reply=investigation.finish(reply,confirmed,claim.prompt,business,attempts);}
+    catch(error){
+     diagnostics.answer_failure=data.output.some(item=>item.content?.some?.(part=>part.type==='refusal'))?'refusal':error.diagnostic?.answer_field||'validation';
+     throw error;
+    }
     const assessment=investigation.record();
     if(stopReason==='investigation_limit'&&assessment.stop==='sufficient'&&assessment.findings?.length&&(!assessment.unknowns?.length||diagnostics.synthesis_reserved&&!openChecks().length))stopReason=null;
     if(assessment.stop!=='sufficient'||assessment.unknowns?.length)stopReason??=assessment.stop==='sufficient'?'unresolved_evidence':assessment.stop;
@@ -522,6 +526,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
      ms:'Hasil semakan ada dalam bukti perniagaan. Saya belum dapat mengesahkan kesimpulan ini.',
      en:'The source result is saved with this reply. I couldn’t verify a clear answer to your question.'}[language];
    }
+   if(investigation&&(!reply||reply.includes(key)||reply.length>3000))
+    diagnostics.answer_failure=!reply?'no_valid_findings':reply.length>3000?'rendered_length':'protected_text';
    if(!reply||reply.includes(key)||reply.length>3000||claim.kind==='test'&&reply!=='READY')throw new AssistantError('provider_reply_invalid',502);
    const unrecovered=attempts.some((entry,i)=>entry.code&&entry.operation!=='find_business_queries'&&
     (entry.code!=='tool_arguments_invalid'||!attempts.slice(i+1).some(later=>later.operation===entry.operation&&later.evidence_id)));

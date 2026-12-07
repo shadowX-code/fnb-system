@@ -65,6 +65,7 @@ export const scenarios={
   assert.match(reply,new RegExp(`${number(source.stock.quantity)}\\s*${escaped(source.stock.unit)}\\b`,'i'));
  }),
  knowledge_crew_current:scenario('Crew',['read_crew_published_sop'],'At Friends Corner, what does the current Workstation Cleanliness SOP say to do with used items? Cite its version and outlet.',([e],reply,source)=>checkKnowledge(e,reply,source)),
+ knowledge_programme_agreement:scenario('Factory',['read_factory_programme_agreement'],'What does the current published agent agreement say on the requested topic? Cite its title and version without inferring acceptance.',([e],reply,source)=>checkKnowledge(e,reply,source)),
  knowledge_factory_cleaning:scenario('Factory',['read_factory_cleaning_methods'],'What are the recorded steps in the current MeSTI Clean-in-Place method reference? Cite the version.',([e],reply,source)=>checkKnowledge(e,reply,source)),
  knowledge_crew_historical:scenario('Crew',['read_crew_published_sop'],'Read the specified historical published Crew SOP version. Identify it as historical and cite that version.',([e],reply,source)=>checkKnowledge(e,reply,source)),
  knowledge_crew_onboarding:scenario('Crew',['read_crew_onboarding_catalogue'],'What does the current published Crew Onboarding lesson say for the specified outlet and topic?',([e],reply,source)=>checkKnowledge(e,reply,source)),

@@ -73,10 +73,12 @@ export const assistantCoverageReview = {
     missing: "No individual settlement evidence, payouts or bank details.", reads: ["read_factory_agentship_overview"]
   },
   "factory_agent_programme": {
-    classification: "blocked",
-    limitBasis: "authority",
-    missing: "Agent Programme settings and price previews use the permission-checked Factory Admin interface. Phase 1 exposes no Assistant read or action.",
-    reads: []
+    classification: "partial",
+    available: "Current published common agreement text by programme and topic, subject to Factory Agents view permission.",
+    missing: "Draft settings, individual agreements, payout previews, acceptance and earlier versions are excluded.",
+    reads: ["read_factory_programme_agreement"],
+    evidence: ["supabase/functions/_shared/factory/agentshipOverviewRead.js"],
+    certification: ["knowledge_programme_agreement"]
   },
   "factory_equipment": {
     classification: "partial",

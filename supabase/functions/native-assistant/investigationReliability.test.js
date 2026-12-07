@@ -408,3 +408,22 @@ test('a count-only return with positive matches does not imply empty records or 
  assert.equal(owner.boundArguments({...a,status:'certified'},'Which skills must be certified?').status,null);
  assert.equal(owner.boundArguments({...a,status:'inactive'},'List inactive skills').status,undefined);
 });
+
+test('programme knowledge projects only the currently authorized common agreement',async()=>{
+ const op=assistantQuery('read_factory_programme_agreement');
+ const args={programme:null,query:'returns'};
+ const row={id,version:2,published_at:'2026-10-02',title:'Terms',terms:'Returns require approval.'};
+ let version=2,allow=true;
+ const caller={rpc(name,a){return query({data:name==='current_user_has_permission'?allow:a.p_view==='agents'?
+  {programmes:[{name:'Central',id}]}:{programme_id:id,current_agreement_version:version,rows:['PRIVATE'],
+   agreements:[row,{...row,version:3,terms:'PRIVATE'},{...row,agent_id:id,terms:'PRIVATE'}]}});}};
+ const result=await op.execute(caller,args);
+ assert.match(result.knowledge.citations[0].excerpt,/approval/);
+ assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
+ version=null;
+ assert.equal((await op.execute(caller,args)).knowledge.status,'no_current_version');
+ version=4;
+ await assert.rejects(op.execute(caller,args),{code:'business_read_unavailable'});
+ allow=false;
+ await assert.rejects(op.execute(caller,args),{code:'business_read_denied'});
+});

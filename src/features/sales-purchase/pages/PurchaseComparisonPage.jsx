@@ -949,8 +949,9 @@ export default function PurchaseComparisonPage({ store, setStore, ui, auth }) {
   ];
 
   const reportOutlet = store.outlets.find(outlet => outlet.id === filters.outletId)?.name;
-  const analysis = <AnalyzeWithAI auth={auth} disabled={!reportOutlet || !filters.year}
-    objective={`Purchase Comparison for ${reportOutlet}, calendar year ${filters.year}. Review recorded monthly purchase trends and investigate the main supplier and category cost drivers. Use ${compareWith.toLowerCase()} where the baseline is available. Flag missing periods and recommend next checks.`} />;
+  const analysis = <AnalyzeWithAI auth={auth} moduleId="purchase-comparison"
+    context={{Source:"Purchase Comparison",Outlet:reportOutlet,Period:String(filters.year),Comparison:compareWith}} disabled={!reportOutlet || !filters.year}
+    objective={`Review recorded monthly purchase trends and investigate the main supplier and category cost drivers. Use ${compareWith.toLowerCase()} where the baseline is available. Flag missing periods and recommend next checks.`} />;
 
   return (
     <div className="space-y-4">

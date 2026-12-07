@@ -60,10 +60,21 @@ export function identifyReadOwner(operations,search){
 }
 
 export function discoverQueries(operations,capabilities,args){
- const available=new Set(capabilities.filter(c=>c.availability==='connected').map(c=>c.id));
+ const available=new Set(capabilities.filter(c=>c.availability==='connected'&&c.knowledge?.availability!=='denied').map(c=>c.id));
  const search=args.search.trim();
  const avoiding=excludeCompetingQueries(operations,search);
+ const authorized=operations.filter(op=>available.has(op.id)&&op.knowledge);
  const {matches,preferred}=rankQueries(operations.filter(op=>available.has(op.id)),search,avoiding);
+ // Discovery only. Authority and publication wording never select or run a read by themselves.
+ if(!/^(?:read|prepare)_/i.test(search)){
+  const terms=discoveryWords(search);
+  for(const op of authorized){
+   if(avoiding.has(op.id)||matches.some(row=>row.operation.id===op.id))continue;
+   const words=discoveryWords([op.knowledge.authority,op.knowledge.owner,op.knowledge.publication,op.label].join(' '));
+   if(terms.filter(word=>words.includes(word)).length>=2)
+    matches.push({operation:op,entry:businessSemanticEntry(op)});
+  }
+ }
  const analysis_contracts=args.page===1?discoverSemanticTopics(operations,available,search):[];
  const order=[...new Set([...analysis_contracts.filter(topic=>topic.requested_read).map(topic=>topic.owner),
   ...matches.slice(0,2).map(match=>match.operation.id),...analysis_contracts.map(topic=>topic.owner),

@@ -466,3 +466,6 @@ Configuration alone loads domain definitions and the caller's latest metered che
 Population reviews can rank owner-declared checks on observed exceptions ahead of possible exposure. Reference positions stay bound to the current evidence. Missing inputs never supply an exception. Cash event windows, team review eligibility and skill requirements remain separate from balances, performance and personal certification.
 
 The optional monthly-review save setting `schedule_first` defers only the initial refresh to the normal scheduler. Default immediate delivery, authorization, deduplication, follow-up and pause behavior are unchanged.
+
+### Assistant programme knowledge
+The Factory Agents Admin agreements projection selects the current common version using the database clock. The independent programme agreement READ requires its connection and Factory Agents view permission. It emits bounded published terms only. Missing or unmatched versions cannot substitute the latest row. Individual acceptance, policies, payout settings and contacts are excluded.

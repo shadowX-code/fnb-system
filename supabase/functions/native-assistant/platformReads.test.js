@@ -13,6 +13,9 @@ test('fixed connection allowlist covers exactly the shipped contracts',()=>{
  const added=update.match(/anchor\|\|\$a\$,'([^']+)'\$a\$/)[1];
  assert(update.includes("'read_factory_calibration','read_factory_product_movements'"));
  ids.splice(ids.indexOf('read_factory_product_movements')+1,0,added);
+ const agreement=fs.readFileSync(new URL('../../migrations/20261207000926_assistant_programme_agreement.sql',import.meta.url),'utf8');
+ assert(agreement.includes("'read_factory_product_movements','read_factory_agentship_overview'"));
+ ids.splice(ids.indexOf(added)+1,0,agreement.match(/anchor\|\|\$a\$,'([^']+)'\$a\$/)[1]);
  assert.deepEqual(['read_employee_directory',...ids],operations.map(o=>o.id));
  const forward=fs.readFileSync(new URL('../../migrations/20261117094742_module_owned_ai_employee_reads.sql',import.meta.url),'utf8');assert(forward.includes("not in ('read_employee_directory','read_recipe_ingredients'"));assert.equal(new Set(ids).size,ids.length);
 });
@@ -96,5 +99,5 @@ test('shared module coverage does not duplicate callable tools or connection aut
  const config={capability_connections:{[report.id]:true}},access={permissions:{[report.permission]:true}};
  const b=createBusinessDispatcher({config,access});assert.equal(b.tools.filter(t=>t.name===report.id).length,1);
  assert.equal(createBusinessDispatcher({config:{capability_connections:{[report.id]:false}},access}).tools.length,0);
- assert.equal(new Set(operations.flatMap(o=>[o.module_id,...o.related_module_ids||[]])).size,121);
+ assert.equal(new Set(operations.flatMap(o=>[o.module_id,...o.related_module_ids||[]])).size,122);
 });

@@ -340,3 +340,12 @@ test('same-scope follow-up offers fresh prior owners ahead of unrelated default 
  },{f,history});
  assert.equal(out.receipts[0].capability,sales);
 });
+
+test('structured answers preserve multilingual text while reporting only bounded validation codes',()=>{
+ const engine=createAdaptiveInvestigation('fixture-key');
+ const answer=(statement,refs=[1])=>engine.finish(JSON.stringify({stop:'sufficient',unknowns:[],next_check:'',
+  findings:[facts(statement,refs)]}),[{capability:finance}],'Review',{},[]);
+ assert.match(answer('情况'.repeat(65)),/情况/);
+ for(const [s,refs,field] of [['many'.repeat(85),[1],'statement'],['private',[2],'citation']])
+  assert.throws(()=>answer(s,refs),err=>err.code==='provider_reply_invalid'&&JSON.stringify(err.diagnostic)===JSON.stringify({answer_field:field}));
+});

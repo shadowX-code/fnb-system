@@ -817,5 +817,14 @@
       "factory_agentship_settlements"
     ],
     "version": "7c8769fc9a38ba17"
+  },
+  {
+    "source": "factory-agent-programme",
+    "section": "Applications, Membership And Agreements",
+    "text": "Agents View permits reviewing the directory and agreement evidence.",
+    "modules": [
+      "factory_agent_programme"
+    ],
+    "version": "2fa6a48a5c2faf9e"
   }
 ]

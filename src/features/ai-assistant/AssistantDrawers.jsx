@@ -37,7 +37,7 @@ export function HistoryDrawer({ close, thread, locked, act, rename }) {
   }catch(cause){setError(cause.message);}
   finally{setBusy(false);}
  }
- return <Drawer title="Conversation history" description="Private to your FeedX account." width="sm" onClose={close} className="assistant-drawer">
+ return <Drawer eyebrow="AI Assistant" title="Conversation history" description="Private to your FeedX account." width="sm" onClose={close} className="assistant-drawer">
   <p className="assistant-drawer-note">Search your titles and messages. To bring relevant excerpts into a text reply, ask “Recall our previous conversation about…” with a specific topic. New conversations start with clean context.</p>
   {locked&&<p className="assistant-drawer-note" role="status">End voice before opening, creating, or deleting a conversation.</p>}
   <div className="assistant-history-tools"><label className="assistant-search"><Search size={16}/><input type="search" aria-label="Search conversations" placeholder="Search titles and messages…" value={query} maxLength={80} onChange={e=>{setQuery(e.target.value);setIntent(null);}}/></label>
@@ -89,7 +89,7 @@ export function MemoryDrawer({close,voiceActive}){
   }catch(cause){if(!controller.signal.aborted)setError(cause.message);}
   finally{if(!controller.signal.aborted)setBusy(false);}
  }
- return <Drawer title="Personal memory" description="Choose what the Assistant remembers about how you work." width="sm" onClose={close} className="assistant-drawer">
+ return <Drawer eyebrow="AI Assistant" title="Personal memory" description="Choose what the Assistant remembers about how you work." width="sm" onClose={close} className="assistant-drawer">
   <p className="assistant-drawer-note">Personal Memory stores only the preferences you explicitly save. History keeps your conversations separately. Current business figures always require an authorized FeedX read. They apply to new text replies and voice sessions. They don’t change access to company information.</p>
   {voiceActive&&<p className="assistant-drawer-note">The current voice session keeps the preferences it started with.</p>}
   {error&&<p role="alert" className="assistant-drawer-error">{error}</p>}

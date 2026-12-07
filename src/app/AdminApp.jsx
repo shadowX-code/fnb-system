@@ -1,3 +1,4 @@
+import AnalyzeWithAI from '../features/ai-assistant/AnalyzeWithAI.jsx';
 import { readAdminMasters } from "./adminMasterReads.js";
 import { useEffect, useMemo, useState } from "react";
 import ConfirmDialog from "../components/feedback/ConfirmDialog.jsx";
@@ -692,6 +693,11 @@ function AdminApp() {
         <RbacDiagnosticsPanel auth={auth} loads={masterDataStatus.loads} />
         <CrewAdminOutletProvider outlets={effectiveStore.outlets}>
           <AdminRouteBoundary routeKey={activeRouteId} label={activeRoute.label}>
+            {activeRoute.analysisOverview && activeRoute.id === activeRouteId && (
+              <AnalyzeWithAI key={activeRouteId} auth={auth} moduleId={activeRoute.id}
+                context={{Source:activeRoute.label, Scope:"Authorized overview", Period:"Specify in your question"}}
+                objective={`What needs attention in ${activeRoute.label}? Show the strongest evidence, uncertainty and next steps.`} />
+            )}
             {workspaceForRoute(activeRouteId) === "guest_ai" ? (
               <GuestAiDeviceRuntimeProvider><ActivePage store={effectiveStore} setStore={setStore} ui={ui} auth={auth} masterDataStatus={masterDataStatus} {...(activeRoute.props ?? {})} /></GuestAiDeviceRuntimeProvider>
             ) : workspaceForRoute(activeRouteId) === "marketing" ? <MarketingAccessBoundary userId={auth.user?.id} onAccessChanged={auth.refreshContext}><ActivePage store={effectiveStore} setStore={setStore} ui={ui} auth={auth} masterDataStatus={masterDataStatus} {...(activeRoute.props ?? {})} /></MarketingAccessBoundary> : <ActivePage store={effectiveStore} setStore={setStore} ui={ui} auth={auth} masterDataStatus={masterDataStatus} {...(activeRoute.props ?? {})} />}

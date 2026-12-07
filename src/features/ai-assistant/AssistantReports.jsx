@@ -53,7 +53,10 @@ function Evidence({source}) {
   </section>;
 }
 
-export default function AssistantReports({ userId, allowExport, objective='', onClose, onOpenThread }) {
+export default function AssistantReports({ userId, allowExport, context, exportMode=false, objective='', onClose, onOpenThread }) {
+  const [ask,setAsk]=useState(Boolean(context));
+  const scope=Object.entries(context||{}).filter(([,value])=>value);
+  const prefix=(ask?'':reportPrefix)+(scope.length?scope.map(([key,value])=>key+' · '+value).join(' | ')+'\n':'');
   const [draft,setDraft] = useState(objective), [question,setQuestion] = useState('');
   const [session,setSession] = useState(null), [index,setIndex] = useState(null);
   const [selected,setSelected] = useState(null), [busy,setBusy] = useState(''), [error,setError] = useState('');
@@ -62,7 +65,7 @@ export default function AssistantReports({ userId, allowExport, objective='', on
   const turn = session?.turns.find(t=>t.id===selected);
   const report = useMemo(()=>projectReport(turn),[turn]);
   const rows = useMemo(()=>report && reportRows(report,freshnessLabels[fresh]),[report,fresh]);
-  const versions = session?.turns.filter(t=>t.state==='completed' && (isReport(t)||t.prompt?.startsWith(followPrefix))) || [];
+  const versions = session?.turns.filter(t=>t.state==='completed' && (ask||isReport(t)||t.prompt?.startsWith(followPrefix))) || [];
   const latest = session?.turns.at(-1);
   const canContinue = isAvailable(turn) && latest?.id===selected;
   const previousReport = session?.turns.findLast(t=>isReport(t) && t.seq<=turn?.seq);
@@ -79,7 +82,7 @@ export default function AssistantReports({ userId, allowExport, objective='', on
 
   // Recheck through the same owner-gated reads. A failed check never means "unchanged".
   useEffect(()=>{
-    if (!report || !session) return;
+    if (ask || !report || !session) return;
     const controller = new AbortController();
     setFresh('checking');
     assistantCall('report_freshness',{session_id:session.session_id,turn_id:selected,before_seq:turn.seq+1},controller.signal)
@@ -93,7 +96,7 @@ export default function AssistantReports({ userId, allowExport, objective='', on
         }
       });
     return ()=>controller.abort();
-  },[report,selected,session,turn]);
+  },[ask,report,selected,session,turn]);
 
   async function run(label,work) {
     if (active.current) return;
@@ -104,7 +107,9 @@ export default function AssistantReports({ userId, allowExport, objective='', on
     catch (cause) {if (active.current===a) setError(cause.message);}
     finally {if (active.current===a) {active.current=null;setBusy('');}}
   }
+  useEffect(()=>{if(exportMode)history();},[exportMode]);
   function history(more=false) {
+    setAsk(false);
     const tail = more && index?.sessions.at(-1);
     run('Loading reports…',async(a,current)=>{
       const page = await assistantCall('session_list',{query:reportPrefix.trim(),...(tail && {before_id:tail.id,before_activity:tail.last_activity_at})},a.controller.signal);
@@ -148,7 +153,7 @@ export default function AssistantReports({ userId, allowExport, objective='', on
       });
       if (!current()) return;
       a.begin = null;
-      if (!isAvailable(result)) throw new Error(result?.scope_withheld ? 'Access changed. This answer is unavailable.' : 'No report was completed. Review the conversation in History.');
+      if (!isAvailable(result)) throw new Error(result?.scope_withheld ? 'Access changed. This answer is unavailable.' : 'No answer was completed. Review the conversation in History.');
       setBusy('Opening the saved version…');
       const page = await assistantCall('history',{session_id:id},a.controller.signal);
       if (!current()) return;
@@ -172,49 +177,59 @@ export default function AssistantReports({ userId, allowExport, objective='', on
     });
   }
   return <>
-    <Drawer title="Business reports" eyebrow="AI Assistant" width="lg" onClose={onClose}
+    <Drawer title={ask?'Ask AI':exportMode?'Export a saved report':'Business reports'} eyebrow="AI Assistant" width="lg" onClose={onClose}
       description="Private to your account. Reports and follow-ups use the same data permissions and Text budget as conversations.">
       <div className="space-y-4 break-words text-sm text-text-primary">
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className="btn-secondary" disabled={!!busy} onClick={()=>{setIndex(null);setSession(null);setSelected(null);setDraft(objective);admittedSession.current=null;setQuestion('');setError('');}}>New report</button>
+          <button type="button" className="btn-secondary" disabled={!!busy} onClick={()=>{setIndex(null);setSession(null);setSelected(null);setDraft(objective);setAsk(Boolean(context));admittedSession.current=null;setQuestion('');setError('');}}>{context?'New analysis':'New report'}</button>
           <button type="button" className="btn-ghost" disabled={!!busy} onClick={()=>history()}><History size={15}/> Report history</button>
           {session && onOpenThread && <button className="btn-ghost" disabled={!!busy} type="button" onClick={()=>run('Opening conversation…',async()=>{await onOpenThread(session.session_id);onClose();})}>Open conversation</button>}
         </div>
         {busy && <p role="status">{busy}</p>}
         {error && <p role="alert" className="text-rose-700">{error}</p>}
         {index ? <>
-          {!index.sessions.length && <p>No saved report conversations.</p>}
+          {!index.sessions.length && <p className="rounded-xl border border-border p-5 text-text-secondary">No saved report conversations.</p>}
           {index.sessions.map(s=><button type="button" key={s.id} disabled={!!busy} onClick={()=>load(s.id)}
             className="block w-full border-b border-border pb-3 text-left">
             <strong>{s.title}</strong><span className="block text-text-secondary">{new Date(s.last_activity_at).toLocaleString()}</span>
           </button>)}
           {index.has_more && <button type="button" className="btn-secondary" disabled={!!busy} onClick={()=>history(true)}>Older reports</button>}
-        </> : !session ? <form className="space-y-3" onSubmit={event=>{event.preventDefault();generate(reportPrefix+draft.trim());}}>
-          <label className="block font-semibold">What should the report cover?
-            <textarea className="control mt-2 block min-h-32 w-full resize-y font-normal" rows={5} maxLength={2000-reportPrefix.length}
+        </> : !session ? <form className="space-y-3" onSubmit={event=>{event.preventDefault();generate(prefix+draft.trim());}}>
+          {context && <>
+            <div role="group" aria-label="Analysis format" className="flex gap-2">
+              {[true,false].map(chat=><button key={String(chat)} type="button" disabled={!!busy} aria-pressed={chat===ask}
+                className={chat===ask?'btn-primary':'btn-secondary'} onClick={()=>{setAsk(chat);admittedSession.current=null;}}>
+                {chat?'Ask AI':'Generate Report'}</button>)}
+            </div>
+            <dl className="grid grid-cols-2 gap-3 rounded-xl border border-border p-4">
+              {scope.map(([key,value])=><div key={key}><dt className="text-xs text-text-secondary">{key}</dt><dd className="font-semibold">{value}</dd></div>)}
+            </dl>
+          </>}
+          <label className="block font-semibold">{ask?'What would you like to investigate?':'What should the report cover?'}
+            <textarea className="control mt-2 block min-h-32 w-full resize-y font-normal" rows={5} maxLength={Math.max(0,2000-prefix.length)}
               value={draft} onChange={event=>setDraft(event.target.value)} disabled={!!busy}
               placeholder="Include the business question, outlets or brand, and reporting period."/>
           </label>
-          <p className="text-text-secondary">Only the request above is sent. The Assistant checks authorized sources independently of any table filters.</p>
-          <button type="submit" className="btn-primary" disabled={!draft.trim()||!!busy}>Generate report</button>
+          <p className="text-text-secondary">Only the displayed scope and request are sent. Table search, sorting and hidden filters are excluded. The Assistant can check related authorized sources.</p>
+          <button type="submit" className="btn-primary" disabled={!draft.trim()||!!busy||prefix.length+draft.trim().length>2000}>{ask?'Send question':'Generate report'}</button>
         </form> : <>
           {versions.length>0 && <SelectField ariaLabel="Saved version" value={selected} disabled={!!busy}
             onChange={openVersion}
-            options={versions.toReversed().map(t=>({value:t.id,label:(isReport(t)?'Report':'Follow-up')+' · Turn '+t.seq+' · '+reportTime(t)}))}/>}
+            options={versions.toReversed().map(t=>({value:t.id,label:(isReport(t)?'Report':ask?'Question':'Follow-up')+' · Turn '+t.seq+' · '+reportTime(t)}))}/>}
           {session.has_more && <button type="button" className="btn-ghost" disabled={!!busy} onClick={()=>load(session.session_id,true)}>Older versions</button>}
           {!report ? <p role="status">{turn?.scope_withheld?'Access changed. This version is unavailable.':'No completed report in these messages. Check the conversation in Assistant History.'}</p> :
             <article className="space-y-4">
               <h3 className="text-base font-semibold">{report.objective}</h3>
-              <p role="status" className="rounded-lg border border-border p-3">{report.coverage} · {freshnessLabels[fresh]}</p>
+              <p role="status" className="rounded-lg border border-border p-3">{report.coverage} · Turn {turn.seq} · {reportTime(turn)}{!ask&&' · '+freshnessLabels[fresh]}</p>
               <div className="flex flex-wrap items-center gap-2">
                 {previousReport && isAvailable(previousReport) && <button type="button" className="btn-secondary" disabled={!!busy} onClick={()=>generate(previousReport.prompt)}><RefreshCw size={15}/> Regenerate</button>}
-                {allowExport && report.sources.length>0 && <button type="button" className="btn-secondary" disabled={!!busy||fresh==='checking'} onClick={preview}><Download size={15}/> Print / Export</button>}
+                {!ask && allowExport && report.sources.length>0 && <button type="button" className="btn-secondary" disabled={!!busy||fresh==='checking'} onClick={preview}><Download size={15}/> Print / Export</button>}
               </div>
               <section className="space-y-2">
                 <h3 className="text-base font-semibold">{isReport(turn)?'Executive summary':'Findings'}</h3>
                 {report.reply.split('\n').filter(Boolean).map((line,i)=><p key={i} className="whitespace-pre-wrap leading-relaxed">{line}</p>)}
               </section>
-              {canContinue && <form className="space-y-2" onSubmit={event=>{event.preventDefault();generate(followPrefix+question.trim());}}>
+              {canContinue && <form className="space-y-2" onSubmit={event=>{event.preventDefault();generate((ask?'':followPrefix)+question.trim());}}>
                 <label className="block font-semibold">Investigate a finding
                   <textarea className="control mt-2 block min-h-20 w-full resize-y font-normal" maxLength={2000-followPrefix.length}
                     disabled={!!busy} rows={2} value={question} onChange={event=>setQuestion(event.target.value)} placeholder="Which alternative explanation does the evidence support?"/>

@@ -76,10 +76,13 @@ export const investigationInstructions=
  'Use based_on for earlier evidence IDs. Historical IDs are negative, for selection only. Avoid repeats. '+
  'Cite current positive IDs. Compare compatible coverage only. Use canonical calculations. Counts and samples cannot prove absence, causality or totals outside scope. '+
  'Cite document title, version and section. A rule is not proof of execution. For broad reviews seek independent sources and explicitly name unexamined areas. '+
- 'Max 3 short findings, 2 gaps, 1 next action. Each field a single line under 160 UTF-8 bytes. No internal identifiers. Ask for unresolved scope.';
+ 'Rank broad findings by verified impact and urgency. For follow-ups address the new question first. Quote short excerpts for qualitative findings and describe selection limits. '+
+ 'Max 3 short findings, 2 gaps, 1 next action. Each field a single line under 160 characters. No internal identifiers. Ask for unresolved scope.';
 
 const encoder=new TextEncoder();
 const clean=(input,limit)=>typeof input==='string'&&encoder.encode(input).length<=limit&&input.trim()&&!/[\u0000-\u001f]/u.test(input)?input.trim():null;
+// Natural-language output is bounded by Unicode code points. Tool input still uses byte limits.
+const answerField=(s,max)=>typeof s==='string'&&s.length<=max*2&&Array.from(s).length<=max&&s.trim()&&!/[\u0000-\u001f]/u.test(s);
 const sameKeys=(value,schema)=>value&&typeof value==='object'&&!Array.isArray(value)&&
  Object.keys(value).length===schema.required.length&&schema.required.every(field=>Object.hasOwn(value,field));
 const dedupe=arr=>[...new Set(arr)];
@@ -128,20 +131,22 @@ export function createAdaptiveInvestigation(secret,depth='standard'){
   },
   offer(rows){for(const row of rows||[])if(['READ','GUIDANCE'].includes(row.kind)&&(row.parameters||row.fields!==undefined))offered.add(row.operation);},
   finish(raw,confirmed,prompt,business,attempts){
-   const invalid=()=>{throw new AssistantError('provider_reply_invalid',502);};
+   const invalid=field=>{throw new AssistantError('provider_reply_invalid',502,{answer_field:field});};
    let value;
-   try{value=JSON.parse(raw);}catch{invalid();}
+   try{value=JSON.parse(raw);}catch{invalid(raw?'json':'empty');}
    if(!secretSafe(value,secret)||!sameKeys(value,investigationOutput.format.schema)||!ending.enum.includes(value.stop)||
-    !Array.isArray(value.findings)||value.findings.length>5||!Array.isArray(value.unknowns)||value.unknowns.length>4||
-    value.unknowns.some(item=>!clean(item,200))||!(value.next_check===''||clean(value.next_check,220)))invalid();
+    !Array.isArray(value.findings)||value.findings.length>5||!Array.isArray(value.unknowns)||value.unknowns.length>4)invalid('schema');
+   if(value.unknowns.some(item=>!answerField(item,200)))invalid('unknowns');
+   if(value.next_check!==''&&!answerField(value.next_check,220))invalid('next_check');
    const language=humanLanguage[businessReplyLanguage(prompt)];
    const facts=[], findings=[];
    for(const row of value.findings){
-    if(!sameKeys(row,investigationOutput.format.schema.properties.findings.items)||!findingType.enum.includes(row.type)||
-     !clean(row.statement,300)||!allowedRefs(row.evidence,1,confirmed.length)||!row.evidence.length)invalid();
+    if(!sameKeys(row,investigationOutput.format.schema.properties.findings.items)||!findingType.enum.includes(row.type))invalid('finding');
+    if(!answerField(row.statement,300))invalid('statement');
+    if(!allowedRefs(row.evidence,1,confirmed.length)||!row.evidence.length)invalid('citation');
     const references=dedupe(row.evidence);
     const evidence=references.map(ref=>confirmed[ref-1]);
-    if(evidence.some(item=>outcomeFor(item)!=='SUCCESS'))invalid();
+    if(evidence.some(item=>outcomeFor(item)!=='SUCCESS'))invalid('source_outcome');
     // A register total has no evidence for a distribution or any record's
     // attributes. Render only its scoped count when no breakdown was read.
     if(evidence.some(item=>item.requested_scope?.mode==='summary'&&item.aggregate_complete===true&&
