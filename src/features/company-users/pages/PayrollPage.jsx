@@ -219,7 +219,7 @@ export function ProfilesTab({ data, permissions = {}, reload, entityId, onEntity
 
 const runSteps = ["Prepare", "Review", "Finalize"];
 
-export function RunsTab({ data, permissions = {}, canViewLeave, canReviewLeave, canEditEmployee, canFinalize, reload, entityId, setEntityId, month, setMonth, step, setStep, openRunId, setOpenRunId, readiness, runRead }) {
+export function RunsTab({ data, permissions = {}, canViewLeave, canEditEmployee, canFinalize, reload, entityId, setEntityId, month, setMonth, step, setStep, openRunId, setOpenRunId, readiness, runRead }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -359,7 +359,7 @@ export function RunsTab({ data, permissions = {}, canViewLeave, canReviewLeave, 
     {run && ["finalized", "paid"].includes(run.status) && <PayrollFinalizedRecord run={run} runRead={runRead} bankRead={runRead ? bankRead : undefined} commandHeader />}
     {run && !["finalized", "paid"].includes(run.status) && <>
       {step !== 2 && <>
-        <PayrollRunEmployeesPanel run={run} data={data} entityId={entityId} month={month} permissions={permissions} canViewLeave={canViewLeave} canReviewLeave={canReviewLeave} canEditEmployee={canEditEmployee} bankRead={bankRead} onChanged={reload} runRead={runRead} focusEmployeeId={focusEmployeeId} stage={step === 1 ? "review" : "prepare"} />
+        <PayrollRunEmployeesPanel run={run} data={data} entityId={entityId} month={month} permissions={permissions} canViewLeave={canViewLeave} canEditEmployee={canEditEmployee} bankRead={bankRead} onChanged={reload} runRead={runRead} focusEmployeeId={focusEmployeeId} stage={step === 1 ? "review" : "prepare"} />
         {step === 0 && <div className="flex justify-end">
           <button className={preparationReady ? "btn-primary" : "btn-secondary"} type="button" onClick={() => setStep(1)}>{preparationReady ? "Review Payroll" : "Continue to Review"} <ChevronRight size={16} /></button></div>}
       </>}
@@ -685,7 +685,7 @@ export default function PayrollPage({ auth }) {
             period={<MonthPickerField label="Pay Period" value={month} onChange={(value) => { setMonth(value); setOpenRunId(""); }} />} />}
           {tab === "overview" && <Overview data={data} permissions={permissions} canEditEmployee={canEdit(auth, "employees")} entityId={entityId} month={month} run={activeRun} readiness={readiness?.runId === activeRun?.id ? readiness : null} onOpenRun={openRun} onOpenEmployees={() => setTab("employees")} runRead={runRead} />}
           {tab === "employees" && <ProfilesTab data={data} permissions={permissions} reload={reload} entityId={entityId} onEntityChanged={changeEntity} />}
-          {tab === "runs" && <RunsTab data={data} permissions={permissions} canViewLeave={hasPermission(auth, "crew_leave.view")} canReviewLeave={hasPermission(auth, "crew_leave.review")} canEditEmployee={canEdit(auth, "employees")} canFinalize={canFinalize} reload={reload} entityId={entityId} setEntityId={changeEntity} month={month} setMonth={setMonth} step={runStep} setStep={setRunStep} openRunId={openRunId} setOpenRunId={setOpenRunId} readiness={readiness} runRead={runRead} />}
+          {tab === "runs" && <RunsTab data={data} permissions={permissions} canViewLeave={hasPermission(auth, "crew_leave.view")} canEditEmployee={canEdit(auth, "employees")} canFinalize={canFinalize} reload={reload} entityId={entityId} setEntityId={changeEntity} month={month} setMonth={setMonth} step={runStep} setStep={setRunStep} openRunId={openRunId} setOpenRunId={setOpenRunId} readiness={readiness} runRead={runRead} />}
           {tab === "settings" && <SettingsTab data={data} permissions={permissions} reload={reload} entityId={entityId} onEntityChanged={changeEntity} />}
         </>}
   </div>;

@@ -190,10 +190,6 @@ export const payrollService = {
     p_remark: input.reason || null,
     p_mid_period_policy: input.midPeriodPolicy || null,
   }),
-  recordUnpaidLeave: (input) => command("payroll_record_unpaid_leave", {
-    p_request_id: input.requestId, p_run_id: input.runId, p_employee_id: input.employeeId,
-    p_work_date: input.workDate, p_reason: input.reason,
-  }),
   saveDraftAdjustment: (input) => command("payroll_draft_adjustment_save", {
     p_request_id: input.requestId, p_run_id: input.runId, p_employee_id: input.employeeId,
     p_action: input.action || "add", p_adjustment_id: input.adjustmentId || null,

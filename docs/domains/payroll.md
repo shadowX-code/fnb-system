@@ -653,7 +653,7 @@ transaction reference, reviewer and timestamp automatically.
 - Salary Advance covers documented interest-free wage advances under sections
   22 and 24(2)(c). Saving confirms the underlying advance and amount owed. The
   Payroll operator’s recorded identity, reason and timestamp provide the audit
-  trail. A source document number, permit and written employee request are
+  trail. Reason is free-text documentation. A source document number, permit and written employee request are
   unnecessary for this path.
 - Staff Loan Repayment uses a written request for loans to registered
   co-operative thrift and loan societies under section 24(3)(a). Other
@@ -752,14 +752,6 @@ an editable premium multiplier. Effective from 1 January 2023, the formula is
 Monthly Basic Salary / calendar days in the wage period × eligible calendar days,
 under [Employment Act 1955 s18A](https://jtksm.mohr.gov.my/sites/default/files/2023-11/Akta%20Kerja%201955%20%28Akta%20265%29.pdf)
 and [JTKSM BPP2026 guidance](https://jtksm.mohr.gov.my/sites/default/files/2026-04/BPP2026%20-%20Pembayaran%20Upah.pdf).
-For a Monthly employee in an editable run, Earnings → Record Unpaid Leave
-records an already agreed full-day leave date. It requires Payroll adjustment
-and Leave review authority plus employer and outlet scope. It calls the
-existing Leave approval and roster projection, records the operator in Leave
-audit, and refreshes the affected employee in Payroll. Existing pending or
-approved leave and conflicting attendance must be resolved in their owning
-workflow.
-
 The private `payroll_monthly_entitlement` helper is consumed by the existing
 calculation projection, not a second calculator. It intersects inclusive
 joining/last-employment dates with the month and removes distinct approved
