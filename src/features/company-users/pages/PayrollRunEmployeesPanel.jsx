@@ -7,6 +7,7 @@ import Badge from "../../../components/ui/Badge.jsx";
 import DataTable from "../../../components/tables/DataTable.jsx";
 import Modal from "../../../components/feedback/Modal.jsx";
 import AdminFormField from "../../../components/forms/AdminFormField.jsx";
+import DatePickerField from "../../../components/forms/DatePickerField.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
 import AdminFilterToolbar from "../../../components/layout/AdminFilterToolbar.jsx";
 import AdminSearchField from "../../../components/forms/AdminSearchField.jsx";
@@ -26,6 +27,7 @@ import { payComponentIsConfigured, payrollEmployeeResult, payrollReviewRows, pay
 const money = (value) => value == null ? "—" : new Intl.NumberFormat("en-MY", {
   style: "currency", currency: "MYR", minimumFractionDigits: 2, maximumFractionDigits: 2,
 }).format(Number(value));
+const overpaymentSuffix = ":overpayment";
 const periodEnd = (month) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
 const human = (value) => String(value || "").replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 const hours = (minutes) => minutes == null ? "—" : `${(Number(minutes) / 60).toFixed(2)} h`;
@@ -159,9 +161,11 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
   const adjustmentTitle = adjustment && `${human(adjustment.action || "add")} ${human(adjustment.kind)}`;
   const isDeduction = adjustment?.kind === "deduction";
   const authorization = usePayrollDeductionAuthorization({
-    componentId: isDeduction && adjustment.action !== "remove" ? adjustmentComponent?.id : null,
+    componentId: isDeduction && adjustment.action !== "remove" && !adjustment.directOverpayment ? adjustmentComponent?.id : null,
     runId: run.id, employeeId: selected?.id, adjustmentId: adjustment?.adjustmentId, amount: adjustment?.amount,
   });
+  const directOverpayment = isDeduction && adjustment?.action !== "remove" && adjustment?.directOverpayment;
+  const canConfirmOverpayment = directOverpayment && adjustment.overpaidOn && adjustment.overpaidOn < `${month}-01`;
   const canConfirmAdvance = operatorAdvance(adjustmentComponent)
     && !authorization.loading && !authorization.error && !authorization.newEvidence;
   const adjustmentActions = (item) => active && permissions.adjust && <span className="ml-3 inline-flex gap-3">
@@ -236,7 +240,7 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
     setBusy(true); setError("");
     try {
       const reason = deductionSaveReason(adjustment.reason, authorization, entityId);
-      await payrollService.saveDraftAdjustment({ ...adjustment, runId: run.id, employeeId: selected.id, reason, authorizationId: authorization.choice?.id });
+      await payrollService.saveDraftAdjustment({ ...adjustment, runId: run.id, employeeId: selected.id, reason, authorizationId: directOverpayment ? undefined : authorization.choice?.id });
       setAdjustment(null);
       if (runRead?.invalidateEmployee) runRead.invalidateEmployee(selected.id);
       else await updateCalculation(selected.id);
@@ -458,18 +462,33 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
       footer={<><button className="btn-secondary" type="button" disabled={busy} onClick={() => setAdjustment(null)}>Cancel</button>
         <button className="btn-primary" type="button" disabled={busy || (isDeduction && !adjustment.reason.trim())
           || (adjustment.action !== "remove" && (!adjustment.componentId || !Number.isFinite(Number(adjustment.amount))
-          || Number(adjustment.amount) <= 0 || (isDeduction && !(authorization.choice || authorization.evidence || canConfirmAdvance))))} onClick={saveAdjustment}>
+          || Number(adjustment.amount) <= 0 || (isDeduction && !(authorization.choice || authorization.evidence || canConfirmAdvance || canConfirmOverpayment))))} onClick={saveAdjustment}>
           {busy ? "Saving…" : adjustmentTitle}</button></>}>
-      <div className="space-y-3">{adjustment.action !== "remove" && <><SelectField label={isDeduction ? "Deduction Type" : "Pay Component"} searchable required value={adjustment.componentId}
-        onChange={componentId => setAdjustment(old => ({ ...old, componentId }))}
+      <div className="space-y-3">{adjustment.action !== "remove" && <><SelectField label={isDeduction ? "Deduction Type" : "Pay Component"} searchable required value={directOverpayment ? adjustment.componentId + overpaymentSuffix : adjustment.componentId}
+        onChange={value => {
+          const directOverpayment = value.endsWith(overpaymentSuffix);
+          setAdjustment(old => ({ ...old, componentId: directOverpayment ? value.slice(0, -overpaymentSuffix.length) : value,
+            directOverpayment, overpaidOn: "" }));
+        }}
         options={(data.components || []).filter(item => item.is_active && (isDeduction
           ? manualDeductionComponent(item) && item.code !== "recurring_deduction"
           : adjustment.kind === "reimbursement" ? item.component_type === "reimbursement" : ["earning", "allowance"].includes(item.component_type)))
-          .map(item => ({ value: item.id, label: `${deductionTypeLabel(item)}${payComponentIsConfigured(item) ? "" : " · Setup required"}`, disabled: !payComponentIsConfigured(item) }))} />
+          .flatMap(item => {
+            const configured = payComponentIsConfigured(item);
+            const option = { value: item.id, label: `${deductionTypeLabel(item)}${configured ? "" : " · Setup required"}`, disabled: !configured };
+            return isDeduction && configured && item.code === "other_authorized_deduction"
+              ? [option, { value: item.id + overpaymentSuffix, label: "Other Deduction — Wage overpayment" }]
+              : [option];
+          })} />
         <AdminFormField label="Amount (RM)" required><input className="control" type="number" min="0.01" step="0.01" value={adjustment.amount} onChange={event => setAdjustment(old => ({ ...old, amount: event.target.value }))} /></AdminFormField></>}
         {adjustment.action === "remove" && <p>Remove this item from the current Draft? Its history will be retained.</p>}
         <AdminFormField label={isDeduction ? "Reason" : "Remark (Optional)"} required={isDeduction}><input className="control" value={adjustment.reason} onChange={event => setAdjustment(old => ({ ...old, reason: event.target.value }))} /></AdminFormField>
-        {isDeduction && adjustment.action !== "remove" && adjustmentComponent && <PayrollDeductionAuthorization key={adjustmentComponent.id} authorization={authorization} component={adjustmentComponent} amount={adjustment.amount} operatorAllowed={canConfirmAdvance} />}
+        {directOverpayment && <div className="space-y-2 border-t border-border pt-3">
+          <DatePickerField label="Original wage payment date" required value={adjustment.overpaidOn}
+            onChange={overpaidOn => setAdjustment(old => ({ ...old, overpaidOn }))} />
+          <p className="text-sm text-text-secondary">Saving confirms this was an employer payroll error, paid in the previous three wage months, and the amount is still owed.</p>
+        </div>}
+        {isDeduction && !directOverpayment && adjustment.action !== "remove" && adjustmentComponent && <PayrollDeductionAuthorization key={adjustmentComponent.id} authorization={authorization} component={adjustmentComponent} amount={adjustment.amount} operatorAllowed={canConfirmAdvance} />}
         {error && <p role="alert" className="text-rose-700">{error}</p>}
       </div>
     </Modal>}

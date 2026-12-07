@@ -129,8 +129,6 @@ it("keeps earnings and deductions separate and requires deduction authority", as
   expect(add.disabled).toBe(true);
   expect(mocks.saveDraftAdjustment).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button",{name:"Record supporting evidence"}));
-  fireEvent.click(screen.getByRole("button",{name:/Lawful basis/}));
-  fireEvent.click(screen.getByRole("option",{name:"Director General permit for this deduction"}));
   fireEvent.change(screen.getByRole("textbox",{name:/Charge or obligation reference/}),{target:{value:"QA charge"}});
   fireEvent.click(screen.getByRole("button",{name:/Does the permit require/}));
   fireEvent.click(screen.getByRole("option",{name:"No",exact:true}));
@@ -372,4 +370,29 @@ it("uses a single saved authorization with the three default fields", async () =
   await waitFor(()=>expect(mocks.saveDraftAdjustment).toHaveBeenCalledWith(expect.objectContaining({
     authorizationId:"saved-proof", reason:"Agreed February instalment", requestId:expect.any(String),
   })));
+});
+
+it("saves a first-time RM751 Other Deduction with the payment date and refreshes only its employee", async () => {
+  mocks.saveDraftAdjustment.mockClear().mockResolvedValue("qa-overpayment");
+  mocks.recalculateEmployee.mockClear().mockResolvedValue({});
+  const component = {id:"other",code:"other_authorized_deduction",name:"Other Authorized Deduction",component_type:"deduction",is_active:true,
+    epf_treatment:"excluded",socso_treatment:"excluded",eis_treatment:"excluded",pcb_treatment:"excluded"};
+  render(<PayrollRunEmployeesPanel {...props} data={{...props.data,components:[component]}} />);
+  await screen.findByText("QA Employee");
+  fireEvent.click(screen.getByRole("button",{name:"Review",exact:true}));
+  fireEvent.click(screen.getByRole("button",{name:"Add Deduction",exact:true}));
+  fireEvent.click(screen.getByRole("button",{name:/Deduction Type/}));
+  fireEvent.click(screen.getByRole("option",{name:"Other Deduction — Wage overpayment",exact:true}));
+  fireEvent.change(screen.getByRole("spinbutton",{name:/Amount/}),{target:{value:"751"}});
+  const reason = "QA employer payroll error. Unpaid leave is documentation only.";
+  fireEvent.change(screen.getByRole("textbox",{name:/^Reason/}),{target:{value:reason}});
+  const save = screen.getByRole("button",{name:"Add Deduction",exact:true});
+  expect(save.disabled).toBe(true);
+  expect(screen.queryByRole("button",{name:"Record supporting evidence"})).toBeNull();
+  fireEvent.change(screen.getByRole("textbox",{name:/Original wage payment date/}),{target:{value:"20/08/2026"}});
+  fireEvent.click(save);
+  await waitFor(()=>expect(mocks.saveDraftAdjustment).toHaveBeenCalledWith(expect.objectContaining({
+    componentId:"other", amount:"751", reason, overpaidOn:"2026-08-20", authorizationId:undefined,
+  })));
+  await waitFor(()=>expect(mocks.recalculateEmployee.mock.calls).toEqual([["run","employee"]]));
 });
