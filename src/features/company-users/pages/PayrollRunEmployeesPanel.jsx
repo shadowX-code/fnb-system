@@ -452,6 +452,11 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
         {error && <p role="alert" className="text-rose-700">{error}</p>}
       </div></Modal>}
     {selected && reviewHours && (!usesSummary || detailData) && <PayrollPayableTimeReview employee={selected} runId={run.id} month={month} canManage={active && permissions.review_time} canViewLeave={canViewLeave} onClose={closeTimeReview} onDecisionSaved={timeDecisionSaved}
+      canTreatPh={active && permissions.treat_ph} onPhSaved={() => {
+        savedTime.current = true;
+        runRead?.invalidateEmployee?.(selected.id);
+        closeTimeReview();
+      }}
       onReloadEvidence={usesSummary ? reloadEmployeeEvidence : undefined} onOpenSynchronization={active && permissions.syncTime && unsynchronizedDays > 0 ? openEvidenceSync : undefined} />}
     {pcbDraft && <Modal title={pcbDraft.correcting ? "Correct PCB / MTD" : "Confirm PCB / MTD"} description="The confirmed amount is statutory evidence for this employee and period." onClose={() => !busy && setPcbDraft(null)}
       footer={<><button className="btn-secondary" type="button" onClick={() => setPcbDraft(null)}>Cancel</button><button className="btn-primary" type="button" disabled={busy || pcbDraft.amount === "" || Number(pcbDraft.amount) < 0 || !pcbDraft.reason.trim()} onClick={savePcb}>{pcbDraft.correcting ? "Save correction" : "Confirm PCB"}</button></>}>

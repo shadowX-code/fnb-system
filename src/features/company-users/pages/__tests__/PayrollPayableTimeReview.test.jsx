@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-const mocks = vi.hoisted(()=>({decideTime:vi.fn()}));
+const mocks = vi.hoisted(()=>({decideTime:vi.fn(),readPhStatutory:vi.fn(),reconcileTimeSource:vi.fn(),previewPhTreatment:vi.fn(),confirmPhStatutory:vi.fn()}));
 vi.mock('../../../../services/payrollService.js',()=>({payrollService:mocks}));
 import PayrollPayableTimeReview from '../PayrollPayableTimeReview.jsx';
 afterEach(cleanup);
@@ -179,11 +179,49 @@ it('uses server pay-impact states for Monthly evidence and excludes PH from the 
   expect(screen.getByText('Resolved automatically')).toBeTruthy();
   expect(screen.getAllByRole('button',{name:'Review exception'})).toHaveLength(1);
   expect(screen.getByText('2026-09-16')).toBeTruthy();
-  expect(screen.getByText('PH review separate')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/Review PH/})).toBeNull();
   expect(screen.queryByText('Saved Approved Hours')).toBeNull();
   expect(screen.queryByText('Hourly Rate')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Continue Review'}));
   expect(screen.getByText('1 of 1 exceptions')).toBeTruthy();
+});
+
+it('opens the exact PH date and reconciles source evidence before confirming PH treatment', async () => {
+  const date='2026-11-08';
+  const shifted={...row,id:'old-ph',work_date:date,classification:'public_holiday',employee_id:'employee',
+    review_state:{required:false,state:'ph_review'},source_state:{updated:true,fingerprint:'current-source'}};
+  const reconciled={...shifted,id:'new-ph',scheduled_minutes:300,source_state:{updated:false}};
+  const ph={date,issues:[],context:{time:{id:'old-ph',status:'review_required',scheduled_minutes:480}}};
+  mocks.readPhStatutory.mockResolvedValueOnce([{...ph,date:'2026-11-01'},ph])
+    .mockResolvedValueOnce([{...ph,context:{time:{id:'new-ph',status:'review_required',scheduled_minutes:300}}}]);
+  mocks.reconcileTimeSource.mockResolvedValue({row:reconciled});
+  mocks.previewPhTreatment.mockImplementation(async intent=>({context_fingerprint:'current-ph',quote_fingerprint:'quote',
+    issues:[],statutory_available:true,pay_preview:{determinate:Boolean(intent.treatment&&intent.decision)}}));
+  mocks.confirmPhStatutory.mockResolvedValue({review_id:'review'});
+  const refresh=vi.fn().mockResolvedValue([reconciled]), saved=vi.fn();
+  render(<PayrollPayableTimeReview employee={{...employee,id:'employee',time:[shifted]}} runId="run" month="2026-11"
+    canManage canTreatPh onClose={()=>{}} onDecisionSaved={refresh} onPhSaved={saved} />);
+  expect(screen.getByRole('button',{name:'Needs Review 1'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Continue Review'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Reconcile & Review PH'}));
+  await screen.findByText('Source Updated');
+  expect(screen.getByRole('dialog',{name:`PH Pay Treatment · ${date}`})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Confirm PH Treatment'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Reconcile & Review PH'}));
+  await screen.findByText('5.00h');
+  expect(mocks.reconcileTimeSource).toHaveBeenCalledWith('run','old-ph','current-source');
+  fireEvent.click(screen.getByRole('button',{name:'Day decision'}));
+  fireEvent.click(screen.getByRole('option',{name:'Approve Roster Hours'}));
+  fireEvent.click(screen.getByRole('button',{name:'PH Pay Treatment',exact:true}));
+  fireEvent.click(await screen.findByRole('option',{name:'Statutory PH Pay'}));
+  fireEvent.change(screen.getByLabelText('Decision / correction reason'),{target:{value:'Reviewed current roster'}});
+  const confirm=screen.getByRole('button',{name:'Confirm PH Treatment'});
+  await waitFor(()=>expect(confirm.disabled).toBe(false));
+  fireEvent.click(confirm);
+  await waitFor(()=>expect(saved).toHaveBeenCalledOnce());
+  expect(mocks.confirmPhStatutory).toHaveBeenCalledWith(expect.objectContaining({
+    date,employee_id:'employee',decision:'approve_roster',treatment:'statutory',context_fingerprint:'current-ph'
+  }));
 });
 
 it('opens an automatically resolved Monthly day for an explicit audited adjustment', async () => {
