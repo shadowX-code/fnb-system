@@ -68,7 +68,7 @@ export async function resolveOutlet(caller,{outlet_id,outlet_name},signal){
   }
  }
  const rows=await outletDirectory(caller,signal);
- const outlet=matchOutlet(rows,value);
+ const outlet=matchBusinessEntity(rows,value);
  if(outlet)await permittedOutlet(caller,outlet.id,signal);
  return outlet;
 }
@@ -79,11 +79,11 @@ export async function outletDirectory(caller,signal){
  return rows;
 }
 
-function matchOutlet(rows,value){
+export function matchBusinessEntity(rows,value){
  const exact=exactEntity(rows,value,['name','code']);
  if(exact)return exact;
  const key=entityKey(value);
- // A multiword abbreviated name can identify a unique outlet. Phonetic or
+ // A multiword abbreviated name can identify one authorized entity. Phonetic or
  // spelling similarities still require confirmation.
  const prefixes=key.split(' ').length>1?rows.filter(row=>entityKey(row.name).startsWith(key+' ')):[];
  if(prefixes.length>1)throw new AssistantError('entity_ambiguous',409);

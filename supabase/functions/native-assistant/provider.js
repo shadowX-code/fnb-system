@@ -67,6 +67,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
  const recall=claim.kind==='turn'&&explicitRecallQuery(claim.prompt);
  const scopeContext=claim.kind==='turn'?business?.turnScope?.(claim.prompt,history,signal):null;
  const scopeHint=scopeContext&&await scopeContext.describe();
+ const requestedPeriods=scopeContext?.requestedPeriods?.()||[];
  if(claim.kind==='turn'&&!recall&&business?.policyBlockedResource?.(claim.prompt))
   return {reply:businessFailureReply('UNAUTHORIZED',claim.prompt,'capability_disconnected'),input_tokens:0,output_tokens:0,latency_ms:Date.now()-started};
  const workspaceRead=claim.kind==='turn'&&!recall?business?.workspaceRead?.(claim.prompt):null;
@@ -229,7 +230,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   const focused=allowTools&&lean&&remainingTargets.length&&pending.every(check=>check.scope_coverage);
   const observations=focused?facts.filter(item=>remainingTargets.includes(item.capability))
    .map(({rows,...item})=>item):facts;
-  const state={...(directory?.length?{authorized_resources:directory}:{}),...(topics?.length?{searchable_topics:topics}:{}),...(pending.length?{unresolved_checks:pending.map(({operation,...check})=>targets.includes(operation)?{operation,...check}:{...check,available:false})}:{}),...(scopeHint&&followUp?{verified_scope:scopeHint}:{}),...(historical.length?{historical_pointers:historical}:{}),...(observations.length?{observations}:{}),
+  const state={...(directory?.length?{authorized_resources:directory}:{}),...(topics?.length?{searchable_topics:topics}:{}),...(pending.length?{unresolved_checks:pending.map(({operation,...check})=>targets.includes(operation)?{operation,...check}:{...check,available:false})}:{}),...(requestedPeriods.length?{requested_periods:requestedPeriods}:{}),...(scopeHint&&followUp?{verified_scope:scopeHint}:{}),...(historical.length?{historical_pointers:historical}:{}),...(observations.length?{observations}:{}),
    ...(attempts.length?{checked:attempts.map(x=>[x.operation,x.status,x.evidence_id])}:{}),
    ...(semantics.length&&(!exchanges.length||!confirmed.length)?{definitions:semantics.slice(0,2).map(topicBrief)}:{}),
    ...(!focused&&confirmed.length>1&&(lean||!latest.at(-1)?.output?.includes('verified_comparisons'))?{verified_comparisons:business.analyze?.(confirmed)}:{})};
@@ -282,7 +283,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    (semantics.length?' Matched domain definitions and source relationships (metadata only): '+JSON.stringify(semantics)+
     '. For analysis resolve the metric basis, verify its required inputs with their authorized reads, compare only compatible scope and coverage, and distinguish arithmetic from demonstrated causes.':'')+
    ' A zero filtered record count describes only that query. It cannot support absence of stock, receipts, business activity, or a problem outside the verified filters.',
-   input:[...previous,...followUp?[{role:'user',content:JSON.stringify({verified_scope:scopeHint})}]:[],current,...exchanges],max_output_tokens:remaining,store:false,...(offered.length?{tools:offered,tool_choice:choice,parallel_tool_calls:false}:{})};
+   input:[...previous,...followUp||requestedPeriods.length?[{role:'user',content:JSON.stringify({
+    ...(followUp?{verified_scope:scopeHint}:{}),...(requestedPeriods.length?{requested_periods:requestedPeriods}:{})})}]:[],current,...exchanges],max_output_tokens:remaining,store:false,...(offered.length?{tools:offered,tool_choice:choice,parallel_tool_calls:false}:{})};
  };
  if(plan&&!plan.tool||goal&&goal.every(step=>!step.tool)){
   await onTool?.('failed');
@@ -642,7 +644,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     if(qualified.length<=3000)reply=qualified;
    }
    if(outstanding.length)reply=partial(outstandingReason,missingOutlets);
-   const unlinked=investigation&&business.requiresQualification?.(confirmed,reply);
+   const unlinked=(investigation||confirmed.some(e=>e.annual_pnl))&&business.requiresQualification?.(confirmed,reply);
    if(unlinked)reply=partial('unlinked_evidence',missingOutlets);
    if(!unlinked&&!outstanding.length)reply=prioritize(reply,ownerSummary);
    const review=investigation&&(depth==='report'||continuation)?reportConclusion(reply,confirmed,business,claim.prompt):null;

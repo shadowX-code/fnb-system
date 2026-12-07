@@ -6,6 +6,9 @@ import { projectOutletPnl } from './outletPnlProjection.js';
 
 export const yearlyReportingRpc='reporting_yearly_scope_financials';
 const outletLimit=24;
+const metrics={revenue:'revenue',cogs:'purchase_based_cogs',opex:'recorded_opex',grossProfit:'gross_profit',
+ netProfit:'management_ebitda',margin:'gross_margin_percent'};
+const reportMetrics=source=>Object.fromEntries(Object.entries(metrics).map(([key,name])=>[name,source[key]]));
 
 async function annualReport(caller,outletId,year,signal,now){
  const {data,error}=await caller.rpc(yearlyReportingRpc,{p_outlet_id:outletId,p_year:year}).abortSignal(signal);
@@ -21,14 +24,14 @@ async function annualReport(caller,outletId,year,signal,now){
  const pnl=projectOutletPnl(dataset);
  return {outlet:{id:outlet.id,name:outlet.name||'All authorized outlets',scope:outlet.scope,outlet_count:outlet.outlet_count},
   year,period_mode:dataset.periodMode,elapsed_months:pnl.elapsedMonths,completeness:pnl.completeness,
-  totals:pnl.total,recorded_months:pnl.coverage};
+  totals:reportMetrics(pnl.total),recorded_months:reportMetrics(pnl.coverage)};
 }
 
 export async function readYearlyOutletReporting(caller,args,signal,now=new Date()){
  const aggregate=await annualReport(caller,args.outlet_id,args.year,signal,now);
  // An aggregate can be unavailable even when individual outlets have comparable
  // months. Preserve the population breakdown when the aggregate loses EBITDA.
- if(args.measure==='yearly_financials'&&(args.outlet_id||aggregate.outlet.outlet_count===1||aggregate.totals.netProfit!==null))
+ if(args.measure==='yearly_financials'&&(args.outlet_id||aggregate.outlet.outlet_count===1||aggregate.totals.management_ebitda!==null))
   return {annual_pnl:aggregate,period_complete:aggregate.completeness==='complete'};
  const directory=await outletDirectory(caller,signal);
  const members=directory.slice(0,outletLimit),rows=[];
@@ -37,7 +40,7 @@ export async function readYearlyOutletReporting(caller,args,signal,now=new Date(
   rows.push(...await Promise.all(members.slice(i,i+4).map(async member=>{
    try{
     const report=await annualReport(caller,member.id,args.year,signal,now);
-    return {outlet:{id:member.id,name:member.name},ebitda:report.totals.netProfit,months:report.recorded_months.netProfit};
+    return {outlet:{id:member.id,name:member.name},ebitda:report.totals.management_ebitda,months:report.recorded_months.management_ebitda};
    }catch(error){
     signal?.throwIfAborted();
     if(error.code==='business_read_denied')throw error;
@@ -82,12 +85,15 @@ export function formatYearlyOutletReporting(e,prompt=''){
     'A full-population ranking could not be verified. Outlets must share the same recorded months.'),
    r.failed>0&&(zh?r.failed+' 家门店读取失败。':r.failed+' outlet reads failed.')].filter(Boolean).join('\n');
  }
- const labels=zh?{revenue:'营收',cogs:'采购口径成本',opex:'已记录运营费用',grossProfit:'毛利',netProfit:'管理口径 EBITDA'}:
-  {revenue:'Revenue',cogs:'Purchase-based cost',opex:'Recorded operating expenses',grossProfit:'Gross profit',netProfit:'Management EBITDA'};
- return [heading,...Object.entries(labels).map(([key,label])=>{
+ const labels=zh?['营收','采购口径成本','已记录运营费用','毛利','管理口径 EBITDA']:
+  ['Revenue','Purchase-based cost','Recorded operating expenses','Gross profit','Management EBITDA'];
+ const measureNames=Object.entries(metrics).filter(([,name])=>name!=='gross_margin_percent');
+ const monthLabels=months=>months.map(m=>p.year+'-'+String(m).padStart(2,'0')).join(', ');
+ return [heading,...measureNames.map(([oldName,name],i)=>{
+  const key=Object.hasOwn(p.totals,name)?name:oldName;
   const months=p.recorded_months[key];
-  return label+' · '+(p.totals[key]===null?(zh?'无可用数据':'Unavailable'):
+  return labels[i]+' · '+(p.totals[key]===null?(zh?'无可用数据':'Unavailable'):
    money.format(p.totals[key])+' ('+months.length+'/'+p.elapsed_months+(zh?' 个月':' months')+')'+
-   (key==='netProfit'&&months.length?' · '+months.map(m=>p.year+'-'+String(m).padStart(2,'0')).join(', '):''));
+   (name==='management_ebitda'&&months.length?' · '+monthLabels(months):''));
  })].join('\n');
 }

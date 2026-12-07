@@ -312,7 +312,7 @@ export const reportRead=readContract({
   }
   throw new AssistantError('business_result_limit',413);
  },
- project:data=>({...data,limitations:'Outlet P&L management EBITDA reflects purchase-based costs, not statutory net profit. Preserve missing/partial source indicators. A comparison needs recorded values from both periods; missing data is not zero.'}),
+ project:data=>({...data,limitations:'Outlet P&L management EBITDA reflects purchase-based costs, not statutory net profit. For annual answers use recorded_months.management_ebitda to identify the months that support EBITDA. Revenue may be recorded in additional months. Preserve missing/partial source indicators. A comparison needs recorded values from both periods; missing data is not zero.'}),
  requiresQualification:(items,reply='')=>items.some(e=>e.annual_pnl||e.report?.financials?.net_profit)&&
   /\b(?:net profit|net income|statutory profit|untung bersih|keuntungan bersih)\b|净利润|淨利潤/iu.test(reply),
  authoritativeSummary:(e,prompt)=>e.requested_scope?.measure==='financials'&&e.report?.financial_completeness==='complete'&&
@@ -382,7 +382,7 @@ export const reportRead=readContract({
    ebitda_margin:{field:'analysis.ebitda_margin_percent',unit:'percent',definition:'Operational EBITDA as a share of complete positive current revenue.',analysis:financeAnalyses.ebitda_margin},
    opex_change:{field:'analysis.recorded_opex_change_myr',unit:'MYR',definition:'Current minus comparison recorded operating expense when both amounts are complete.'},
    purchase_cost_change:{field:'analysis.purchase_based_cogs_change_myr',unit:'MYR',definition:'Current minus comparison posted purchase-based cost when both amounts are complete.'},
-   annual_management_ebitda:{field:'annual_pnl.totals.netProfit',unit:'MYR',definition:'Outlet P&L management EBITDA summed only over months with all three financial inputs. Coverage is retained per metric.'},
+   annual_management_ebitda:{field:'annual_pnl.totals.management_ebitda',unit:'MYR',definition:'Outlet P&L management EBITDA summed only over months with all three financial inputs. Coverage is retained per metric.'},
    annual_outlet_ranking:{field:'annual_pnl.rank.cohorts',unit:'MYR',definition:'Highest and lowest management EBITDA within authorized outlets with identical recorded-month coverage. Missing outlets are excluded and counted.'},
    monthly_cost_history:{field:'cost_trend.months',unit:'MYR',definition:'Six or twelve consecutive months of operational purchase-based COGS and recorded OPEX ending at the selected month for one authorized outlet. Missing source figures remain gaps. Labour is not separately classified.'},
   }},queryKinds:['summary','rank','period_comparison'],authority:rpc+' and '+yearlyReportingRpc,fields:['annual_pnl','report','by_outlet','outlet_coverage','period_complete','comparison_report','closing_stock','comparison_closing_stock','analysis','analysis_limitation','cost_trend','metric_evidence','metric_comparison_error','limitations'],

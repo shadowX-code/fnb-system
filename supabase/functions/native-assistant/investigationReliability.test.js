@@ -488,5 +488,7 @@ test('signed Sales Input total requires every matching amount on the authorized 
  assert.equal(sales.project(data,args).recorded_sales_total,42000);
  assert.equal(sales.project({...data,total_matching:3},args).recorded_sales_total,undefined);
  assert.equal(sales.project({...data,rows:[{amount:0},{amount:null}]},args).recorded_sales_total,undefined);
- assert.equal(sales.project(data,{...args,mode:'summary'}).recorded_sales_total,undefined);
+ assert.equal(sales.project(data,{...args,mode:'summary'}).recorded_sales_total,42000);
+ assert.deepEqual(sales.project(data,{...args,mode:'summary'}).rows,[]);
+ assert.equal(sales.project({rows:[],total_matching:0},{...args,mode:'summary'}).recorded_sales_total,0);
 });

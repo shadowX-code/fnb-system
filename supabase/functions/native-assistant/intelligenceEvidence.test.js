@@ -157,6 +157,6 @@ test('annual Outlet P&L uses authorized page evidence, keeps zero distinct and r
  const population=await readYearlyOutletReporting(caller,{outlet_id:null,year:2026,measure:'yearly_financials'},undefined,now);
  assert.deepEqual(population.annual_pnl.rank.cohorts,r.annual_pnl.rank.cohorts);
  const zero=await readYearlyOutletReporting(caller,{outlet_id:'b',year:2026,measure:'yearly_financials'},undefined,now);
- assert.equal(zero.annual_pnl.totals.netProfit,0);
- assert.deepEqual(zero.annual_pnl.recorded_months.netProfit,[1]);
+ assert.equal(zero.annual_pnl.totals.management_ebitda,0);
+ assert.deepEqual(zero.annual_pnl.recorded_months.management_ebitda,[1]);
 });

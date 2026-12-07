@@ -1,10 +1,10 @@
 import {AssistantError} from '../_shared/assistantError.js';
-import {entityKey,joinSpelledLetters,namedOutlets,outletDirectory,readBrandContext,resolveOutlet} from '../_shared/assistant/entityResolution.js';
+import {entityKey,joinSpelledLetters,namedOutlets,outletDirectory,readBrandContext,resolveOutlet,matchBusinessEntity} from '../_shared/assistant/entityResolution.js';
 import {uuid} from '../_shared/assistant/readContract.js';
 import {malaysiaPeriod} from '../_shared/restaurant/assistantBusinessPeriod.js';
 import {correctedOutletWording,outcomeFor} from './businessQuery.js';
 
-const reference=/\b(?:same|that|those|there|these|them|it|continue|earlier|how about|previous|follow[- ]?up|you (?:found|reported|mentioned)|dig (?:deeper|into)|drill (?:down|into)|break (?:it|that) down|what (?:drove|about)|compar\w* (?:with|against|to)|go (?:deeper|further)|yang sama|tadi)\b|继续|繼續|刚才|剛才|上述|同一|这个|這個|那个|那個|那家/iu;
+const reference=/\b(?:same|that|those|there|these|them|it|continue|earlier|how about|previous|follow[- ]?up|you (?:found|reported|mentioned)|dig (?:deeper|into)|drill (?:down|into)|break (?:it|that) down|what (?:drove|about)|compar\w* (?:with|against|to)|go (?:deeper|further)|yang sama|tadi)\b|继续|繼續|刚才|剛才|上述|同一|这个|這個|那个|那個|那家|你(?:查|看|找)不到/iu;
 export const isScopeFollowUp=prompt=>reference.test(prompt||'');
 const populationPhrase=/\b(?:(?:company|business|organisation|organization|enterprise)[- ]wide|across (?:all |the |our )?(?:business|company|departments|organisation|organization|teams|functions)|(?:entire|whole) (?:business|company|organisation|organization))\b|全公司/iu;
 export const companyScope=prompt=>populationPhrase.test(prompt);
@@ -251,7 +251,8 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
   const exactBrands=supplied?directory.brands.filter(row=>
    [row.name,row.code].some(value=>entityKey(value)===entityKey(supplied))):[];
   if(exactBrands.length>1&&!args.brand_id)throw new AssistantError('entity_ambiguous',409);
-  const brandByName=exactBrands.find(row=>row.id===args.brand_id)||exactBrands[0];
+  const brandByName=exactBrands.find(row=>row.id===args.brand_id)||exactBrands[0]||
+   (supplied&&whole(text,supplied)?matchBusinessEntity(directory.brands,supplied):null);
   const proposed=directory.brands.find(row=>row.id===args.brand_id)||brandByName;
   if(args.brand_id&&!directory.brands.some(row=>row.id===args.brand_id))throw new AssistantError('business_read_denied',403);
   if(supplied&&!brandByName){
@@ -297,6 +298,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
  };
  return {
   describe,
+  requestedPeriods:()=>explicitPeriods(wording,null,now),
   // Voice keeps model filters. Resolve aliases only to the same canonical
   // identity, and reject contradictions with explicitly stated scope.
   async validate(operation,args,{currentEvidence=[]}={}){
