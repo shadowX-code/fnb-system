@@ -569,7 +569,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
     }
     // caller is the authenticated human client, never the service-role client.
     const evidence=await (readFactory&&id===finishedGoodsRead.id?readFactory(args,signal):operation.kind==='GUIDANCE'?operation.execute(caller,args,signal,sessionId,query=>workflowKnowledge(query,operations,
-     op=>capabilityConnected(current,op.id)&&op.authorized(access||{})&&(op.knowledge?.additional_permissions||[]).every(p=>access?.permissions?.[p]===true),caller,signal,{prompt,history})):operation.execute(caller,args,signal,sessionId,{groupBy,connectedRead:relatedId=>{
+     op=>capabilityConnected(current,op.id)&&op.authorized(access||{})&&(op.knowledge?.additional_permissions||[]).every(p=>access?.permissions?.[p]===true),caller,signal,{prompt,history})):operation.execute(caller,args,signal,sessionId,{groupBy,modelDriven,connectedRead:relatedId=>{
       const related=assistantQuery(relatedId);
       return related.kind==='READ'&&capabilityConnected(current,relatedId)&&related.authorized(access||{})&&
        [...related.retainedPermissions||[],...related.knowledge?.additional_permissions||[]].every(permission=>access?.permissions?.[permission]===true);

@@ -20,13 +20,24 @@ export function directoryRead({id,module_id,label,table,fields,select=fields.joi
    if(args.name!==null&&!args.name.trim())invalidArgument('nonblank_text_or_null','name');
    if(code&&args.code!==null&&!args.code.trim())invalidArgument('nonblank_text_or_null','code');
   },
-  async load(caller,args,signal){
-   let query=caller.from(table).select(select,{count:'exact',head:args.mode==='summary'});
-   if(activeFlag&&args.status!=='all')query=query.eq(activeFlag,args.status==='active');
-   if(statusValues&&args.status!=='all')query=query.eq('status',args.status);
+  async load(caller,args,signal,_connectedRead,_groupBy,{modelDriven}={}){
+   const baseQuery=()=>{
+    let query=caller.from(table).select(select,{count:'exact',head:args.mode==='summary'});
+    if(activeFlag&&args.status!=='all')query=query.eq(activeFlag,args.status==='active');
+    if(statusValues&&args.status!=='all')query=query.eq('status',args.status);
+    return query;
+   };
+   let query=baseQuery();
    if(args.name)query=exactName(query,name,args.name.trim());
    if(code&&args.code)query=exactName(query,code,args.code.trim());
    const result=await countedRows(query.order('id'),args,fields,signal);
+   if(modelDriven&&args.mode==='list'&&args.page===1&&args.name&&!args.code&&
+    code&&voiceVocabulary?.includes(code)&&result.total_matching===0){
+    const alternate=await countedRows(exactName(baseQuery(),code,args.name.trim()).order('id'),args,fields,signal);
+    if(alternate.total_matching===1)result.exact_code_match={
+     record:alternate.rows[0],instruction:'The requested display-name filter has no matches. The same identifier matched this one exact business code. Use it for a code lookup question; the name-filter count is separate.',
+    };
+   }
    return {...result,returned_count:result.rows.length,complete:false};
   },
   project:result=>result,

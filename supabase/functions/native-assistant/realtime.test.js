@@ -2,6 +2,7 @@ import {finishedGoodsFixture} from '../../../qa/fixtures/assistantFinishedGoods.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dispatch } from './handler.js';
+import { assistantQuery } from './business.js';
 
 const id = '249ec7e0-df75-4145-8a34-ec2baf82f9ef';
 const request = { action:'realtime_sdk_connect', provider:'openai', session_id:id, request_id:id, voice:'cedar', connection_protocol:'server_webrtc_v1' };
@@ -148,6 +149,33 @@ test('Voice sends only vocabulary projected by current authorized READs',async()
  for(const word of ['Example Corner','ECK','Kettle Line','KE-04'])assert(response.transcription_prompt.includes(word));
  assert.equal(ticket.transcriptionHint,response.transcription_prompt);
  assert(!response.transcription_prompt.includes('private-fixture'));
+});
+
+test('Voice directory READ preserves an empty name filter and surfaces one verified code match',async()=>{
+ const item={id,equipment_code:'EQ-Z9',name:'Kettle Line',status:'active'};
+ const queried=[];
+ const caller={
+  rpc:()=>({abortSignal:async()=>({data:true})}),
+  from(table){
+   assert.equal(table,'factory_equipment');
+   return {
+    select(){return this;},order(){return this;},range(){return this;},
+    ilike(field,value){queried.push(field);this.rows=item[field]===value?[item]:[];return this;},
+    async abortSignal(){return {data:this.rows,count:this.rows.length};},
+   };
+  },
+ };
+ const read=assistantQuery('read_factory_equipment');
+ const args={name:'EQ-Z9'};
+ const text=await read.execute(caller,args);
+ assert.equal(text.total_matching,0);
+ assert.equal(text.exact_code_match,undefined);
+ assert.deepEqual(queried.splice(0),['name']);
+ const voice=await read.execute(caller,args,undefined,undefined,{modelDriven:true});
+ assert.equal(voice.total_matching,0);
+ assert.deepEqual(voice.rows,[]);
+ assert.deepEqual(voice.exact_code_match.record,item);
+ assert.deepEqual(queried,['name','equipment_code']);
 });
 
 test('Voice charges the same argument fingerprint for direct and wrapped calls',async()=>{
