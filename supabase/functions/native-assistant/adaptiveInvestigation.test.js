@@ -349,3 +349,17 @@ test('structured answers preserve multilingual text while reporting only bounded
  for(const [s,refs,field] of [['many'.repeat(85),[1],'statement'],['private',[2],'citation']])
   assert.throws(()=>answer(s,refs),err=>err.code==='provider_reply_invalid'&&JSON.stringify(err.diagnostic)===JSON.stringify({answer_field:field}));
 });
+
+test('same outlet can switch to a newly named authorized source without inheriting a source restriction',async()=>{
+ const f=fixture();
+ const original=await f.business.execute(sales,{outlet_id:jymt.id,month:'2026-01-01',channel:null,mode:'list',page:1},undefined,{withOutcome:true});
+ const history=async()=>({turns:[{state:'completed',evidence:{...original,resolved_scope:{outlet:jymt,period:{year:2026,month:1,from:'2026-01-01',to:'2026-01-31'}}}}]});
+ const out=await play('For that same outlet and month, investigate operating expenses.',(n,last,payload)=>{
+  if(n===1){
+   assert(payload.tools.some(t=>t.name===expenses));
+   return read(n,sales,original.requested_scope,'baseline',[-1]);
+  }
+  return final([facts('One matching record.',[1])]);
+ },{f,history});
+ assert.equal(out.receipts.length,1);
+});

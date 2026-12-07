@@ -59,6 +59,11 @@ export function identifyReadOwner(operations,search){
  return rankQueries(operations.filter(operation=>operation.kind==='READ'),search.trim()).preferred;
 }
 
+export function namedReadSources(authorized,search){
+ return rankQueries(authorized.filter(op=>op.kind==='READ'),search.trim()).matches
+  .filter(row=>row.strong||row.exact).map(row=>row.operation.id);
+}
+
 export function discoverQueries(operations,capabilities,args){
  const available=new Set(capabilities.filter(c=>c.availability==='connected'&&c.knowledge?.availability!=='denied').map(c=>c.id));
  const search=args.search.trim();

@@ -349,3 +349,12 @@ test('an unplanned ranking follow-up uses the shared verified answer instead of 
  assert.doesNotMatch(result.reply,/分页|排序|投影/u);
  assert.deepEqual(committed,[saved]);
 });
+
+test('partial evidence keeps the validated month series when another measure is requested',async()=>{
+ const op=read('read_purchase_comparison');
+ const e=await op.execute(scopedCaller(),annual);
+ const summary=op.formatEvidence(e,'Compare the largest month with earnings');
+ assert.match(summary,/January was the highest recorded month/);
+ assert.match(summary,/No purchase entries/);
+ assert.doesNotMatch(op.formatEvidence({...e,recorded_total:1000},'Compare the largest month'),/highest recorded month/);
+});

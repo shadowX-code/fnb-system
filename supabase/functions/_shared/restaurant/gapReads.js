@@ -61,7 +61,7 @@ const purchaseComparisonRead=readContract({
  formatEvidence(e,prompt){
   const outlet=e.resolved_scope?.outlet;
   const named=outlet?.id===e.outlet?.id&&outlet?.name&&!e.outlet?.name?{...e,outlet}:e;
-  return [formatSupplierPurchases(named,prompt),formatSupplierRanking(named,prompt,{showRecordedLeader:true})]
+  return [formatSupplierPurchases(named,prompt,{evidenceOnly:true}),formatSupplierRanking(named,prompt,{showRecordedLeader:true})]
    .filter((part,i,parts)=>part&&parts.indexOf(part)===i).join('\n');
  },
 formatFollowUpAnswer:formatSupplierRanking,fixedPageSize:purchasePageSize,

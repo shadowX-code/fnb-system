@@ -2,7 +2,7 @@ import {formatGroups,groupRecords,periodDeltas,requestedGrouping,resourceProfile
 import {discoverSemanticTopics,semanticTopics} from '../_shared/assistant/semanticDiscovery.js';
 import {companyScope,createInvestigationScope} from './investigationScope.js';
 import {resumeScopedTask} from './taskResume.js';
-import {queryDiscoveryTools,isQueryEnvelope,queryEnvelopeArguments,discoverQueries,excludeCompetingQueries,identifyReadOwner} from '../_shared/assistant/queryDiscovery.js';
+import {queryDiscoveryTools,isQueryEnvelope,queryEnvelopeArguments,discoverQueries,excludeCompetingQueries,identifyReadOwner,namedReadSources} from '../_shared/assistant/queryDiscovery.js';
 import {employeeDirectoryRead,resolveDirectoryEmployee} from '../_shared/people/employeeDirectoryRead.js';
 import {restaurantGapReads} from '../_shared/restaurant/gapReads.js';
 import {financeGapReads} from '../_shared/finance/gapReads.js';
@@ -308,6 +308,10 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    const allowed=permittedSources(indexed);
    return queryOperations.filter(op=>op.kind==='READ'&&allowed.has(op.id))
     .flatMap(op=>semanticTopics(op).map(t=>t.terms[0])).filter(Boolean).slice(0,32);
+  },
+  namedReadSources(prompt){
+   const allowed=permittedSources(indexed);
+   return namedReadSources(queryOperations.filter(op=>allowed.has(op.id)),prompt);
   },
   investigationSources(prompt){
    const reads=queryOperations.filter(op=>op.kind==='READ'||op===systemGuidance);

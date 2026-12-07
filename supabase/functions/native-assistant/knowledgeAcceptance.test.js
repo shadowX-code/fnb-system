@@ -249,3 +249,13 @@ test('a workflow discrepancy obtains a cited rule independently from current sto
  });
  assert.deepEqual(sdk.knowledge,captured[0].knowledge);assert.deepEqual(saved,[sdk]);
 });
+
+test('bounded source citations omit claims about an entire document from excerpts',async()=>{
+ const {citedExcerpts}=await import('./investigationEvidence.js');
+ const citation={title:'Workstation',version:2,section:'Cleaning',document_id:id,excerpt:'Clear items.'};
+ const reply=citedExcerpts('Clear items.\nRepairs are not mentioned in the SOP.',[{knowledge:{citations:[citation,citation]}}],'Review the SOP');
+ assert.match(reply,/Clear items/);
+ assert.match(reply,/Only excerpts/);
+ assert.doesNotMatch(reply,/Repairs/);
+ assert.equal(reply.split('Workstation · v2 · Cleaning').length,2);
+});

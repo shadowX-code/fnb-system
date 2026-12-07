@@ -119,3 +119,19 @@ export function investigationRecord(attempts,confirmed,reason,runtime,running=fa
    ...(evidence_id?{evidence_id}:{}),...(Number.isFinite(elapsed_ms)?{elapsed_ms}:{}),
   }))};
 }
+
+// Render only identities returned by this turn's approved document projections.
+export function citedExcerpts(reply,confirmed,prompt){
+ const citations=confirmed.flatMap(e=>e.knowledge?.citations||[])
+  .filter(c=>c.document_id&&c.title&&c.version!=null&&c.section&&c.excerpt);
+ if(!citations.length)return reply;
+ const language=businessReplyLanguage(prompt);
+ const note={en:'Only excerpts were checked. They cannot establish what is absent elsewhere or whether a procedure was followed.',
+  ms:'Hanya petikan disemak. Kandungan lain dan pematuhan sebenar belum disahkan.',
+  zh:'只核实了所列摘录，无法据此判断其他章节的内容或实际执行情况。'}[language];
+ const clean=value=>String(value).replace(/[\u0000-\u001f<>]/gu,' ').trim().slice(0,90);
+ const citationsText=[...new Set(citations.map(c=>[clean(c.title),'v'+clean(c.version),clean(c.section)].join(' · ')))].slice(0,4);
+ const body=reply.split(/(?<=[.!?]) +|\n/u).filter(line=>!/\b(?:not (?:explicitly )?(?:covered|mentioned|detailed|specified|included|documented|addressed) (?:in|by) (?:the |this )?(?:current |published )*(?:sop|policy|agreement|document)|(?:sop|policy|agreement|document) (?:does not|doesn't) (?:cover|mention|specify|include|address))\b/iu.test(line)).join('\n').trim();
+ const sources=[note,...citationsText].join('\n');
+ return body.length+sources.length+2<=3000?[body,sources].filter(Boolean).join('\n\n'):body||sources;
+}

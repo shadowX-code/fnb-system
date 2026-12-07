@@ -1,7 +1,7 @@
 import {analysisStrategy,compactResult,depthLimits,objectiveText,observation,signature,topicBrief} from './analysisStrategy.js';
 import {createAdaptiveInvestigation,investigationRead,normalizeDecision,investigationDiscovery,investigationInstructions,investigationLimits,investigationOutput,investigationTool,priorInvestigationEvidence} from './adaptiveInvestigation.js';
 import {isScopeFollowUp} from './investigationScope.js';
-import {evidenceStatus,investigationRecord,partialInvestigationReply,reportConclusion} from './investigationEvidence.js';
+import {citedExcerpts,evidenceStatus,investigationRecord,partialInvestigationReply,reportConclusion} from './investigationEvidence.js';
 import {answerStyle,businessResultForAnswer,exposesExecution,presentationText} from '../_shared/assistant/answerComposition.js';
 import {asksWorkflow} from '../_shared/assistant/workflowGuidance.js';
 import {businessEvidenceInstructions,domainQueryInstructions,resultFirstInstructions} from '../_shared/assistant/moduleInterface.js';
@@ -170,12 +170,15 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    if(match?.length)expose(match);
   }
   const targets=paths.filter(id=>catalog.has(id));
-  const preferred=lastDiscovery?.operations?.map(op=>op.operation)||priorOwners;
+  // Scope continuity is not a source restriction. A new resource mentioned
+  // in this turn remains selectable ahead of previously verified owners.
+  const requested=followUp&&!continuation?business.namedReadSources?.(claim.prompt).filter(id=>catalog.has(id))||[]:[];
+  const preferred=lastDiscovery?.operations?.map(op=>op.operation)||[...requested,...priorOwners];
   const sameScope=followUp&&/\b(?:the|that) same (?:outlet|brand|period|month|year)\b/iu.test(claim.prompt);
   const availablePopulation=seed?.population_summaries||[];
   const eligible=id=>{
    if(attempts.filter(a=>a.operation===id&&a.status==='invalid_filter').length>=2)return false;
-   if(sameScope&&priorOwners.length&&!confirmed.length&&!lastDiscovery&&!priorOwners.includes(id))return false;
+   if(sameScope&&priorOwners.length&&!confirmed.length&&!lastDiscovery&&!priorOwners.includes(id)&&!requested.includes(id))return false;
    // Once a scoped read repeats, offer untried paths or discovery instead.
    if(attempts.some(a=>a.operation===id&&['reused','denied','unavailable'].includes(a.status))&&!targets.includes(id))return false;
    if(availablePopulation.includes(id)&&confirmed.some(item=>item.capability===id&&item.requested_scope?.mode==='summary')&&!targets.includes(id))return false;
@@ -573,6 +576,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    if(!unlinked&&!outstanding.length)reply=prioritize(reply,ownerSummary);
    const review=investigation&&(depth==='report'||continuation)?reportConclusion(reply,confirmed,business,claim.prompt):null;
    if(review&&!review.reply.includes(key))reply=review.reply;
+   const cited=citedExcerpts(reply,confirmed,claim.prompt);
+   if(!cited.includes(key))reply=cited;
    await metadata(reason||(unlinked?'unlinked_evidence':review?.gap?'incomplete_coverage':null));
    return {reply,input_tokens:inputTokens,output_tokens:outputTokens,latency_ms:Date.now()-started};
   }

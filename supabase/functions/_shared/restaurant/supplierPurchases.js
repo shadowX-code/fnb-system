@@ -212,7 +212,7 @@ export function formatSupplierRanking(e,prompt,{medium='text',showRecordedLeader
 // This owner can answer its period figures without trusting the order, rounding
 // or omission of a provider's proposed amounts. The separate supplier page is
 // not a purchase-entry count. Never use it to reconstruct these totals.
-export function formatSupplierPurchases(e,prompt='',{medium='text'}={}){
+export function formatSupplierPurchases(e,prompt='',{medium='text',evidenceOnly=false}={}){
  const category=annualCategoryLimitation(e,prompt);
  if(category)return category;
  const ranking=formatSupplierRanking(e,prompt,{medium});
@@ -225,7 +225,7 @@ export function formatSupplierPurchases(e,prompt='',{medium='text'}={}){
   (scope.outlet_id&&scope.outlet_id!==e.outlet.id))return null;
  // Supplier rankings, comparisons and detail pages need their own evidence
  // synthesis; a period total alone would discard those requested dimensions.
- if(/\b(?:top|rank(?:ed|ing)?|by supplier|each supplier|per supplier|largest|highest|list|compare|difference|why|kategori|ikut pembekal|setiap pembekal|tertinggi|bandingkan)\b|排名|排行|按供应商|按供應商|每[个個家]供[应應]商|最高|明细|明細|对比|對比|原因/iu.test(prompt)||scope.page>1)return null;
+ if(!evidenceOnly&&/\b(?:top|rank(?:ed|ing)?|by supplier|each supplier|per supplier|largest|highest|list|compare|difference|why|kategori|ikut pembekal|setiap pembekal|tertinggi|bandingkan)\b|排名|排行|按供应商|按供應商|每[个個家]供[应應]商|最高|明细|明細|对比|對比|原因/iu.test(prompt)||scope.page>1)return null;
  const rows=e.monthly_totals;
  if(!Array.isArray(rows)||rows.length!==(annual?12:1)||!rows.every((r,i)=>r.month===(annual?i+1:month)&&Number.isSafeInteger(r.entry_count)&&r.entry_count>=0&&
    (r.entry_count===0?r.amount===null:Number.isFinite(r.amount))))return null;
@@ -259,8 +259,9 @@ export function formatSupplierPurchases(e,prompt='',{medium='text'}={}){
   const periods=monthRanges(missing,label,zh?'至':ms?' hingga ':' to ').join(zh?'、':', ');
   parts.push(zh?periods+'没有采购记录。':ms?'Tiada rekod pembelian untuk '+periods+'.':'No purchase entries for '+periods+'.');
  }
- if(/\b(?:analy[sz]e|trend|analisis|analisa)\b|分析|趋势|趨勢/iu.test(prompt)&&entered.length>1){
+ if((evidenceOnly||/\b(?:analy[sz]e|trend|analisis|analisa)\b|分析|趋势|趨勢/iu.test(prompt))&&entered.length>1){
   const peak=entered.reduce((a,b)=>b.amount>a.amount?b:a);
+  if(entered.filter(row=>row.amount===peak.amount).length>1)return parts.join(medium==='voice'?' ':'\n');
   parts.push(zh?'有记录的月份中，'+label(peak.month)+'最高（'+money(peak.amount)+'）。':ms?label(peak.month)+' mencatat jumlah tertinggi ('+money(peak.amount)+').':label(peak.month)+' was the highest recorded month ('+money(peak.amount)+').');
  }
  return parts.join(medium==='voice'?' ':'\n');
