@@ -39,7 +39,7 @@ export const plannerRead=readContract({
  label:'Content Planner creative tasks',permission:'marketing_planner.view',retainedPermissions:['marketing_workspace.access'],evidencePermissions:['marketing_planner.approve'],
  unsupportedEvidence:[{reason:'reviewer_assignment_not_recorded',terms:['reviewer assignment','reviewer assignments','assigned reviewer','designated reviewer','named reviewer','审核人指派','審核人指派','penugasan penyemak'],
   arguments:{view:'assigned_to_me_for_review',status:'all'}}],
- workspaceMonthScope:true,scope:'Current human organization membership and authorized Brands',source:'/marketing/planner',
+ workspaceMonthScope:true,transcriptionTerms:['Content Planner'],scope:'Current human organization membership and authorized Brands',source:'/marketing/planner',
  discoveryPhrases:['marketing plan','creative plan','creative tasks','content planner','content planning','creative production review','content review','perancangan kandungan','内容计划','內容計劃','内容策划','內容策劃'],
  description:'Read Content Planner creative production tasks. Null month uses the current Malaysia planning month. Null Brand covers authorized Brands in the Planner organization. Includes unfinished tasks carried forward. Distinguish the In Review queue, approval eligibility and explicitly assigned creative work. Publishing has a separate source.',
  properties:{organization_id:{...uuid,nullable:true},brand_id:{...uuid,nullable:true},
@@ -80,9 +80,11 @@ export const plannerRead=readContract({
   const selected={tasks:visible,awaiting_review:awaiting,reviewable_by_me:reviewable,assigned_to_me:assigned}[args.view];
   const first=(args.page-1)*20;
   const rows=selected.slice(first,first+20).map(task=>({...pick(task,rowFields),
-   can_review_production:canReviewPlannerTask(task,canApprove),assigned_to_me:task.assignee_id===actor}));
+   can_review_production:canReviewPlannerTask(task,canApprove),
+   ...(args.view==='assigned_to_me'?{assigned_to_me:task.assignee_id===actor}:{})}));
   return {planning_scope,total_matching:selected.length,aggregate_complete:true,page:args.page,page_size:20,returned:rows.length,
-   truncated:selected.length>first+20,rows,review:{awaiting_review:awaiting.length,blocked_awaiting_review:awaiting.filter(task=>task.blocked).length,
+   truncated:selected.length>first+20,rows,
+   answer_hint:'Report the verified workflow state and eligibility separately. Planner does not record reviewer assignment. Omit claims about who the task was assigned to or sent to for review.',review:{awaiting_review:awaiting.length,blocked_awaiting_review:awaiting.filter(task=>task.blocked).length,
     reviewable_awaiting:awaiting.filter(task=>canReviewPlannerTask(task,canApprove)).length,reviewable_production:reviewable.length,
     assigned_creative_work:assigned.length,caller_can_approve:canApprove,reviewer_assignment_available:false}};
  },

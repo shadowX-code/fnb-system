@@ -315,7 +315,9 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   },
   async voiceVocabulary(signal){
    const available=permittedSources(indexed);
-   const sources=queryOperations.filter(operation=>operation.kind==='READ'&&operation.voiceVocabulary&&available.has(operation.id)).slice(0,7);
+   const authorizedReads=queryOperations.filter(operation=>operation.kind==='READ'&&available.has(operation.id));
+   const terms=authorizedReads.flatMap(operation=>operation.transcriptionTerms||[]);
+   const sources=authorizedReads.filter(operation=>operation.voiceVocabulary).slice(0,7);
    const deadline=AbortSignal.any([AbortSignal.timeout(1400),...(signal?[signal]:[])]);
    const results=await Promise.allSettled(sources.map(operation=>this.execute(operation.id,{mode:'list',page:1},deadline,{adaptive:true})));
    // Only publish vocabulary fields that each authorized owner explicitly declared.
@@ -324,7 +326,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
     (result.value.rows||[]).slice(0,8).map(row=>sources[index].voiceVocabulary
      .flatMap(field=>row[field]||[]).filter(name=>typeof name==='string'&&name.length<=72&&
       /^[\p{L}\p{M}\p{N} .&'’()_-]+$/u.test(name)&&name.trim()).map(name=>name.trim())):[]);
-   return [...new Set(Array.from({length:8},(_,index)=>rows.flatMap(list=>list[index]||[])).flat())];
+   return [...new Set([...terms,...Array.from({length:8},(_,index)=>rows.flatMap(list=>list[index]||[])).flat()])];
   },
   analyze(evidences){
    const analysis=operationalAnalysis(evidences,assistantQuery);
