@@ -1195,6 +1195,6 @@
     "supabase/migrations/20261206051112_payroll_employer_attribution_and_daily_evidence.sql": "68e18ead3d69b1cd1cc6c89dee784ed78123139c5951e607d0b9372141e51d68",
     "supabase/migrations/20261206132554_assistant_monthly_reviews.sql": "234d0970556745bbf62ecf3e7dc462fc1be81e1cc3b533d3d7250921afd7e1eb",
     "supabase/migrations/20261206153524_assistant_coverage_evidence.sql": "fb0a524d0cd52a69fd6f99ad3b75c148440feeb736cd6a9a8d021004901af91d",
-    "supabase/migrations/20261207123000_payroll_operator_deductions_unpaid_leave.sql": "949be51457801062baba46edb0e97204c741fc0de47a69d0747e0597a4152053"
+    "supabase/migrations/20261207114119_payroll_operator_deductions_unpaid_leave.sql": "949be51457801062baba46edb0e97204c741fc0de47a69d0747e0597a4152053"
   }
 }
