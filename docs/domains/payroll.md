@@ -636,7 +636,7 @@ Adjustment command. Edits reverse and replace the adjustment in one transaction.
 Removal records a reasoned reversal. Payroll Profiles → Manage Components uses
 the same Pay Component definitions and effective-dated recurring assignments.
 The catalogue includes Salary Advance, Staff Loan Repayment, Hostel Deduction,
-Staff Purchase and Other Authorized Deduction. The seeded recurring policy starts
+Staff Purchase and Other Deduction. The seeded recurring policy starts
 with the next full eligible period.
 
 Recording a deduction requires the existing Payroll authority, verified dated
@@ -648,6 +648,16 @@ a valid accommodation certificate and the authorized charge under the employment
 terms. The existing adjustment or recurring-version reason retains these
 references with the recorded actor and timestamp. Payroll staff verify the
 documents and outstanding obligations, including when a recurring deduction ends.
+
+The deduction form starts with type, amount and reason. For the same employee,
+legal employer and component, Payroll can reuse verified evidence for an
+existing draft deduction or an active recurring assignment. A separate
+deduction can reuse an original saved authorization only when the supporting
+documents explicitly cover repeat charges through the applicable wage period.
+Payroll rechecks the source, coverage and amount when saving. If a matching
+authorization is unavailable, enter the supporting references in the form.
+The adjustment request or recurring version provides the internal transaction
+reference. Supporting document references come from the authorization evidence.
 
 Manual components affect Net Pay only. Attendance, Leave and statutory
 deductions retain their own authorities. Reused debt or charge references

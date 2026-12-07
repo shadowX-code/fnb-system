@@ -20,7 +20,7 @@ import RecordViewAction from "../../../components/ui/RecordViewAction.jsx";
 import { canonicalPathForRoute } from '../../../app/routeOwnership.js';
 import { statutorySchemes, statutoryName, statutoryReviewSummary } from "./payrollStatutoryLabels.js";
 import { statutorySchemeLabel } from "./PayrollStatutorySetup.jsx";
-import PayrollDeductionFields, { deductionEvidence, deductionEvidenceComplete, manualDeductionComponent, payrollComponentReason, serializeDeductionReason } from "./PayrollDeductionFields.jsx";
+import { PayrollDeductionAuthorization, deductionEvidence, deductionEvidenceComplete, deductionTypeLabel, manualDeductionComponent, payrollComponentReason, serializeDeductionReason, usePayrollDeductionAuthorization } from "./PayrollDeductionFields.jsx";
 import { payComponentIsConfigured, payrollEmployeeResult, payrollReviewRows, payrollIssueLabel, payrollStatutoryCell, payrollTimeNeedsReview, payrollConfirmedUnpaidEvidence } from "./payrollRunPresentation.js";
 
 const money = (value) => value == null ? "—" : new Intl.NumberFormat("en-MY", {
@@ -158,6 +158,12 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
   const showPcbEvidence = active || run.status === "ready";
   const adjustmentTitle = adjustment && `${human(adjustment.action || "add")} ${human(adjustment.kind)}`;
   const isDeduction = adjustment?.kind === "deduction";
+  const authorization = usePayrollDeductionAuthorization({
+    componentId: isDeduction && adjustment.action !== "remove" ? adjustmentComponent?.id : null,
+    runId: run.id, employeeId: selected?.id, adjustmentId: adjustment?.adjustmentId, amount: adjustment?.amount,
+  });
+  const deductionComplete = authorization.choice || (authorization.needsEvidence
+    && deductionEvidenceComplete(adjustment?.evidence, adjustmentComponent, adjustment?.amount));
   const adjustmentActions = (item) => active && permissions.adjust && <span className="ml-3 inline-flex gap-3">
     {["edit", "remove"].map(action => <button key={action} type="button" className="font-semibold text-primary" disabled={busy}
       onClick={() => setAdjustment({ requestId: crypto.randomUUID(), action, kind: ['deduction', 'reimbursement'].includes(item.component_type) ? item.component_type : 'earning',
@@ -166,7 +172,7 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
   </span>;
   const financialLine = (line, index, detailed = false) => {
     const saved = selected.adjustments.find(item => item.id === line.source?.run_adjustment_id);
-    return <div key={`${line.code}-${index}`} className="py-2"><div className="flex justify-between gap-3"><span>{line.code === "monthly_basic" && !line.presentation_model ? "Payable Basic Salary" : line.label}
+    return <div key={`${line.code}-${index}`} className="py-2"><div className="flex justify-between gap-3"><span>{line.code === "monthly_basic" && !line.presentation_model ? "Payable Basic Salary" : line.code === "other_authorized_deduction" ? "Other Deduction" : line.label}
       <small className="block text-text-secondary">{payrollConfirmedUnpaidEvidence(line) || (saved ? `This period adjustment · ${payrollComponentReason(saved.reason)}` : line.minutes != null ? `${hours(line.minutes)}${line.rate != null ? ` · ${money(line.rate)}/hour` : ""}${line.multiplier != null ? ` · ${line.multiplier}×` : ""}` : line.units ? line.units : line.kind === "deduction" && line.source?.recurring_period ? "Recurring deduction" : line.source?.effective_from ? `Effective ${line.source.effective_from}` : "Approved period evidence")}</small></span>
       <span className="shrink-0 text-right"><strong className="tabular-nums">{(selected.result.earningsAvailable || saved && line.kind === "deduction") ? line.amount == null ? payrollConfirmedUnpaidEvidence(line) ? "Amount pending" : "Review Required" : `${line.kind === "deduction" ? "−" : ""}${money(line.amount)}` : "Pending review"}</strong>
         {saved && adjustmentActions(saved)}</span></div>
@@ -230,10 +236,10 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
   const saveAdjustment = async () => {
     setBusy(true); setError("");
     try {
-      const reason = isDeduction && adjustment.action !== "remove"
+      const reason = isDeduction && adjustment.action !== "remove" && !authorization.choice
         ? serializeDeductionReason(adjustment.reason, adjustment.evidence, entityId)
         : adjustment.reason.trim();
-      await payrollService.saveDraftAdjustment({ ...adjustment, runId: run.id, employeeId: selected.id, reason });
+      await payrollService.saveDraftAdjustment({ ...adjustment, runId: run.id, employeeId: selected.id, reason, authorizationId: authorization.choice?.id });
       setAdjustment(null);
       if (runRead?.invalidateEmployee) runRead.invalidateEmployee(selected.id);
       else await updateCalculation(selected.id);
@@ -245,7 +251,7 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
     (kind === "deduction" ? item.component_type === "deduction" : item.component_type !== "deduction")
     && !selected.calculation?.lines?.some(line => line.source?.run_adjustment_id === item.id));
   const pendingAdjustmentLines = kind => pendingAdjustments(kind).map(item => <div key={item.id} className="flex justify-between gap-3 py-2">
-    <span>{item.component_name}<small className="block text-text-secondary">Awaiting calculation · {payrollComponentReason(item.reason)}</small></span>
+    <span>{deductionTypeLabel((data.components || []).find(component => component.id === item.component_id)) || item.component_name}<small className="block text-text-secondary">Awaiting calculation · {payrollComponentReason(item.reason)}</small></span>
     <span className="shrink-0 text-right"><strong>{kind === "deduction" && "−"}{money(item.amount)}</strong>{adjustmentActions(item)}</span>
   </div>);
   const timeDecisionSaved = async result => {
@@ -455,17 +461,18 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
       footer={<><button className="btn-secondary" type="button" disabled={busy} onClick={() => setAdjustment(null)}>Cancel</button>
         <button className="btn-primary" type="button" disabled={busy || (isDeduction && !adjustment.reason.trim())
           || (adjustment.action !== "remove" && (!adjustment.componentId || !Number.isFinite(Number(adjustment.amount))
-          || Number(adjustment.amount) <= 0 || (isDeduction && !deductionEvidenceComplete(adjustment.evidence, adjustmentComponent, adjustment.amount))))} onClick={saveAdjustment}>
+          || Number(adjustment.amount) <= 0 || (isDeduction && !deductionComplete)))} onClick={saveAdjustment}>
           {busy ? "Saving…" : adjustmentTitle}</button></>}>
       <div className="space-y-3">{adjustment.action !== "remove" && <><SelectField label={isDeduction ? "Deduction Type" : "Pay Component"} searchable required value={adjustment.componentId}
         onChange={componentId => setAdjustment(old => ({ ...old, componentId, evidence: {} }))}
-        options={(data.components || []).filter(item => item.is_active && (isDeduction ? manualDeductionComponent(item)
+        options={(data.components || []).filter(item => item.is_active && (isDeduction
+          ? manualDeductionComponent(item) && item.code !== "recurring_deduction"
           : adjustment.kind === "reimbursement" ? item.component_type === "reimbursement" : ["earning", "allowance"].includes(item.component_type)))
-          .map(item => ({ value: item.id, label: `${item.name}${payComponentIsConfigured(item) ? "" : " · Setup required"}`, disabled: !payComponentIsConfigured(item) }))} />
+          .map(item => ({ value: item.id, label: `${deductionTypeLabel(item)}${payComponentIsConfigured(item) ? "" : " · Setup required"}`, disabled: !payComponentIsConfigured(item) }))} />
         <AdminFormField label="Amount (RM)" required><input className="control" type="number" min="0.01" step="0.01" value={adjustment.amount} onChange={event => setAdjustment(old => ({ ...old, amount: event.target.value }))} /></AdminFormField></>}
         {adjustment.action === "remove" && <p>Remove this item from the current Draft? Its history will be retained.</p>}
         <AdminFormField label={isDeduction ? "Reason" : "Remark (Optional)"} required={isDeduction}><input className="control" value={adjustment.reason} onChange={event => setAdjustment(old => ({ ...old, reason: event.target.value }))} /></AdminFormField>
-        {isDeduction && adjustment.action !== "remove" && adjustmentComponent && <PayrollDeductionFields component={adjustmentComponent} evidence={adjustment.evidence}
+        {isDeduction && adjustment.action !== "remove" && adjustmentComponent && <PayrollDeductionAuthorization authorization={authorization} component={adjustmentComponent} evidence={adjustment.evidence}
           onChange={(key,value) => setAdjustment(old => ({ ...old, evidence: { ...old.evidence, [key]: value } }))} />}
         {error && <p role="alert" className="text-rose-700">{error}</p>}
       </div>

@@ -130,6 +130,14 @@ export const payrollService = {
     p_lindung_intent: input.lindungIntent ?? null, p_lindung_fingerprint: input.lindungFingerprint ?? null, p_request_id: input.requestId,
   }),
   readStatutorySchedules: () => command("payroll_statutory_schedule_read", {}),
+  readDeductionAuthorizations: (input) => command("payroll_deduction_authorizations", {
+    p_component_id: input.componentId,
+    p_run_id: input.runId || null,
+    p_employee_id: input.employeeId || null,
+    p_adjustment_id: input.adjustmentId || null,
+    p_profile_id: input.profileId || null,
+    p_effective_from: input.effectiveFrom || null,
+  }),
   adjustRecurring: (input) => command("payroll_recurring_adjust", {
     p_profile_id: input.profileId,
     p_component_id: input.componentId,
@@ -137,6 +145,7 @@ export const payrollService = {
     p_amount: input.active ? input.amount : 0,
     p_is_active: Boolean(input.active),
     p_reason: input.reason,
+    ...(input.authorizationId ? { p_authorization_id: input.authorizationId } : {}),
   }),
   addHoliday: (input) => command("payroll_holiday_save", {
     p_holiday_date: input.date,
@@ -186,6 +195,7 @@ export const payrollService = {
     p_action: input.action || "add", p_adjustment_id: input.adjustmentId || null,
     p_component_id: input.componentId || null, p_amount: input.amount === "" ? null : Number(input.amount),
     p_remark: input.reason || null,
+    ...(input.authorizationId ? { p_authorization_id: input.authorizationId } : {}),
   }),
   readFinalizedRecord: (runId) => command("payroll_finalized_record_read", { p_run_id: runId }),
   readRunEntry: (runId) => command("payroll_run_entry_read", { p_run_id: runId }),
