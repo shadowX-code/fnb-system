@@ -139,7 +139,7 @@ describe('Payroll employee setup',()=>{
   await screen.findByText(/Historical confirmation:/);
  });
 
-it('assigns a configured recurring deduction with employer-specific authorization', async () => {
+it('blocks a first recurring deduction without expanding proof inputs', async () => {
   mocks.adjustRecurring.mockResolvedValue('version');
   const onSaved = vi.fn();
   render(<Components date="2026-09-01" entityId="entity" profile={{id:'p',employee_name:'QA',recurring:[]}}
@@ -150,18 +150,11 @@ it('assigns a configured recurring deduction with employer-specific authorizatio
   fireEvent.click(screen.getByRole('option',{name:'Salary Advance',exact:true}));
   fireEvent.change(screen.getByRole('spinbutton',{name:/Amount \(MYR\)/}),{target:{value:'50'}});
   fireEvent.change(screen.getByRole('textbox',{name:/^Reason/}),{target:{value:'Approved advance repayment'}});
-  await screen.findByText('Deduction authorization');
-  const save = screen.getByRole('button',{name:'Save Change'});
-  expect(save.disabled).toBe(true);
-  fireEvent.change(screen.getByRole('textbox',{name:/Interest-free wage advance record/}),{target:{value:'QA-advance'}});
-  fireEvent.change(screen.getByRole('spinbutton',{name:/Authorized monthly amount/}),{target:{value:'50'}});
-  fireEvent.click(screen.getByRole('checkbox'));
-  fireEvent.click(save);
-  await vi.waitFor(()=>expect(mocks.adjustRecurring).toHaveBeenCalledWith(expect.objectContaining({
-    profileId:'p',componentId:'advance',effectiveFrom:'2026-09-01',amount:50,active:true,
-    reason:expect.stringContaining('"employer":"entity"'),
-  })));
-  expect(onSaved).toHaveBeenCalled();
+  await screen.findByText(/verify the interest-free wage advance record/);
+  expect(screen.getByRole('button',{name:'Save Change'}).disabled).toBe(true);
+  expect(screen.queryByRole('group',{name:'Deduction authorization'})).toBeNull();
+  expect(mocks.adjustRecurring).not.toHaveBeenCalled();
+  expect(onSaved).not.toHaveBeenCalled();
 });
 
 it('reuses the valid saved recurring authorization on Change Amount', async () => {

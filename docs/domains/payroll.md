@@ -642,8 +642,10 @@ with the next full eligible period.
 Recording a deduction requires the existing Payroll authority, verified dated
 Peninsular Malaysia or Labuan employment, a reason, employer-specific supporting
 references, an authorized monthly amount and reviewer attestation. Salary advances
-use an interest-free wage advance record. The other categories use the written
-employee request and Labour Department permission. Hostel charges also require
+use an interest-free wage advance record. FeedX’s current rule for the other categories requires an employee written
+request and Labour Department permission. This is a conservative product rule.
+The lawful basis and documentary requirements under section 24 depend on the
+underlying charge and any employer-specific permit. Hostel charges also require
 a valid accommodation certificate and the authorized charge under the employment
 terms. The existing adjustment or recurring-version reason retains these
 references with the recorded actor and timestamp. Payroll staff verify the
@@ -655,7 +657,10 @@ existing draft deduction or an active recurring assignment. A separate
 deduction can reuse an original saved authorization only when the supporting
 documents explicitly cover repeat charges through the applicable wage period.
 Payroll rechecks the source, coverage and amount when saving. If a matching
-authorization is unavailable, enter the supporting references in the form.
+authorization is unavailable, the form shows a short blocker and directs the
+reviewer to Payroll to verify the lawful basis and obtain any required
+permission. These forms do not register new evidence. The recurring form also
+retains its effective date.
 The adjustment request or recurring version provides the internal transaction
 reference. Supporting document references come from the authorization evidence.
 

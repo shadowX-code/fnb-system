@@ -6,7 +6,7 @@ import Badge from '../../../components/ui/Badge.jsx';
 import SelectField from '../../../components/forms/SelectField.jsx';
 import DatePickerField from '../../../components/forms/DatePickerField.jsx';
 import AdminFormField from '../../../components/forms/AdminFormField.jsx';
-import { PayrollDeductionAuthorization, deductionEvidence, deductionEvidenceComplete, deductionTypeLabel, manualDeductionComponent, payrollComponentReason, serializeDeductionReason, usePayrollDeductionAuthorization } from './PayrollDeductionFields.jsx';
+import { PayrollDeductionAuthorization, deductionTypeLabel, manualDeductionComponent, payrollComponentReason, usePayrollDeductionAuthorization } from './PayrollDeductionFields.jsx';
 import { payrollService } from '../../../services/payrollService.js';
 
 const money = (value) => new Intl.NumberFormat('en-MY', { style: 'currency', currency: 'MYR' }).format(value);
@@ -27,7 +27,7 @@ export function ComponentSummary({ profile, components, date }) {
 export default function PayrollEmployeeComponents({ profile, components, entityId, date, onClose, onSaved }) {
   const [selection, setSelection] = useState('');
   const [mode, setMode] = useState('');
-  const [draft, setDraft] = useState({ componentId: '', amount: '', effectiveFrom: date, reason: '', evidence: {} });
+  const [draft, setDraft] = useState({ componentId: '', amount: '', effectiveFrom: date, reason: '' });
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const rows = [...new Set((profile.recurring || []).map(v => v.component_id))].map(id => ({
@@ -36,13 +36,12 @@ export default function PayrollEmployeeComponents({ profile, components, entityI
   const selected = rows.find(r => r.id === selection);
   const begin = (action, row) => {
     setMode(action); setError('');
-    setDraft({ componentId: row?.id || '', amount: row?.latest?.amount || '', effectiveFrom: date, reason: '', evidence: row ? {...deductionEvidence(row.latest?.reason), confirmed: false} : {} });
+    setDraft({ componentId: row?.id || '', amount: row?.latest?.amount || '', effectiveFrom: date, reason: '' });
   };
   const save = async () => {
     setBusy(true);setError('');
     try {
-      const reason = isDeduction && mode !== 'stop' && !authorization.choice
-        ? serializeDeductionReason(draft.reason, draft.evidence, entityId) : draft.reason.trim();
+      const reason = draft.reason.trim();
       await payrollService.adjustRecurring({ ...draft, reason, authorizationId: authorization.choice?.id, profileId: profile.id, amount: Number(draft.amount), active: mode !== 'stop' });
       await onSaved(); setMode('');
     } catch(e) { setError(e.message || 'Unable to save component change.'); }
@@ -55,23 +54,20 @@ export default function PayrollEmployeeComponents({ profile, components, entityI
     componentId: mode && mode !== 'stop' && isDeduction && draft.effectiveFrom ? draft.componentId : null,
     profileId: profile.id, effectiveFrom: draft.effectiveFrom, amount: draft.amount,
   });
-  const deductionComplete = authorization.choice || (authorization.needsEvidence
-    && deductionEvidenceComplete(draft.evidence, draftDefinition, draft.amount));
   const allowed = draft.componentId && draft.effectiveFrom && draft.reason.trim()
     && (!selectedForDraft || draft.effectiveFrom > selectedForDraft.latest.effective_from)
     && (mode === 'stop' || (Number(draft.amount) > 0
-      && (!isDeduction || (entityId && deductionComplete))));
+      && (!isDeduction || (entityId && authorization.choice))));
   if (mode) return <Modal title={{add:'Add Component',change:'Change Amount',stop:'Stop Component'}[mode]} size="lg" onClose={() => setMode('')}
     description="Permanent employee setup. This creates a new effective-dated version; previous payroll evidence is never overwritten."
     footer={<><button className="btn-secondary" disabled={busy} onClick={() => setMode('')}>Back</button><button className="btn-primary" disabled={!allowed || busy} onClick={save}>{busy ? 'Saving…' : mode === 'stop' ? 'Stop Component' : 'Save Change'}</button></>}>
-    <div className="space-y-4">{mode === 'add' ? <SelectField label="Pay Component" searchable value={draft.componentId} onChange={componentId => setDraft(v=>({...v,componentId,evidence:{}}))}
+    <div className="space-y-4">{mode === 'add' ? <SelectField label="Pay Component" searchable value={draft.componentId} onChange={componentId => setDraft(v=>({...v,componentId}))}
       options={[{value:'',label:'Select component'},...components.filter(c=>c.is_active && (c.component_type === 'allowance' || (manualDeductionComponent(c) && c.mid_period_policy)) && !rows.some(r=>r.id===c.id && r.latest.is_active)).map(c=>({value:c.id,label:deductionTypeLabel(c)}))]} /> : <p className="font-bold">{deductionTypeLabel(selectedForDraft?.definition)}</p>}
       {mode !== 'stop' && <AdminFormField label="Amount (MYR)" required><input className="control" inputMode="decimal" type="number" min="0.01" step="0.01" value={draft.amount} onChange={e=>setDraft(v=>({...v,amount:e.target.value}))} /></AdminFormField>}
       <DatePickerField label={mode === 'stop' ? 'Effective Stop Date' : 'Effective From'} required value={draft.effectiveFrom} onChange={effectiveFrom=>setDraft(v=>({...v,effectiveFrom}))} />
       {selectedForDraft && <p className="text-sm text-text-secondary">Latest scheduled version: {selectedForDraft.latest.effective_from}. Choose a later date; scheduled changes cannot overlap or be overwritten.</p>}
       <AdminFormField label="Reason" required><input className="control" value={draft.reason} onChange={e=>setDraft(v=>({...v,reason:e.target.value}))} /></AdminFormField>
-      {isDeduction && mode !== 'stop' && <PayrollDeductionAuthorization authorization={authorization} component={draftDefinition} evidence={draft.evidence}
-        onChange={(key,value)=>setDraft(v=>({...v,evidence:{...v.evidence,[key]:value}}))} />}
+      {isDeduction && mode !== 'stop' && draft.effectiveFrom && <PayrollDeductionAuthorization key={draftDefinition.id} authorization={authorization} component={draftDefinition} />}
       {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
     </div>
   </Modal>;
