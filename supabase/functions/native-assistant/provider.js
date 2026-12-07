@@ -219,10 +219,13 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   const offered=candidates.map(id=>catalog.get(id)).filter(Boolean).slice(0,5);
   const topics=!exchanges.length&&(depth==='deep'||!offered.length)?business.investigationIndex?.():null;
   const directory=resources&&!exchanges.length&&(!offered.length||depth==='deep'&&offered.length<3)?business.resourceIndex():null;
-  const state={...(directory?.length?{authorized_resources:directory}:{}),...(topics?.length?{searchable_topics:topics}:{}),...(pending.length?{unresolved_checks:pending.map(({operation,...check})=>targets.includes(operation)?{operation,...check}:{...check,available:false})}:{}),...(scopeHint&&followUp?{verified_scope:scopeHint}:{}),...(historical.length?{historical_pointers:historical}:{}),...(facts.length?{observations:facts}:{}),
+  const focused=allowTools&&lean&&remainingTargets.length&&pending.every(check=>check.scope_coverage);
+  const observations=focused?facts.filter(item=>remainingTargets.includes(item.capability))
+   .map(({rows,...item})=>item):facts;
+  const state={...(directory?.length?{authorized_resources:directory}:{}),...(topics?.length?{searchable_topics:topics}:{}),...(pending.length?{unresolved_checks:pending.map(({operation,...check})=>targets.includes(operation)?{operation,...check}:{...check,available:false})}:{}),...(scopeHint&&followUp?{verified_scope:scopeHint}:{}),...(historical.length?{historical_pointers:historical}:{}),...(observations.length?{observations}:{}),
    ...(attempts.length?{checked:attempts.map(x=>[x.operation,x.status,x.evidence_id])}:{}),
    ...(semantics.length&&(!exchanges.length||!confirmed.length)?{definitions:semantics.slice(0,2).map(topicBrief)}:{}),
-   ...(confirmed.length>1&&(lean||!latest.at(-1)?.output?.includes('verified_comparisons'))?{verified_comparisons:business.analyze?.(confirmed)}:{})};
+   ...(!focused&&confirmed.length>1&&(lean||!latest.at(-1)?.output?.includes('verified_comparisons'))?{verified_comparisons:business.analyze?.(confirmed)}:{})};
   // With no evidence there is no legal reference. Omit the field from
   // strict decoding and restore only the empty set before normal validation.
   const missedTwice=attempts.length>=2&&attempts.slice(-2).every(a=>a.operation==='find_business_queries'&&['unavailable','reused'].includes(a.status));
