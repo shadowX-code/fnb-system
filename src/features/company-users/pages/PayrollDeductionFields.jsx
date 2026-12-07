@@ -9,6 +9,7 @@ const prefix = "Payroll deduction ";
 const reservedCode = /(^|_)(attendance|absence|unpaid|leave|lateness|late|early|fine|penalty|epf|socso|eis|pcb|lindung|statutory)(_|$)/;
 
 export const manualDeductionComponent = component => component.component_type === "deduction" && !reservedCode.test(component.code || "");
+export const operatorAdvance = component => component?.code === "salary_advance";
 export const deductionTypeLabel = component => component?.code === "other_authorized_deduction" ? "Other Deduction" : component?.name;
 
 function deductionEvidence(reason = "") {
@@ -23,6 +24,7 @@ function deductionEvidence(reason = "") {
 
 export function payrollComponentReason(reason) {
   const evidence = deductionEvidence(reason);
+  if (evidence.verification_source === "payroll_operator" || evidence.reference_source === "payroll_internal") return evidence.reason;
   return evidence.reason ? `${evidence.reason} · Reference ${evidence.record}` : reason;
 }
 
@@ -91,16 +93,17 @@ function RecordDeductionEvidence({ component, amount, recurring, onRecord, onClo
     || (permitBasis && proof.permit_requires_request === "yes");
   const hostel = component.code === "hostel_deduction";
   const overpayment = basis === "employer_overpayment";
-  const valid = basis && proof.record?.trim() && proof.confirmed && Number(amount) > 0
+  const valid = basis && proof.confirmed && Number(amount) > 0
     && (!needsPermission || proof.permission?.trim()) && (!needsRequest || proof.request?.trim())
     && (!permitBasis || proof.permit_requires_request)
     && (!hostel || proof.certificate?.trim()) && (!overpayment || proof.overpaid_on);
   const change = (key, value) => setProof(previous => ({ ...previous, [key]: value }));
-  const referenceField = (key, label) => <AdminFormField label={label} required>
+  const referenceField = (key, label, required = true) => <AdminFormField label={label} required={required}>
     <input className="control" value={proof[key] || ""} onChange={event => change(key, event.target.value)} />
   </AdminFormField>;
   const useProof = () => {
-    const evidence = { legal_basis: basis, limit: Number(amount), confirmed: true, record: proof.record.trim() };
+    const evidence = { legal_basis: basis, limit: Number(amount), confirmed: true };
+    if (proof.record?.trim()) evidence.record = proof.record.trim();
     if (needsPermission) evidence.permission = proof.permission.trim();
     if (needsRequest) evidence.request = proof.request.trim();
     if (permitBasis) evidence.permit_requires_request = proof.permit_requires_request === "yes";
@@ -118,7 +121,7 @@ function RecordDeductionEvidence({ component, amount, recurring, onRecord, onClo
         : <p className="text-sm text-text-secondary">{basisOptions[0].label}</p>}
       {basis && <>
         {referenceField("record", overpayment ? "Original payroll payment reference"
-          : basis === "interest_free_advance" ? "Wage advance record reference" : "Charge or obligation reference")}
+          : basis === "interest_free_advance" ? "Wage advance record reference" : "Charge or obligation reference", false)}
         {overpayment && <DatePickerField label="Date wages were overpaid" required
           value={proof.overpaid_on || ""} onChange={value => change("overpaid_on", value)} />}
         {needsPermission && referenceField("permission", "Prior Labour Department permission reference")}
@@ -141,7 +144,7 @@ function RecordDeductionEvidence({ component, amount, recurring, onRecord, onClo
   </Modal>;
 }
 
-export function PayrollDeductionAuthorization({ authorization, component, amount, recurring = false }) {
+export function PayrollDeductionAuthorization({ authorization, component, amount, recurring = false, operatorAllowed = false }) {
   const [modal, setModal] = useState(null);
   if (authorization.loading) return <p role="status" className="text-sm text-text-secondary">Checking saved authorization…</p>;
   if (authorization.error) return <p role="alert" className="text-sm text-rose-700">Could not check saved authorization.{" "}
@@ -149,8 +152,9 @@ export function PayrollDeductionAuthorization({ authorization, component, amount
   const { choice, options, evidence, newEvidence, hasSaved } = authorization;
   return <>
     <p className="text-sm text-text-secondary">
-      {evidence ? <>Evidence ready · <strong>{evidence.record}</strong>.{" "}</>
+      {evidence ? <>Evidence ready · <strong>{evidence.record || "Confirmed for this deduction"}</strong>.{" "}</>
         : choice ? <>Using saved authorization <strong>{choice.reference}</strong> · up to {formatLimit(choice.limit)} per month.{" "}</>
+          : operatorAllowed ? "Saving confirms an interest-free wage advance under section 22 and that this amount is owed. "
           : newEvidence || (hasSaved && !options.length) ? "Amount exceeds the verified limit. Adjust the amount or record supporting evidence. "
             : options.length ? "Select the authorization that covers this charge. "
               : "No eligible evidence on file. "}
@@ -158,7 +162,7 @@ export function PayrollDeductionAuthorization({ authorization, component, amount
         className="mr-2 font-semibold text-primary underline" onClick={() => setModal("saved")}>Choose saved authorization</button>}
       <button type="button" className="font-semibold text-primary underline" onClick={() => setModal("record")}
         disabled={!Number.isFinite(Number(amount)) || Number(amount) <= 0}>
-        {evidence ? "Replace evidence" : "Record supporting evidence"}
+        {evidence ? "Replace evidence" : operatorAllowed ? "Add optional supporting reference" : "Record supporting evidence"}
       </button>
     </p>
     {modal === "saved" && <Modal title="Choose saved authorization" onClose={() => setModal(null)}>

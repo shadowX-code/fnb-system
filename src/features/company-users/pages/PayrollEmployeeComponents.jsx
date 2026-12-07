@@ -6,7 +6,7 @@ import Badge from '../../../components/ui/Badge.jsx';
 import SelectField from '../../../components/forms/SelectField.jsx';
 import DatePickerField from '../../../components/forms/DatePickerField.jsx';
 import AdminFormField from '../../../components/forms/AdminFormField.jsx';
-import { PayrollDeductionAuthorization, deductionSaveReason, deductionTypeLabel, manualDeductionComponent, payrollComponentReason, usePayrollDeductionAuthorization } from './PayrollDeductionFields.jsx';
+import { PayrollDeductionAuthorization, deductionSaveReason, deductionTypeLabel, manualDeductionComponent, operatorAdvance, payrollComponentReason, usePayrollDeductionAuthorization } from './PayrollDeductionFields.jsx';
 import { payrollService } from '../../../services/payrollService.js';
 
 const money = (value) => new Intl.NumberFormat('en-MY', { style: 'currency', currency: 'MYR' }).format(value);
@@ -54,10 +54,12 @@ export default function PayrollEmployeeComponents({ profile, components, entityI
     componentId: mode && mode !== 'stop' && isDeduction && draft.effectiveFrom ? draft.componentId : null,
     profileId: profile.id, effectiveFrom: draft.effectiveFrom, amount: draft.amount,
   });
+  const canConfirmAdvance = operatorAdvance(draftDefinition)
+    && !authorization.loading && !authorization.error && !authorization.newEvidence;
   const allowed = draft.componentId && draft.effectiveFrom && draft.reason.trim()
     && (!selectedForDraft || draft.effectiveFrom > selectedForDraft.latest.effective_from)
     && (mode === 'stop' || (Number(draft.amount) > 0
-      && (!isDeduction || (entityId && (authorization.choice || authorization.evidence)))));
+      && (!isDeduction || (entityId && (authorization.choice || authorization.evidence || canConfirmAdvance)))));
   if (mode) return <Modal title={{add:'Add Component',change:'Change Amount',stop:'Stop Component'}[mode]} size="lg" onClose={() => setMode('')}
     description="Permanent employee setup. This creates a new effective-dated version; previous payroll evidence is never overwritten."
     footer={<><button className="btn-secondary" disabled={busy} onClick={() => setMode('')}>Back</button><button className="btn-primary" disabled={!allowed || busy} onClick={save}>{busy ? 'Saving…' : mode === 'stop' ? 'Stop Component' : 'Save Change'}</button></>}>
@@ -67,7 +69,7 @@ export default function PayrollEmployeeComponents({ profile, components, entityI
       <DatePickerField label={mode === 'stop' ? 'Effective Stop Date' : 'Effective From'} required value={draft.effectiveFrom} onChange={effectiveFrom=>setDraft(v=>({...v,effectiveFrom}))} />
       {selectedForDraft && <p className="text-sm text-text-secondary">Latest scheduled version: {selectedForDraft.latest.effective_from}. Choose a later date; scheduled changes cannot overlap or be overwritten.</p>}
       <AdminFormField label="Reason" required><input className="control" value={draft.reason} onChange={e=>setDraft(v=>({...v,reason:e.target.value}))} /></AdminFormField>
-      {isDeduction && mode !== 'stop' && draft.effectiveFrom && <PayrollDeductionAuthorization key={draftDefinition.id} authorization={authorization} component={draftDefinition} amount={draft.amount} recurring />}
+      {isDeduction && mode !== 'stop' && draft.effectiveFrom && <PayrollDeductionAuthorization key={draftDefinition.id} authorization={authorization} component={draftDefinition} amount={draft.amount} operatorAllowed={canConfirmAdvance} recurring />}
       {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
     </div>
   </Modal>;

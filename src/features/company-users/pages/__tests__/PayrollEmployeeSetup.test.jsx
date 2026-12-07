@@ -139,7 +139,7 @@ describe('Payroll employee setup',()=>{
   await screen.findByText(/Historical confirmation:/);
  });
 
-it('records a first recurring wage advance with its source and without a permit', async () => {
+it('saves a first recurring interest-free wage advance with only the operator reason', async () => {
   mocks.adjustRecurring.mockResolvedValue('version');
   const onSaved = vi.fn();
   render(<Components date="2026-09-01" entityId="entity" profile={{id:'p',employee_name:'QA',recurring:[]}}
@@ -150,17 +150,13 @@ it('records a first recurring wage advance with its source and without a permit'
   fireEvent.click(screen.getByRole('option',{name:'Salary Advance',exact:true}));
   fireEvent.change(screen.getByRole('spinbutton',{name:/Amount \(MYR\)/}),{target:{value:'50'}});
   fireEvent.change(screen.getByRole('textbox',{name:/^Reason/}),{target:{value:'Approved advance repayment'}});
-  await screen.findByText(/No eligible evidence on file/);
+  await screen.findByText(/Saving confirms an interest-free wage advance/);
   const save = screen.getByRole('button',{name:'Save Change'});
-  expect(save.disabled).toBe(true);
-  fireEvent.click(screen.getByRole('button',{name:'Record supporting evidence'}));
-  expect(screen.queryByRole('textbox',{name:/Labour Department permission/})).toBeNull();
-  fireEvent.change(screen.getByRole('textbox',{name:/Wage advance record reference/}),{target:{value:'QA wage advance'}});
-  fireEvent.click(screen.getByRole('checkbox'));
-  fireEvent.click(screen.getByRole('button',{name:'Use this evidence'}));
+  expect(save.disabled).toBe(false);
+  expect(screen.queryByRole('textbox',{name:/Wage advance record reference/})).toBeNull();
   fireEvent.click(save);
   await vi.waitFor(()=>expect(mocks.adjustRecurring).toHaveBeenCalledWith(expect.objectContaining({
-    effectiveFrom:'2026-09-01', amount:50, reason:expect.stringContaining('"legal_basis":"interest_free_advance"'),
+    effectiveFrom:'2026-09-01', amount:50, reason:'Approved advance repayment',
   })));
   expect(onSaved).toHaveBeenCalled();
 });

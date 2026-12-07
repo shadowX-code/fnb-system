@@ -20,7 +20,7 @@ import RecordViewAction from "../../../components/ui/RecordViewAction.jsx";
 import { canonicalPathForRoute } from '../../../app/routeOwnership.js';
 import { statutorySchemes, statutoryName, statutoryReviewSummary } from "./payrollStatutoryLabels.js";
 import { statutorySchemeLabel } from "./PayrollStatutorySetup.jsx";
-import { PayrollDeductionAuthorization, deductionSaveReason, deductionTypeLabel, manualDeductionComponent, payrollComponentReason, usePayrollDeductionAuthorization } from "./PayrollDeductionFields.jsx";
+import { PayrollDeductionAuthorization, deductionSaveReason, deductionTypeLabel, manualDeductionComponent, operatorAdvance, payrollComponentReason, usePayrollDeductionAuthorization } from "./PayrollDeductionFields.jsx";
 import { payComponentIsConfigured, payrollEmployeeResult, payrollReviewRows, payrollIssueLabel, payrollStatutoryCell, payrollTimeNeedsReview, payrollConfirmedUnpaidEvidence } from "./payrollRunPresentation.js";
 
 const money = (value) => value == null ? "—" : new Intl.NumberFormat("en-MY", {
@@ -162,6 +162,8 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
     componentId: isDeduction && adjustment.action !== "remove" ? adjustmentComponent?.id : null,
     runId: run.id, employeeId: selected?.id, adjustmentId: adjustment?.adjustmentId, amount: adjustment?.amount,
   });
+  const canConfirmAdvance = operatorAdvance(adjustmentComponent)
+    && !authorization.loading && !authorization.error && !authorization.newEvidence;
   const adjustmentActions = (item) => active && permissions.adjust && <span className="ml-3 inline-flex gap-3">
     {["edit", "remove"].map(action => <button key={action} type="button" className="font-semibold text-primary" disabled={busy}
       onClick={() => setAdjustment({ requestId: crypto.randomUUID(), action, kind: ['deduction', 'reimbursement'].includes(item.component_type) ? item.component_type : 'earning',
@@ -456,7 +458,7 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
       footer={<><button className="btn-secondary" type="button" disabled={busy} onClick={() => setAdjustment(null)}>Cancel</button>
         <button className="btn-primary" type="button" disabled={busy || (isDeduction && !adjustment.reason.trim())
           || (adjustment.action !== "remove" && (!adjustment.componentId || !Number.isFinite(Number(adjustment.amount))
-          || Number(adjustment.amount) <= 0 || (isDeduction && !(authorization.choice || authorization.evidence))))} onClick={saveAdjustment}>
+          || Number(adjustment.amount) <= 0 || (isDeduction && !(authorization.choice || authorization.evidence || canConfirmAdvance))))} onClick={saveAdjustment}>
           {busy ? "Saving…" : adjustmentTitle}</button></>}>
       <div className="space-y-3">{adjustment.action !== "remove" && <><SelectField label={isDeduction ? "Deduction Type" : "Pay Component"} searchable required value={adjustment.componentId}
         onChange={componentId => setAdjustment(old => ({ ...old, componentId }))}
@@ -467,7 +469,7 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
         <AdminFormField label="Amount (RM)" required><input className="control" type="number" min="0.01" step="0.01" value={adjustment.amount} onChange={event => setAdjustment(old => ({ ...old, amount: event.target.value }))} /></AdminFormField></>}
         {adjustment.action === "remove" && <p>Remove this item from the current Draft? Its history will be retained.</p>}
         <AdminFormField label={isDeduction ? "Reason" : "Remark (Optional)"} required={isDeduction}><input className="control" value={adjustment.reason} onChange={event => setAdjustment(old => ({ ...old, reason: event.target.value }))} /></AdminFormField>
-        {isDeduction && adjustment.action !== "remove" && adjustmentComponent && <PayrollDeductionAuthorization key={adjustmentComponent.id} authorization={authorization} component={adjustmentComponent} amount={adjustment.amount} />}
+        {isDeduction && adjustment.action !== "remove" && adjustmentComponent && <PayrollDeductionAuthorization key={adjustmentComponent.id} authorization={authorization} component={adjustmentComponent} amount={adjustment.amount} operatorAllowed={canConfirmAdvance} />}
         {error && <p role="alert" className="text-rose-700">{error}</p>}
       </div>
     </Modal>}

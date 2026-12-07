@@ -644,12 +644,17 @@ Malaysia or Labuan employment, a reason and evidence appropriate to its lawful
 basis. The compact form can reuse an eligible saved authorization or record
 genuine evidence in a short secondary dialog and save both together. Recurring
 assignments retain the effective date and require evidence covering the
-recurring amount. The authorized recorded amount acts as the reuse ceiling.
+recurring amount. The authorized recorded amount acts as the reuse ceiling. Document numbers are
+optional unless needed to identify a required written request, permit or
+certificate. Payroll generates a stable internal reference when omitted.
 The existing immutable adjustment or recurring version records the
 transaction reference, reviewer and timestamp automatically.
 
 - Salary Advance covers documented interest-free wage advances under sections
-  22 and 24(2)(c). It uses the wage advance record without a permit or written request.
+  22 and 24(2)(c). Saving confirms the underlying advance and amount owed. The
+  Payroll operator’s recorded identity, reason and timestamp provide the audit
+  trail. Reason is free-text documentation. A source document number, permit and written employee request are
+  unnecessary for this path.
 - Staff Loan Repayment uses a written request for loans to registered
   co-operative thrift and loan societies under section 24(3)(a). Other
   supported loan paths use the section 24(4) evidence or a section 24(7) permit.
