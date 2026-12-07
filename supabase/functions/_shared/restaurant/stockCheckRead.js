@@ -4,6 +4,13 @@ import {sourceRows} from '../assistant/entityResolution.js';
 import {verifyClosingCoverage} from './closingValuation.js';
 
 const fields=['id','outlet_id','group_id','stock_check_type','audit_type','status','submitted_at','reviewed_at','check_date','check_name','shift','updated_at','accounting_month'];
+function formatClosingPublication(e){
+ const outlet=e.resolved_scope?.outlet?.name,month=e.requested_scope?.month?.slice(0,7);
+ if(!outlet||!month||!e.publication_state)return null;
+ const outcome={no_submitted_audit:'No submitted month-end closing audit was recorded.',submitted_unpublished:'The month-end closing audit was submitted and is awaiting publication.',
+  published:'Closing stock was published, revision '+e.publication?.revision+'.'}[e.publication_state];
+ return outcome?outlet+' · '+month+' — '+outcome:null;
+}
 export const stockCheckRead=readContract({
  id:'read_inventory_checks',module_id:'inventory_stock_check',version:2,label:'Restaurant stock checks and closing publication',
  permission:'inventory_stock_check.view',outletScope:true,source:'/restaurant/inventory/stock-check',
@@ -39,6 +46,7 @@ export const stockCheckRead=readContract({
    'valuation_status','valued_item_count','total_item_count'])};
  },
  project:result=>result,
+ formatEvidence:formatClosingPublication,formatFollowUpAnswer:formatClosingPublication,
  interface:{authority:'Restaurant Stock Check register and inventory_closing_context',fields:[...fields,'publication_state','publication'],
   queryKinds:['summary','count','list','filter','detail'],aggregates:'complete_filtered_scope',
   pagination:'Twenty stock checks per page. Closing mode retrieves only the current publication for the requested accounting month.',

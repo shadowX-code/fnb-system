@@ -127,6 +127,18 @@ test('Voice can find a named review workspace through the saved transcript after
  assert.equal((await dispatch(input,deps)).read_discovery_hint,undefined);
  assert.deepEqual((await lookup()).operations,[]);
 });
+test('Factory job status uses the UI value and a named disabled READ supplies no substitute',async()=>{
+ const jobs=operations.find(op=>op.id==='read_factory_job_summary');
+ assert.equal(jobs.validate({mode:'count',status:'In Progress'}).status,'in_progress');
+ assert.throws(()=>jobs.validate({mode:'count',status:'waiting for shipment'}),{code:'tool_arguments_invalid'});
+ const capability='read_factory_raw_control_standards';
+ const business=createBusinessDispatcher({config:{capability_connections:{[capability]:false}},
+  access:{permissions:{'factory_raw_receiving.view':true}}});
+ const denied=await business.execute('find_business_queries',{search:'Raw Material Control Standards',page:1});
+ assert.equal(denied.query_outcome,'UNAUTHORIZED');
+ assert.equal(denied.error,'capability_disconnected');
+ assert.deepEqual(denied.operations,[]);
+});
 function inventoryCaller(rows){return {rpc:name=>{const value={data:name==='current_user_role_id'?'role':name==='current_user_has_permission'?true:rows.map(r=>r.id)};return {then:f=>Promise.resolve(value).then(f),abortSignal:async()=>value};},from:()=>({select:()=>({in:(_key,ids)=>({abortSignal:async()=>({data:rows.filter(r=>ids.includes(r.id))})})})})};}
 test('Factory count, pagination, exact SKU detail and legacy arguments share one authority',async()=>{
  const rows=Array.from({length:45},(_,i)=>({id:String(i).padStart(2,'0'),product_code:'SKU'+i,product_name:'Product '+String(i).padStart(2,'0'),current_balance:i,min_stock_level:10}));

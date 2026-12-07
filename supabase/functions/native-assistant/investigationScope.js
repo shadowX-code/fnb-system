@@ -253,7 +253,10 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
   const brandByName=exactBrands.find(row=>row.id===args.brand_id)||exactBrands[0];
   const proposed=directory.brands.find(row=>row.id===args.brand_id)||brandByName;
   if(args.brand_id&&!directory.brands.some(row=>row.id===args.brand_id))throw new AssistantError('business_read_denied',403);
-  if(supplied&&!brandByName)throw new AssistantError('entity_unresolved',409);
+  if(supplied&&!brandByName){
+   if(named.length===1)scopeConflict('brand',{brand_name:named[0].name});
+   throw new AssistantError('entity_unresolved',409);
+  }
   if(args.brand_id&&brandByName&&args.brand_id!==brandByName.id)scopeConflict('brand',{brand_name:brandByName.name});
   const allBrands=/\b(?:all|every) (?:authorized |authorised )?brands\b|所有品牌|全部品牌|semua jenama/iu.test(text);
   if(allBrands&&proposed)scopeConflict('brand',{brand_id:null});
@@ -262,21 +265,13 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
   if(proposed&&named.length&&!named.some(row=>row.id===proposed.id))scopeConflict('brand',{brand_name:named[0].name});
   if(named.length>1&&!proposed&&!allBrands)throw new AssistantError('entity_ambiguous',409);
   const organizations=directory.organizations.filter(row=>whole(text,row.id)||whole(text,row.name));
-  const orgName=typeof args.organization_name==='string'?args.organization_name.trim():null;
-  if(args.organization_name!=null&&(!orgName||orgName.length>120))throw new AssistantError('tool_arguments_invalid',400);
-  const requestedOrg=orgName?directory.organizations.filter(row=>entityKey(row.name)===entityKey(orgName)):[];
-  if(requestedOrg.length>1)throw new AssistantError('entity_ambiguous',409);
-  if(orgName&&!requestedOrg.length)throw new AssistantError('entity_unresolved',409);
-  const requestedOrgId=args.organization_id||requestedOrg[0]?.id;
-  if(args.organization_id&&requestedOrg.length&&args.organization_id!==requestedOrg[0].id)
-   scopeConflict('organization',{organization_name:requestedOrg[0].name});
   if(args.organization_id&&!directory.organizations.some(row=>row.id===args.organization_id))throw new AssistantError('business_read_denied',403);
   if(organizations.length>1)throw new AssistantError('entity_ambiguous',409);
-  const orgId=organizations[0]?.id||brand?.organization_id||requestedOrgId||
+  const orgId=organizations[0]?.id||brand?.organization_id||args.organization_id||
    (retained?.organizations.length===1?retained.organizations[0].id:null)||directory.organizations[0]?.id;
   const organization=directory.organizations.find(row=>row.id===orgId);
   if(!organization)throw new AssistantError('entity_scope_required',409);
-  if(brand&&brand.organization_id!==organization.id||requestedOrgId&&requestedOrgId!==organization.id)
+  if(brand&&brand.organization_id!==organization.id||args.organization_id&&args.organization_id!==organization.id)
    scopeConflict('organization',{organization_name:organization.name});
   const priorWindow=retained?.periods.length===1?retained.periods[0]:null;
   const windows=explicitPeriods(text,priorWindow,now);
@@ -287,7 +282,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    period(fallback.year,Number(fallback.from.slice(5,7)));
   if(!window)throw new AssistantError('period_scope_required',409);
   if(args.month&&args.month!==window.from)scopeConflict('period',{from:window.from,to:window.to});
-  const {brand_name,organization_name,...result}=args;
+  const {brand_name,...result}=args;
   return {args:{...result,organization_id:organization.id,brand_id:brand?.id??null,month:window.from},
    resolved:{organization_id:organization.id,organization_name:organization.name,period:window,
     ...(brand?{brand:{id:brand.id,name:brand.name,organization_id:organization.id}}:{brand_population:'authorized_brands'})}};

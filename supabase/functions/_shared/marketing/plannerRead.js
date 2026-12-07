@@ -37,6 +37,8 @@ const rowFields=['id','title','brand_name','status','content_type','due_date','r
 export const plannerRead=readContract({
  id:'read_marketing_plan',module_id:'marketing_planner',version:3,related_module_ids:['marketing_planning_insights'],
  label:'Content Planner creative tasks',permission:'marketing_planner.view',retainedPermissions:['marketing_workspace.access'],evidencePermissions:['marketing_planner.approve'],
+ unsupportedEvidence:[{reason:'reviewer_assignment_not_recorded',terms:['reviewer assignment','reviewer assignments','assigned reviewer','designated reviewer','named reviewer','审核人指派','審核人指派','penugasan penyemak'],
+  arguments:{view:'assigned_to_me_for_review',status:'all'}}],
  workspaceMonthScope:true,scope:'Current human organization membership and authorized Brands',source:'/marketing/planner',
  discoveryPhrases:['marketing plan','creative plan','creative tasks','content planner','content planning','creative production review','content review','perancangan kandungan','内容计划','內容計劃','内容策划','內容策劃'],
  description:'Read Content Planner creative production tasks. Null month uses the current Malaysia planning month. Null Brand covers authorized Brands in the Planner organization. Includes unfinished tasks carried forward. Distinguish the In Review queue, approval eligibility and explicitly assigned creative work. Publishing has a separate source.',

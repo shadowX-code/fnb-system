@@ -1,6 +1,11 @@
 import {AssistantError} from '../assistantError.js';
 import {readContract,uuid,date,page,pick} from '../assistant/readContract.js';
 
+function emptyLeaveEvidence(e){
+ if(e.total_matching!==0||!e.aggregate_complete||!e.resolved_scope?.outlet?.name)return null;
+ const {status,from,to}=e.requested_scope;
+ return '0 '+(status==='all'?'':status+' ')+'leave requests at '+e.resolved_scope.outlet.name+' overlapping '+from+' to '+to+'.';
+}
 export const leaveRead=readContract({
  id:'read_crew_leave',module_id:'crew_leave',version:2,label:'Outlet leave requests',permission:'crew_leave.view',
  scope:'Current Admin authorized outlet; no Crew impersonation',source:'/crew/workforce/leave',
@@ -18,6 +23,8 @@ export const leaveRead=readContract({
   return {total_matching:total,returned:rows.length,aggregate_complete:true,page:args.page,truncated:total>first+rows.length,
    rows:rows.map(r=>({...pick(r,['id','status','start_date','end_date','requested_days']),employee:pick(r.employee,['id','name'])}))};
  },
+ formatEvidence:emptyLeaveEvidence,formatFollowUpAnswer:emptyLeaveEvidence,
+ authoritativeSummary:e=>Boolean(emptyLeaveEvidence(e)),
  interface:{semantics:{
   entities:['leave request','outlet','employee'],time:'Requests overlapping the inclusive date range.',
   relationships:['One employee can submit multiple requests for the outlet.'],

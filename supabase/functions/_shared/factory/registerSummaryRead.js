@@ -10,7 +10,11 @@ function registerSummaryRead({summaryRpc='factory_listing_summary',listing,summa
  const summaryArgs=()=>listing?{p_listing:listing,p_filters:{}}:{};
  return readContract({...owner,version:2,rpc:summaryRpc,arguments:summaryArgs,pageableModes:['list'],
   properties:{...base.properties,mode:{type:'string',enum:['summary','count','list',...(jobDetail?['material_evidence','open_materials']:[])]}},
-  normalizeArguments:a=>base.normalizeArguments(a&&typeof a==='object'&&!Array.isArray(a)?{mode:'summary',...a}:a),
+  normalizeArguments(a){
+   if(!a||typeof a!=='object'||Array.isArray(a))return base.normalizeArguments(a);
+   const status=jobDetail&&typeof a.status==='string'?a.status.trim().toLowerCase().replace(/[\s-]+/gu,'_'):a.status;
+   return base.normalizeArguments({mode:'summary',...a,...status!==undefined?{status:status==='all'?null:status}:{}});
+  },
   ...(jobDetail?{formatEvidence:formatJobMaterialEvidence,
    reviewSignal(e){
     const n=e.summary?.in_progress;
@@ -90,6 +94,6 @@ export const jobRegisterRead=registerSummaryRead({id:'read_factory_job_summary',
  // PostgREST orders a table-valued RPC on its projected record. Only order by projected columns.
  jobDetail:true,listing:'job-orders',summaryFields:['jobs','draft','released','in_progress','completed','cancelled','completed_today'],rpc:'factory_list_job_order_records',rpcArguments:()=>({}),
  fields:['id','job_order_no','product_name','product_code','status','planned_date','due_date','manufacturing_date','batch_no','priority','finished_good_id','production_sop_id','sop_version','completed_production_id'],dateField:'planned_date',
- filters:{reference:'job_order_no',product:'product_name',sku:'product_code',status:'status'},order:[{key:'planned_date',descending:true,nullsFirst:false},{key:'id',descending:true}],
+ filters:{reference:'job_order_no',product:'product_name',sku:'product_code',status:'status'},filterValues:{status:['draft','released','in_progress','completed','cancelled']},order:[{key:'planned_date',descending:true,nullsFirst:false},{key:'id',descending:true}],
  discoveryPhrases:['job order records','job release','job exposure','upcoming jobs','open jobs','open materials','production jobs','job materials','historical recipe','production usage','job BOM','historical job','job reference','material usage'],
- description:'Use open_materials for open or upcoming jobs and pinned ingredient codes. Leave sku, product, reference and status null for all open jobs. Only filter planned dates for an explicit window. Read the job number, product, planned and manufacturing dates and status. SKU filters the finished product only. Never use a raw ingredient SKU to infer job demand. The date range filters the planned date. Use material_evidence with an exact job reference on page 1 for matching pinned SOP and BOM versions, ingredient quantities and linked completed production usage where each authority is available. Draft, planned and released are different recorded states. A planned job is not evidence of authorization or readiness to release it. No operators, assignments, remarks or release commands.'});
+ description:'Use open_materials for open or upcoming jobs and pinned ingredient codes. Leave sku, product, reference and status null for all open jobs. Only filter planned dates for an explicit window. Read the job number, product, planned and manufacturing dates and status. SKU filters the finished product only. Never use a raw ingredient SKU to infer job demand. The date range filters the planned date. Use material_evidence with an exact job reference on page 1 for matching pinned SOP and BOM versions, ingredient quantities and linked completed production usage where each authority is available. Draft, Released, In Progress, Completed and Cancelled are distinct recorded states. A planned date does not establish authorization or readiness to release it. No operators, assignments, remarks or release commands.'});

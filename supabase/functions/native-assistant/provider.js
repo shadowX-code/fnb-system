@@ -67,6 +67,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
  const recall=claim.kind==='turn'&&explicitRecallQuery(claim.prompt);
  const scopeContext=claim.kind==='turn'?business?.turnScope?.(claim.prompt,history,signal):null;
  const scopeHint=scopeContext&&await scopeContext.describe();
+ if(claim.kind==='turn'&&!recall&&business?.policyBlockedResource?.(claim.prompt))
+  return {reply:businessFailureReply('UNAUTHORIZED',claim.prompt,'capability_disconnected'),input_tokens:0,output_tokens:0,latency_ms:Date.now()-started};
  const workspaceRead=claim.kind==='turn'&&!recall?business?.workspaceRead?.(claim.prompt):null;
  const workflow=claim.kind==='turn'&&asksWorkflow(claim.prompt)&&(!workspaceRead||
   /^\s*(?:how (?:do|does|can|should|to)|what (?:is|does)|why|如何|怎么|為什麼|cara\b)/iu.test(claim.prompt));
@@ -464,7 +466,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
      status,outcome:lastOutcome,code:evidence.error,validation:evidence.validation,
      ...(evidence.scope_conflict?{scopeConflict:evidence.scope_conflict,
       requestedScope:tool==='run_business_query'?queryEnvelopeArguments(tool,args).args:args}:{}),
-     ...(investigation?{decision,evidence_id:evidenceId,elapsed_ms:Date.now()-stepStarted}:{})});
+     ...(evidenceId?{evidence_id:evidenceId}:{}),
+     ...(investigation?{decision,elapsed_ms:Date.now()-stepStarted}:{})});
     if(investigation)await metadata(null,true);
     if(guide&&tool===guide.name&&!evidence.knowledge?.citations?.length)
      workflowFailure=lastOutcome==='UNAUTHORIZED'?'UNAUTHORIZED':'UNSUPPORTED';

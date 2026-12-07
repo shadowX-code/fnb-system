@@ -86,8 +86,7 @@ export function queryTool(operation){
  if(operation.workspaceMonthScope){
   const {organization_id,brand_id,...fields}=parameters.properties;
   const name={type:['string','null'],maxLength:120};
-  const properties={...fields,organization_name:{...name,description:'Exact organization named by the user, or null for the authorized workspace default.'},
-   brand_name:{...name,description:'Exact Brand named by the user, or null for all authorized Brands or an explicitly retained Brand.'}};
+  const properties={...fields,brand_name:{...name,description:'Exact Brand named by the user, or null for all authorized Brands or an explicitly retained Brand.'}};
   return {...operation.tool,parameters:{...parameters,properties,required:Object.keys(properties)}};
  }
  const extra={};
@@ -150,6 +149,14 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   }
   return result;
  }
+ const policyBlockedResource=(prompt,current=config)=>{
+  const phrase=' '+entityKey(prompt)+' ';
+  const named=queryOperations.filter(op=>op.kind==='READ'&&op.label&&phrase.includes(' '+entityKey(op.label)+' '));
+  if(named.length!==1)return null;
+  const [owner]=named;
+  return owner.authorized(access||{})&&(owner.retainedPermissions||[]).every(p=>access?.permissions?.[p]===true)&&
+   !capabilityConnected(current||{},owner.id)?owner:null;
+ };
  const planFor=operation=>operation?{operation:operation.id,tool:indexed.find(item=>item.id===operation.id)?.availability==='connected'?queryTool(operation):null}:null;
  // A narrower scope is a new question. Only the owner can declare one and only
  // currently discoverable READs may be offered. Never execute it as a fallback.
@@ -283,6 +290,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   capabilities,
   guidance_sources:guideAvailable(config||{},access||{})?[{id:systemGuidance.id,module_id:systemGuidance.module_id,...systemGuidance.knowledge,availability:'live_source',retrieval:'current_release'}]:[],
   tools:(()=>{const offered=queryOperations.filter(operation=>indexed.find(item=>item.id===operation.id)?.availability==='connected');return offered.length>8?queryDiscoveryTools:offered.map(queryTool);})(),
+  policyBlockedResource,
   workspaceRead(prompt){
    const reads=queryOperations.filter(op=>op.kind==='READ');
    const operation=discoveryRows(reads,indexed,{search:prompt.slice(0,240),page:1}).preferred_operation;
@@ -444,6 +452,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
      const current=loadConfig?await loadConfig():config||{};
      const plan=adaptive?null:turnPlan??(await planTurn(prompt,history,signal));
      const available=withGuide(businessCapabilities(current,access||{}),current);
+     const namedBlocked=policyBlockedResource(parsed.search,current)||(!adaptive||modelDriven?policyBlockedResource(prompt,current):null);
      const requestedUnavailable=plan&&!available.some(row=>row.id===plan.operation&&row.availability==='connected');
      const candidates=queryOperations.filter(operation=>!blocked.has(operation.id)&&
       (!adaptive||operation.kind==='READ'||operation===systemGuidance)&&(!asksForAnalysis(prompt)||operation.kind!=='ACTION')&&(!goal||goal.some(step=>step.operation===operation.id))&&(!plan||operation.id===plan.operation));
@@ -459,7 +468,9 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
      // execution for a newly requested measure with no matching declaration.
      const contextual=previous?.operations.length?{...previous,preferred_operation:null,next_step:{kind:'select_match'},
       instruction:'The prior source can verify its declared facts only. If it cannot answer the new ask, refine discovery or report the missing evidence.'}:null;
-     const result=requestedUnavailable?unavailableDiscovery(plan,available,prompt):
+     const result=namedBlocked?{discovery_only:true,not_business_evidence:true,requested_query_unavailable:true,total_operations:0,
+      operations:[],query_outcome:'UNAUTHORIZED',error:'capability_disconnected',instruction:'AI access is disabled for the explicitly named source. Do not report substitute data as its result.'}:
+      requestedUnavailable?unavailableDiscovery(plan,available,prompt):
       useTranscript?{...transcriptResult,search_origin:'user_turn'}:contextual?{...contextual,search_origin:'prior_scope'}:{...toolResult,search_origin:plan?'planned_owner':'tool_search'};
      return withOutcome?{...result,query_outcome:outcomeFor(result)}:result;
     }
@@ -580,6 +591,8 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
     // An owner may require its canonical population summary. Do not
     // turn a population review back into a page or drop the verified total.
     if(groupBy&&args.mode==='summary'&&operation.populationArguments)groupBy=null;
+    const limitation=typeof prompt==='string'&&operation.unsupportedEvidence?.find(topic=>matchSemanticTopic(prompt,topic.terms));
+    if(limitation&&!currentEvidence.some(item=>item.capability===id&&item.coverage?.reason===limitation.reason))args={...args,...limitation.arguments};
     const normalized=operation.validate(args);
     if(groupBy&&(normalized.mode!=='list'||normalized.page!==1))invalidArgument('invalid_combination','group_by');
     signal?.throwIfAborted();
