@@ -9,15 +9,15 @@ import { ASSISTANT_STAGING_ALLOWED } from './assistantEnvironment.js';
 const AssistantReports = lazy(()=>import('./AssistantReports.jsx'));
 
 // Modules pass a visible, editable question only. No rows, precomputed figures or authority travel with it.
-export default function AnalyzeWithAI({ auth, objective='', label='Analyze with AI', disabled=false, onOpenThread, moduleId, context, exportMode=false }) {
+export default function AnalyzeWithAI({ auth, objective='', label='Analyze with AI', disabled=false, onOpenThread, moduleId, resourceId, context, exportMode=false }) {
 
   const userId = auth?.user?.id;
   if (!ASSISTANT_STAGING_ALLOWED || !userId || !auth.session || auth.loading || auth.contextLoading || auth.passwordRecovery) return null;
   const {profile} = auth;
   if (profile?.is_active === false || (profile?.access_state && profile.access_state !== EMPLOYEE_ACCESS_STATE.ACTIVE)) return null;
   const identity = JSON.stringify([userId,profile?.role_id,auth.permissions,profile?.role_outlet_ids,profile?.outlet_access_type,profile?.role?.outlet_access_type]);
-  const props={userId,identity,auth,objective,label,disabled,onOpenThread,moduleId,context,exportMode};
-  return moduleId ? <AuthorizedEntry key={identity} {...props}/> : <Entry {...props}/>;
+  const props={userId,identity,auth,objective,label,disabled,onOpenThread,moduleId,resourceId,context,exportMode};
+  return moduleId||resourceId ? <AuthorizedEntry key={identity} {...props}/> : <Entry {...props}/>;
 }
 
 const readStatus=signal=>assistantCall('status',{},signal);
@@ -25,7 +25,7 @@ function AuthorizedEntry(props){
   const {data,error}=useAssistantSettingsQuery(props.identity,readStatus);
   if(error||!data?.runtime?.ready||!data.runtime.capabilities?.some(c=>
     c.kind==='READ'&&c.availability==='connected'&&c.knowledge?.availability!=='denied'&&
-    [c.module_id,...c.related_module_ids||[]].includes(props.moduleId)))return null;
+    (props.resourceId?c.id===props.resourceId:[c.module_id,...c.related_module_ids||[]].includes(props.moduleId))))return null;
   return <Entry {...props}/>;
 }
 

@@ -131,3 +131,9 @@ it('hides contextual analysis when supplementary knowledge authority is denied',
  await waitFor(()=>expect(assistantCall).toHaveBeenCalled());
  expect(screen.queryByText('Analyze with AI')).toBeNull();
 });
+
+it('checks the financial owner for monthly review independently of product report access',async()=>{
+ assistantCall.mockResolvedValue({runtime:{ready:true,capabilities:[{id:'read_operational_financials',module_id:'finance_overview',kind:'READ',availability:'connected'}]}});
+ render(<AnalyzeWithAI auth={auth} resourceId="read_operational_financials" context={{Source:'Monthly review'}}/>);
+ expect(await screen.findByText('Analyze with AI')).toBeTruthy();
+});

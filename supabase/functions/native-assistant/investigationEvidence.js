@@ -131,7 +131,7 @@ export function citedExcerpts(reply,confirmed,prompt){
   zh:'只核实了所列摘录，无法据此判断其他章节的内容或实际执行情况。'}[language];
  const clean=value=>String(value).replace(/[\u0000-\u001f<>]/gu,' ').trim().slice(0,90);
  const citationsText=[...new Set(citations.map(c=>[clean(c.title),'v'+clean(c.version),clean(c.section)].join(' · ')))].slice(0,4);
- const body=reply.split(/(?<=[.!?]) +|\n/u).filter(line=>!/\b(?:not (?:explicitly )?(?:covered|mentioned|detailed|specified|included|documented|addressed) (?:in|by) (?:the |this )?(?:current |published )*(?:sop|policy|agreement|document)|(?:sop|policy|agreement|document) (?:does not|doesn't) (?:cover|mention|specify|include|address))\b/iu.test(line)).join('\n').trim();
+ const body=reply.split('\n').map(paragraph=>paragraph.split(/(?<=[.!?]) +/u).filter(line=>!/\b(?:not (?:explicitly )?(?:covered|mentioned|detailed|specified|included|documented|addressed) (?:in|by) (?:the |this )?(?:current |published )*(?:sop|policy|agreement|document)|(?:sop|policy|agreement|document) (?:does not|doesn't) (?:cover|mention|specify|include|address))\b/iu.test(line)).join(' ')).join('\n').trim();
  const sources=[note,...citationsText].join('\n');
  return body.length+sources.length+2<=3000?[body,sources].filter(Boolean).join('\n\n'):body||sources;
 }
