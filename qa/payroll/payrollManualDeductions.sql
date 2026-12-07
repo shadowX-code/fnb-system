@@ -12,6 +12,9 @@ declare
   advance_id uuid;
   loan_id uuid;
   hostel_id uuid;
+  other_id uuid;
+  purchase_id uuid;
+  overpayment_reason text;
   adjustment uuid;
   replacement uuid;
   request_id uuid:=gen_random_uuid();
@@ -59,9 +62,11 @@ begin
   select id into strict advance_id from public.payroll_component_definitions where code='salary_advance';
   select id into strict loan_id from public.payroll_component_definitions where code='staff_loan_repayment';
   select id into strict hostel_id from public.payroll_component_definitions where code='hostel_deduction';
+  select id into strict other_id from public.payroll_component_definitions where code='other_authorized_deduction';
+  select id into strict purchase_id from public.payroll_component_definitions where code='staff_purchase';
   auth_base:=jsonb_build_object('employer',entity,'confirmed',true,'reason','QA recover documented obligation',
     'request','QA employee request','permission','QA written permission','certificate','QA accommodation certificate');
-  advance_reason:='Payroll deduction '||(auth_base||jsonb_build_object('record','QA advance 1','limit',1300))::text;
+  advance_reason:='Payroll deduction '||((auth_base-array['request','permission','certificate'])||jsonb_build_object('legal_basis','interest_free_advance','record','QA advance 1','limit',1300))::text;
   loan_reason:='Payroll deduction '||(auth_base||jsonb_build_object('record','QA loan 1','limit',200))::text;
 
   perform public.payroll_employee_recalculate(run,worker);
@@ -83,13 +88,52 @@ begin
     raise exception 'Amount above authorized rate accepted';
   exception when invalid_parameter_value then null; end;
 
+  begin
+    perform public.payroll_draft_adjustment_save(gen_random_uuid(),run,worker,'add',null,purchase_id,30,
+      'Payroll deduction '||((auth_base-'permission')||jsonb_build_object('record','QA unapproved purchase','limit',30,
+      'legal_basis','written_request_and_permission'))::text);
+    raise exception 'Staff Purchase without prior permission accepted';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.payroll_recurring_adjust(profile,purchase_id,'2026-04-01',30,true,
+      'Payroll deduction '||((auth_base-'permission')||jsonb_build_object('record','QA unapproved recurring purchase','limit',30,
+      'legal_basis','written_request_and_permission'))::text);
+    raise exception 'Recurring Staff Purchase without prior permission accepted';
+  exception when invalid_parameter_value then null; end;
+
+  overpayment_reason:='Payroll deduction '||((auth_base-array['request','permission','certificate'])||
+    jsonb_build_object('record','QA March payroll correction','limit',25,'legal_basis','employer_overpayment','overpaid_on','2026-03-31'))::text;
+  begin
+    perform public.payroll_draft_adjustment_save(gen_random_uuid(),run,worker,'add',null,other_id,25,
+      replace(overpayment_reason,'2026-03-31','2025-12-31'));
+    raise exception 'An overpayment outside the previous three months was accepted';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.payroll_recurring_adjust(profile,other_id,'2026-04-01',25,true,overpayment_reason);
+    raise exception 'An indefinite overpayment recovery was accepted';
+  exception when invalid_parameter_value then null; end;
+  reused:=public.payroll_draft_adjustment_save(gen_random_uuid(),run,worker,'add',null,other_id,25,overpayment_reason);
+  begin
+    perform public.payroll_draft_adjustment_save(gen_random_uuid(),run,worker,'add',null,other_id,25,overpayment_reason);
+    raise exception 'Same overpayment was accepted twice';
+  exception when invalid_parameter_value then null; end;
+  perform public.payroll_employee_recalculate(run,worker);
+  statutory:=public.payroll_statutory_project(run,worker);
+  assert statutory->'lines'=baseline->'lines';
+  assert (statutory->>'net_pay')::numeric=(baseline->>'net_pay')::numeric-25,statutory->'issues';
+  document:=public.payroll_draft_payslip_read(run,worker);
+  assert document->'deductions' @> '[{"label":"Other Authorized Deduction","amount":25}]';
+  perform public.payroll_draft_adjustment_save(gen_random_uuid(),run,worker,'remove',reused,null,null,'QA restore before legacy controls');
+
   perform set_config('request.jwt.claim.sub','',true);
   begin
     perform public.payroll_draft_adjustment_save(gen_random_uuid(),run,worker,'add',null,advance_id,75,advance_reason);
     raise exception 'Unauthenticated deduction accepted';
   exception when insufficient_privilege then null; end;
   perform set_config('request.jwt.claim.sub',owner_auth,true);
-  perform public.payroll_recurring_adjust(profile,loan_id,'2026-04-01',100,true,loan_reason);
+  perform public.payroll_recurring_adjust(profile,loan_id,'2026-04-01',100,true,
+    'Payroll deduction '||((auth_base-array['permission','certificate'])||jsonb_build_object('record','QA loan 1','limit',200,
+      'legal_basis','registered_cooperative_loan'))::text);
   adjustment:=public.payroll_draft_adjustment_save(request_id,run,worker,'add',null,advance_id,75,advance_reason);
   assert public.payroll_draft_adjustment_save(request_id,run,worker,'add',null,advance_id,75,advance_reason)=adjustment;
   perform public.payroll_employee_recalculate(run,worker);
