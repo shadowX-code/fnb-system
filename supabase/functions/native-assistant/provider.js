@@ -179,6 +179,14 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   const eligible=id=>{
    if(attempts.filter(a=>a.operation===id&&a.status==='invalid_filter').length>=2)return false;
    if(sameScope&&priorOwners.length&&!confirmed.length&&!lastDiscovery&&!priorOwners.includes(id)&&!requested.includes(id))return false;
+   // For a single retained window, prefer an untried resource over
+   // re-submitting verified detail. Keep summary drill-down, explicit
+   // rediscovery, comparison scopes and required support paths available.
+   if(sameScope&&scopeHint.outlets?.length===1&&scopeHint.periods?.length===1&&
+     !targets.includes(id)&&!lastDiscovery?.operations?.some(row=>row.operation===id)&&
+     confirmed.some(item=>item.capability===id&&item.requested_scope?.mode!=='summary'&&
+      evidenceStatus(item)==='verified'&&item.resolved_scope?.period?.from===scopeHint.periods[0].from&&
+      item.resolved_scope.period.to===scopeHint.periods[0].to))return false;
    // Once a scoped read repeats, offer untried paths or discovery instead.
    if(attempts.some(a=>a.operation===id&&['reused','denied','unavailable'].includes(a.status))&&!targets.includes(id))return false;
    if(availablePopulation.includes(id)&&confirmed.some(item=>item.capability===id&&item.requested_scope?.mode==='summary')&&!targets.includes(id))return false;

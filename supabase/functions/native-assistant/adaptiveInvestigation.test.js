@@ -353,13 +353,16 @@ test('structured answers preserve multilingual text while reporting only bounded
 
 test('a follow-up offers the matched metric owner alongside requested supporting records',async()=>{
  const f=fixture();
- const history=async()=>({turns:[{state:'completed',evidence:{capability:sales,requested_scope:{month:'2026-01-01'},outlet:jymt}}]});
+ const history=async()=>({turns:[{state:'completed',evidence:{capability:sales,source:'sales_records',requested_scope:{month:'2026-01-01'},outlet:jymt}}]});
  await play('For the same period and outlet, check expenses and purchases. How far do they explain earnings?',(n,last,payload)=>{
   if(n===1){
    assert(payload.tools.some(t=>t.name===finance));
-   return read(n,finance,{outlet_id:jymt.id,year:2026,month:1,compare_year:null,compare_month:null},'baseline',[-1]);
+   return read(n,expenses,{outlet_id:jymt.id,outlet_name:null,year:2026,month:'2026-01-01',page:1},'baseline',[-1]);
   }
-  return final([facts('Checked the monthly report.',[1])]);
+  assert.equal(last.status,'verified');
+  assert(!payload.tools.some(t=>t.name===expenses));
+  assert(payload.tools.some(t=>t.name===finance));
+  return final([facts('Checked expenses.',[1])]);
  },{f,history});
 });
 
