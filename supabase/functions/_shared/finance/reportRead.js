@@ -5,7 +5,7 @@ import {AssistantError} from '../assistantError.js';
 import {verifyClosingCoverage} from '../restaurant/closingValuation.js';
 import {matchSemanticTopic} from '../assistant/semanticDiscovery.js';
 import {actualCogsEvidence,financeAnalyses,purchaseRatioEvidence} from './reportSemantics.js';
-import {invalidArgument,readContract,uuid} from '../assistant/readContract.js';
+import {invalidArgument,readContract,requireArgumentValues,uuid} from '../assistant/readContract.js';
 import {formatYearlyOutletReporting,readYearlyOutletReporting,yearlyReportingRpc} from './yearlyOutletReporting.js';
 
 const year={type:'number',minimum:2000,maximum:2100};
@@ -225,10 +225,13 @@ export const reportRead=readContract({
  check(args){
   if(yearlyModes.includes(args.measure)){
    if(args.month!==null||args.compare_year!==null||args.compare_month!==null)invalidArgument('yearly_report_requires_year_only','month');
-   if(args.measure==='yearly_outlet_review'&&args.outlet_id)invalidArgument('yearly_ranking_requires_population','outlet_id');
+   if(args.measure==='yearly_outlet_review'&&args.outlet_id)requireArgumentValues(args,{measure:'yearly_financials'});
    return;
   }
-  if(args.month===null)invalidArgument('monthly_report_requires_month','month');
+  if(args.month===null){
+   if(args.measure==='financials')requireArgumentValues(args,{measure:'yearly_financials'});
+   invalidArgument('monthly_report_requires_month','month');
+  }
   if(args.measure==='outlet_review'&&(args.outlet_id||args.compare_year!==null||args.compare_month!==null))invalidArgument('single_month_population_required','measure');
   if(args.measure==='inventory_adjusted_cogs'&&!args.outlet_id)invalidArgument('metric_requires_outlet','outlet_id');
   if(args.measure==='inventory_adjusted_cogs'&&args.year===year.minimum&&args.month===1)invalidArgument('unsupported_value','year');

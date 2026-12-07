@@ -434,7 +434,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
      result.outlet_name&&whole(text,result.outlet_name)||result.outlet_id&&whole(text,result.outlet_id);
     const optionalPopulation=adaptive&&operation.populationSummary&&!named.length&&properties.outlet_id.type.includes('null')&&
      (freshPopulation||!follow&&!result.outlet_name&&!result.outlet_id&&!retained?.outlets.length);
-    const population=optionalPopulation||allOutlets.test(text)||adaptive&&companyScope(text)||adaptive&&/\b(?:which (?:outlets|branches)|outlet performance|company[- ]wide|the company|our company|whole business|entire business|all locations|all sites)\b|全公司|所有分店|(?:哪[个個家間间]|哪些)(?:[^。？！?]{0,8})(?:门店|門店|分店)/iu.test(text);
+    const population=optionalPopulation||allOutlets.test(text)||adaptive&&companyScope(text)||adaptive&&/\b(?:which (?:outlets|branches)|outlet performance|company[- ]wide|the company|our company|whole business|entire business|all locations|all sites)\b|全公司|所有分店|(?:哪(?:一)?[个個家間间]|哪些)(?:门店|門店|分店)/iu.test(text);
     if(population&&!named.length&&proposed&&adaptive&&result.measure!=='outlet_review'&&
      currentEvidence.some(item=>item.by_outlet?.some(row=>row.outlet?.id===proposed.id&&row.status==='complete'))){
      result.outlet_id=proposed.id;

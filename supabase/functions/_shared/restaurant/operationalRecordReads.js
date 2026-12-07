@@ -2,7 +2,7 @@ import {sumAmount} from './analytics.js';
 import {recordPageRead} from '../assistant/recordPageRead.js';
 
 export const salesInputRead=recordPageRead({outletScope:true,scope:'One authorized Restaurant outlet under current user permission and RLS.',
- id:'read_sales_records',module_id:'sales-input',permission:'sales_input.view',label:'monthly sales input entries',
+ id:'read_sales_records',module_id:'sales-input',permission:'sales_input.view',label:'monthly sales input entries',resourceNames:['Sales Input','Recorded Sales Entries'],
  analysisRelationships:{sales_reporting:{
   title:'Sales Input to operational Revenue',terms:['sales breakdown','sales mix','channel sales','sales evidence','revenue sources','sales entries','sales input','recorded sales','net sales','sales channel adjustments'],
   definition:'Sales Input records signed channel amounts. Reporting owns net operational Revenue after applicable recorded adjustments.',

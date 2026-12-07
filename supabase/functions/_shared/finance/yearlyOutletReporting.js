@@ -26,7 +26,10 @@ async function annualReport(caller,outletId,year,signal,now){
 
 export async function readYearlyOutletReporting(caller,args,signal,now=new Date()){
  const aggregate=await annualReport(caller,args.outlet_id,args.year,signal,now);
- if(args.measure==='yearly_financials')return {annual_pnl:aggregate,period_complete:aggregate.completeness==='complete'};
+ // An aggregate can be unavailable even when individual outlets have comparable
+ // months. Preserve the population breakdown when the aggregate loses EBITDA.
+ if(args.measure==='yearly_financials'&&(args.outlet_id||aggregate.outlet.outlet_count===1||aggregate.totals.netProfit!==null))
+  return {annual_pnl:aggregate,period_complete:aggregate.completeness==='complete'};
  const directory=await outletDirectory(caller,signal);
  const members=directory.slice(0,outletLimit),rows=[];
  for(let i=0;i<members.length;i+=4){
@@ -67,7 +70,7 @@ export function formatYearlyOutletReporting(e,prompt=''){
   const r=p.rank;
   const comparable=r.cohorts.filter(group=>group.count>1);
   const lines=comparable.slice(0,3).map(g=>{
-   const months=g.months.join(', ');
+   const months=g.months.map(m=>p.year+'-'+String(m).padStart(2,'0')).join(', ');
    return zh?'月份 '+months+'（'+g.count+' 家）· 最高 '+g.highest_outlets.join(', ')+' '+money.format(g.highest)+
     ' · 最低 '+g.lowest_outlets.join(', ')+' '+money.format(g.lowest):
     'Months '+months+' ('+g.count+' outlets) · highest '+g.highest_outlets.join(', ')+' '+money.format(g.highest)+
@@ -84,6 +87,7 @@ export function formatYearlyOutletReporting(e,prompt=''){
  return [heading,...Object.entries(labels).map(([key,label])=>{
   const months=p.recorded_months[key];
   return label+' · '+(p.totals[key]===null?(zh?'无可用数据':'Unavailable'):
-   money.format(p.totals[key])+' ('+months.length+'/'+p.elapsed_months+(zh?' 个月':' months')+')');
+   money.format(p.totals[key])+' ('+months.length+'/'+p.elapsed_months+(zh?' 个月':' months')+')'+
+   (key==='netProfit'&&months.length?' · '+months.map(m=>p.year+'-'+String(m).padStart(2,'0')).join(', '):''));
  })].join('\n');
 }
