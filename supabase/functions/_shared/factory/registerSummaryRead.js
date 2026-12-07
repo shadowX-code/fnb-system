@@ -9,7 +9,8 @@ function registerSummaryRead({summaryRpc='factory_listing_summary',listing,summa
  const base=recordPageRead(owner);
  const summaryArgs=()=>listing?{p_listing:listing,p_filters:{}}:{};
  return readContract({...owner,version:2,rpc:summaryRpc,arguments:summaryArgs,pageableModes:['list'],
-  properties:{...base.properties,mode:{type:'string',enum:['summary','count','list',...(jobDetail?['material_evidence','open_materials']:[])]}},
+  properties:{...base.properties,mode:{type:'string',enum:['summary','count','list',...(jobDetail?['material_evidence','open_materials']:[])],
+   description:'Use list for requested records or references and their exact matching count. Use count for a number only. Summary is the unfiltered dashboard.'}},
   normalizeArguments(a){
    if(!a||typeof a!=='object'||Array.isArray(a))return base.normalizeArguments(a);
    const status=jobDetail&&typeof a.status==='string'?a.status.trim().toLowerCase().replace(/[\s-]+/gu,'_'):a.status;

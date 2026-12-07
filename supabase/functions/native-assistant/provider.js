@@ -289,12 +289,13 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
  if(plan&&!plan.tool||goal&&goal.every(step=>!step.tool)){
   await onTool?.('failed');
   for(const step of goal||[plan]){
-   onTrace(step.operation,null,'capability_disconnected');
-   attempts.push({operation:step.operation,status:'unavailable',outcome:'UNAUTHORIZED',code:'capability_disconnected'});
+   const code=step.unavailableCode||'capability_disconnected';
+   onTrace(step.operation,null,code);
+   attempts.push({operation:step.operation,status:evidenceStatus({error:code}),outcome:'UNAUTHORIZED',code});
   }
   await metadata('source_unavailable');
   const unavailable=plan?.intent?await business?.unavailableRead?.(plan,claim.prompt):null;
-  const reply=[businessFailureReply('UNAUTHORIZED',claim.prompt,unavailable?.error),unavailable?.answer_hint].filter(Boolean).join(' ');
+  const reply=[businessFailureReply('UNAUTHORIZED',claim.prompt,unavailable?.error||plan?.unavailableCode),unavailable?.answer_hint].filter(Boolean).join(' ');
   return {reply,input_tokens:0,output_tokens:0,latency_ms:0};
  }
  function boundedPayload(remaining,allowTools){

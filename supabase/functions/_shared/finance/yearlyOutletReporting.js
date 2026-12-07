@@ -69,6 +69,7 @@ export function formatYearlyOutletReporting(e,prompt=''){
  const zh=/\p{Script=Han}/u.test(prompt);
  const money=new Intl.NumberFormat('en-MY',{style:'currency',currency:'MYR'});
  const heading=(p.outlet.id?p.outlet.name:zh?'全部获授权门店':'All authorized outlets')+' · '+p.year+' '+(p.period_mode==='yearly'&&p.completeness==='complete'?(zh?'全年':'full year'):(zh?'已记录月份／年初至今':'recorded months / YTD'));
+ let ranking=[];
  if(p.rank){
   const r=p.rank;
   const comparable=r.cohorts.filter(group=>group.count>1);
@@ -79,11 +80,12 @@ export function formatYearlyOutletReporting(e,prompt=''){
     'Months '+months+' ('+g.count+' outlets) · highest '+g.highest_outlets.join(', ')+' '+money.format(g.highest)+
     ' · lowest '+g.lowest_outlets.join(', ')+' '+money.format(g.lowest);
   });
-  return [heading,zh?'各门店管理口径 EBITDA · '+r.with_ebitda+'/'+r.population+' 家有数据。':
+  ranking=[zh?'各门店管理口径 EBITDA · '+r.with_ebitda+'/'+r.population+' 家有数据。':
    'Management EBITDA recorded for '+r.with_ebitda+' of '+r.population+' outlets.',
    ...lines,!r.comparable_all&&(zh?'覆盖月份不同或有缺项，无法核实全体门店的最高和最低。':
     'A full-population ranking could not be verified. Outlets must share the same recorded months.'),
-   r.failed>0&&(zh?r.failed+' 家门店读取失败。':r.failed+' outlet reads failed.')].filter(Boolean).join('\n');
+   r.failed>0&&(zh?r.failed+' 家门店读取失败。':r.failed+' outlet reads failed.')].filter(Boolean);
+  if(r.with_ebitda||e.requested_scope?.measure==='yearly_outlet_review')return [heading,...ranking].join('\n');
  }
  const labels=zh?['营收','采购口径成本','已记录运营费用','毛利','管理口径 EBITDA']:
   ['Revenue','Purchase-based cost','Recorded operating expenses','Gross profit','Management EBITDA'];
@@ -95,5 +97,5 @@ export function formatYearlyOutletReporting(e,prompt=''){
   return labels[i]+' · '+(p.totals[key]===null?(zh?'无可用数据':'Unavailable'):
    money.format(p.totals[key])+' ('+months.length+'/'+p.elapsed_months+(zh?' 个月':' months')+')'+
    (name==='management_ebitda'&&months.length?' · '+monthLabels(months):''));
- })].join('\n');
+ }),...ranking].join('\n');
 }

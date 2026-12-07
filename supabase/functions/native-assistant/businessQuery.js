@@ -14,8 +14,11 @@ export function failureOutcome(code){
 export function outcomeFor(evidence){
  if(evidence.error)return failureOutcome(evidence.error);
  if(evidence.coverage?.supported===false)return 'UNSUPPORTED';
- if(evidence.annual_pnl&&(evidence.annual_pnl.rank?!evidence.annual_pnl.rank.with_ebitda&&!evidence.annual_pnl.rank.failed:
-  Object.values(evidence.annual_pnl.totals).every(value=>value===null)))return 'MISSING_DATA';
+ if(evidence.annual_pnl){
+  const {rank,totals}=evidence.annual_pnl;
+  const rankOnly=evidence.requested_scope?.measure==='yearly_outlet_review';
+  if(!rank?.failed&&!rank?.with_ebitda&&(rankOnly||Object.values(totals).every(value=>value===null)))return 'MISSING_DATA';
+ }
  if(evidence.discovery_only&&evidence.requested_query_unavailable)return 'UNAUTHORIZED';
  if(evidence.discovery_only)return evidence.total_operations?'SUCCESS':'UNSUPPORTED';
  if(evidence.match_status==='ambiguous'||evidence.knowledge?.status==='ambiguous_source'||evidence.ranking?.status==='unit_required')return 'AMBIGUOUS';

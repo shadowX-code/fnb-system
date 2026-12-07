@@ -24,6 +24,7 @@ export const isScopeCorrection=prompt=>{
 const whole=(utterance,value)=>Boolean(value&&(' '+entityKey(utterance)+' ').includes(' '+entityKey(value)+' '));
 const unsupportedWindow=/\b(?:q[1-4]|quarter|weeks?)\b|季度|suku/iu;
 const ytd=/\b(?:year[- ]to[- ]date|ytd)\b|年初至今|setakat tahun ini/iu;
+const compoundCheck=/\b(?:and|also|then)\s+(?=(?:what|how|which|is|are|can|could|does|do)\b)|另外|以及|并且|並且/iu;
 const comparison=/\b(?:compar\w*|versus|vs|between|prior\s+and|current\s+and|bandingkan)\b|对比|對比|比较|比較/iu;
 
 // Convert date wording to business calendar coordinates. A lone month name
@@ -370,7 +371,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    return Boolean(operation.annualMode||fields.year&&fields.month.type.includes('null'));
   },
   async singleWorkspaceScope(){
-   return !comparison.test(wording)&&explicitPeriods(wording,null,now).length<=1&&
+   return !comparison.test(wording)&&!compoundCheck.test(wording)&&explicitPeriods(wording,null,now).length<=1&&
     namedBrands((await brandContext()).brands,wording).length<=1;
   },
   async comparisonOutlets(){

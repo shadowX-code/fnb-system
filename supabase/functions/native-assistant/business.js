@@ -156,7 +156,12 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   return owner.authorized(access||{})&&(owner.retainedPermissions||[]).every(p=>access?.permissions?.[p]===true)&&
    !capabilityConnected(current||{},owner.id)?owner:null;
  };
- const planFor=operation=>operation?{operation:operation.id,tool:indexed.find(item=>item.id===operation.id)?.availability==='connected'?queryTool(operation):null}:null;
+ const planFor=operation=>{
+  if(!operation)return null;
+  const availability=indexed.find(item=>item.id===operation.id)?.availability;
+  return {operation:operation.id,tool:availability==='connected'?queryTool(operation):null,
+   unavailableCode:availability==='denied'?operation.deniedCode:'capability_disconnected'};
+ };
  // A narrower scope is a new question. Only the owner can declare one and only
  // currently discoverable READs may be offered. Never execute it as a fallback.
  function unavailableDiscovery(plan,available,prompt){
