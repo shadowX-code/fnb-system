@@ -66,3 +66,35 @@ test('a provider cannot expose internal history omissions as a follow-up answer'
  assert(r.reply.length>0);
  assert.doesNotMatch(r.reply,/historical business answer/i);
 });
+
+
+test('productive Text reads can exceed the former call count while stalled work returns evidence',async()=>{
+ const tool='read_factory_equipment';
+ for(const stalled of [false,true]){
+  const reads=[];
+  let decisions=0;
+  const reply=await generateText({...claim,prompt:'Check these equipment records.'},'fixture-key',{
+   business:{tools:[{type:'function',name:tool}],execute:async(_operation,args)=>{
+    reads.push(args.name);
+    if(stalled&&reads.length>1)return {error:'business_read_unavailable',no_evidence:true,query_outcome:'EXECUTION_ERROR'};
+    return {capability:tool,requested_scope:args,rows:[{name:args.name}],query_outcome:'SUCCESS'};
+   }},
+   transport:async(_url,{body})=>{
+    const request=JSON.parse(body);
+    if(decisions===(stalled?4:8)){
+     if(stalled){
+      assert.equal(request.tools,undefined);
+      return Response.json({status:'incomplete'});
+     }
+     return response('All selected records were checked.');
+    }
+    const index=++decisions;
+    return Response.json({status:'completed',output:[{type:'function_call',name:tool,call_id:'decision_'+index,
+     arguments:JSON.stringify({name:'Equipment '+index})}],usage:{input_tokens:30,output_tokens:10}});
+   },
+  });
+  assert.equal(reads.length,stalled?4:8);
+  if(stalled)assert.match(reply.reply,/Partial result|verified/i);
+  else assert.equal(reply.reply,'All selected records were checked.');
+ }
+});

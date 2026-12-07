@@ -287,7 +287,7 @@
     "src/features/ai-assistant/AiAssistantPage.jsx": "5576d589ae168879a78abb2f3f3df925ad9dc1909d9ac14232e24ca14f8fafe9",
     "src/features/ai-assistant/investigationActivity.js": "83466881d86b0c693cfa50f40956c409ff6a19a3f0f0eed59e8467a27484c570",
     "src/features/ai-assistant/nativeAssistantService.js": "4178f6c16cf6e63b21725d0da94dccf2598b9ac6419fde3e2e776692a284f88b",
-    "src/features/ai-assistant/sdkVoiceBaseline.js": "2fed750f0f6d94551a8467ddb8c84e86e17cd3992660cdaa7605969f649c7733",
+    "src/features/ai-assistant/sdkVoiceBaseline.js": "ed347b6d5c804bc12722696c25abf506ad0addf2cebf80f167029d7d76a1dd2b",
     "src/features/ai-assistant/sdkVoiceHistory.js": "64d134b225c956f482d2a958617a8dfda0fefb2caa60c24cf8bfff8930b05c77",
     "src/features/ai-assistant/useAssistantBridge.js": "e81cace9a0458009e0e0da760b067d813b9eb6f9feaf081c4be7e0ce271235a8",
     "src/features/brands/BrandsPage.jsx": "fec4877f85f6cae19aea962a4ab4c6ced4a2422aeb3c5e6db73f26dee1bf2461",
