@@ -2,7 +2,7 @@ import {providerUsageErrors} from '../_shared/assistant/providerUsage.js';
 import {analysisStrategy,compactResult,depthLimits,objectiveText,observation,signature,topicBrief} from './analysisStrategy.js';
 import {createAdaptiveInvestigation,investigationRead,normalizeDecision,investigationDiscovery,investigationInstructions,investigationLimits,investigationOutput,investigationTool,priorInvestigationEvidence} from './adaptiveInvestigation.js';
 import {isScopeCorrection,isScopeFollowUp} from './investigationScope.js';
-import {citedExcerpts,evidenceStatus,investigationRecord,partialInvestigationReply,reportConclusion} from './investigationEvidence.js';
+import {citedExcerpts,evidenceStatus,investigationRecord,partialInvestigationReply,reportConclusion,unresolvedToolFailures} from './investigationEvidence.js';
 import {answerStyle,businessResultForAnswer,exposesExecution,presentationText} from '../_shared/assistant/answerComposition.js';
 import {asksWorkflow} from '../_shared/assistant/workflowGuidance.js';
 import {businessEvidenceInstructions,domainQueryInstructions,resultFirstInstructions} from '../_shared/assistant/moduleInterface.js';
@@ -11,6 +11,7 @@ import {contextInstructions,explicitRecallQuery} from './conversationContext.js'
 import {memoryContext,recentContext} from './context.js';
 import {AssistantError} from '../_shared/assistantError.js';
 import {businessToolIdentity} from './business.js';
+import {queryEnvelopeArguments} from '../_shared/assistant/queryDiscovery.js';
 import {createQueryRecovery,toolProgressKeys,toolRequestKey} from '../_shared/assistant/queryRecovery.js';
 import {asksForAnalysis,asksForMeasure,discoveryScopeQuestion,unverifiedReadReply,businessFailureReply,failureOutcome,outcomeFor,outletContinuation,pageRequest,previousBusinessResult,businessReplyLanguage,sourceLimitation,sourcedResultSummary} from './businessQuery.js';
 export {AssistantError} from '../_shared/assistantError.js';
@@ -459,6 +460,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     const evidenceId=confirmed.includes(evidence)?confirmed.indexOf(evidence)+1:null;
     attempts.push({operation:businessToolIdentity(tool,args).operation||tool,
      status,outcome:lastOutcome,code:evidence.error,validation:evidence.validation,
+     ...(evidence.scope_conflict?{scopeConflict:evidence.scope_conflict,
+      requestedScope:tool==='run_business_query'?queryEnvelopeArguments(tool,args).args:args}:{}),
      ...(investigation?{decision,evidence_id:evidenceId,elapsed_ms:Date.now()-stepStarted}:{})});
     if(investigation)await metadata(null,true);
     if(guide&&tool===guide.name&&!evidence.knowledge?.citations?.length)
@@ -594,8 +597,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    if(investigation&&(!reply||reply.includes(key)||reply.length>3000))
     diagnostics.answer_failure=!reply?'no_valid_findings':reply.length>3000?'rendered_length':'protected_text';
    if(!reply||reply.includes(key)||reply.length>3000||claim.kind==='test'&&reply!=='READY')throw new AssistantError('provider_reply_invalid',502);
-   const unrecovered=attempts.some((entry,i)=>entry.code&&entry.operation!=='find_business_queries'&&
-    (!['tool_arguments_invalid','scope_conflict'].includes(entry.code)||!attempts.slice(i+1).some(later=>later.operation===entry.operation&&later.evidence_id)));
+   const unrecovered=unresolvedToolFailures(attempts,confirmed,business,claim.prompt).length>0;
    const empty=confirmed.some(item=>['verified_zero','no_match','empty_projection'].includes(evidenceStatus(item)));
    const incompleteCoverage=confirmed.some(item=>['partial_coverage','missing_data'].includes(evidenceStatus(item)));
    const missingOutlets=await scopeContext?.missingOutlets(confirmed)||[];

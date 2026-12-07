@@ -36,6 +36,20 @@ export function evidenceStatus(evidence){
  return 'verified';
 }
 
+export function unresolvedToolFailures(attempts,confirmed,business,prompt){
+ return attempts.filter((attempt,index)=>{
+  if(!attempt.code||attempt.operation==='find_business_queries')return false;
+  if(!['tool_arguments_invalid','scope_conflict'].includes(attempt.code))return true;
+  return !attempts.slice(index+1).some(later=>{
+   const item=confirmed[later.evidence_id-1];
+   if(!item||outcomeFor(item)!=='SUCCESS')return false;
+   if(later.operation===attempt.operation)return true;
+   return attempt.code==='scope_conflict'&&evidenceStatus(item)==='verified'&&
+    business.verifiedFollowUpRecovery?.(attempt,item,prompt);
+  });
+ });
+}
+
 const claimLabel={
  en:{partial:'Partial result. I verified the evidence below, but could not complete the investigation.',none:'I couldn’t verify this part of the investigation.'},
  zh:{partial:'以下是已核实的部分结果，其余问题尚未完成核实。',none:'这部分仍未核实。'},
@@ -70,8 +84,7 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
   const cap=confirmed.length>=4?405:650;
   return '['+(index+1)+'] '+(line.length>cap?line.slice(0,cap-1)+'…':line);
  }).filter(Boolean);
- const lastError=attempts.filter((a,i)=>a.code&&a.operation!=='find_business_queries'&&
-  !(['tool_arguments_invalid','scope_conflict'].includes(a.code)&&attempts.slice(i+1).some(b=>b.operation===a.operation&&b.evidence_id))).at(-1);
+ const lastError=unresolvedToolFailures(attempts,confirmed,business,prompt).at(-1);
  const why=lastError&&businessFailureReply(lastError.outcome,prompt,lastError.code);
  const analysis=business.analyze?.(confirmed);
  const deltas=(analysis?.period_deltas||[]).map(d=>'['+d.baseline.evidence+' → '+d.observed.evidence+'] '+d.measure.split('.').at(-1).replaceAll('_',' ')+' · '+d.baseline.value+' → '+d.observed.value+' ('+(d.difference>0?'+':'')+d.difference+')');

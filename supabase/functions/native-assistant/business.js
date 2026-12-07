@@ -623,6 +623,29 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    }
   },
   formatFollowUpAnswer(id,evidence,prompt,options){return assistantQuery(id).formatFollowUpAnswer?.(evidence,prompt,options)||null;},
+  verifiedFollowUpRecovery(attempt,item,prompt){
+   const rejected=assistantQuery(attempt.operation);
+   const owner=assistantQuery(item.capability);
+   const formatter=owner.formatFollowUpAnswer;
+   if(!formatter||formatter!==rejected.formatFollowUpAnswer||item.aggregate_complete!==true)return false;
+   const conflict=attempt.scopeConflict;
+   const {outlet,period}=item.resolved_scope||{};
+   if(!conflict||!outlet||!period)return false;
+   const expected=conflict.expected;
+   const requested=attempt.requestedScope;
+   if(!expected||!requested)return false;
+   if(conflict.field==='period'){
+    const identity=entityKey(requested.outlet_id||requested.outlet_name);
+    return identity&&[outlet.id,outlet.name,outlet.code].some(value=>entityKey(value)===identity)&&
+     expected.from===period.from&&expected.to===period.to&&Boolean(formatter(item,prompt));
+   }
+   if(conflict.field==='outlet'){
+    const expectedIdentity=entityKey(expected.outlet_name||expected.outlet_code);
+    return expectedIdentity&&[outlet.name,outlet.code].some(value=>entityKey(value)===expectedIdentity)&&
+     period.month&&requested.month===period.from&&requested.mode!==rejected.annualMode&&Boolean(formatter(item,prompt));
+   }
+   return false;
+  },
   permitsInitialRead(id,scope){return scope.permitsInitialRead?.(assistantQuery(id))??true;},
   requiresQualification(items,reply){
    return items.some(e=>assistantQuery(e.capability).requiresQualification?.(items,reply));

@@ -388,3 +388,30 @@ test('same outlet can switch to a newly named authorized source without inheriti
  },{f,history});
  assert.equal(out.receipts.length,1);
 });
+
+test('a verified supplier follow-up clears an earlier conflict at the equivalent read owner',async()=>{
+ const prompt='For the higher-expense outlet that month, which supplier led recorded purchases and how much was recorded?';
+ const month='2026-01-01';
+ const period={year:2026,month:1,from:month,to:'2026-01-31'};
+ const prior=[friends,jymt].map(outlet=>({
+  capability:expenses,source:assistantQuery(expenses).source,requested_scope:{month},resolved_scope:{outlet,period},
+  outlet,year:2026,recorded_months:1,missing_months:[],total_amount:outlet===jymt?10000:0,
+ }));
+ const history=async()=>({turns:[{state:'completed',evidence:{items:prior}}]});
+ for(const [attemptedOutlet,verified] of [[jymt,true],[friends,false]]){
+  const run=await play(prompt,(n,last)=>{
+   if(n===1)return read(n,purchaseYear,{outlet_name:attemptedOutlet.name,month,mode:'supplier_year'});
+   if(n===2){
+    assert.equal(last.error,'scope_conflict');
+    assert.deepEqual(last.scope_conflict.expected,{from:month,to:period.to});
+    return read(n,purchases,{outlet_name:jymt.name,month,mode:'supplier_totals'});
+   }
+   assert.equal(last.evidence_id,1);
+   return final([facts('Aroma Jati led JYMT Kopitiam’s January purchases at MYR 1,000.',[1])]);
+  },{history});
+  assert.match(run.result.reply,/Aroma Jati.*JYMT Kopitiam.*January 2026.*1,000/);
+  assert.equal(run.result.reply.includes('The read conflicted with the requested scope.'),!verified);
+  assert.equal(run.snapshots.at(-1).status,verified?'complete':'partial');
+  assert.equal(run.snapshots.at(-1).steps[0].code,'scope_conflict');
+ }
+});
