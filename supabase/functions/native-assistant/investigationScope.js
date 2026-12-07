@@ -267,8 +267,9 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
      scopeConflict('organization',{organization_name:organization.name});
    }
    const proposed=requestPeriod(result,operation);
-   let expected=explicitPeriods(wording,null,now);
-   if(!expected.length&&correction)expected=await priorRequestedPeriods();
+   const originalPeriods=correction?await priorRequestedPeriods():[];
+   let expected=explicitPeriods(wording,originalPeriods.length===1?originalPeriods[0]:null,now);
+   if(!expected.length)expected=originalPeriods;
    if(proposed&&expected.length===1&&!expected[0].date)assertPeriod(proposed,expected[0]);
    if(proposed&&expected.length===2&&expected.every(row=>row.date)&&fields.from&&fields.to)
     assertPeriod(proposed,{from:expected[0].date,to:expected[1].date});
@@ -396,7 +397,9 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
      resolved.organization_id=organization;
     }
    }
-   const explicit=!preset?explicitPeriods(text,onePeriod,now):[];
+   const originalPeriods=correction&&!preset?await priorRequestedPeriods():[];
+   const userWindow=originalPeriods.length===1?originalPeriods[0]:null;
+   const explicit=!preset?explicitPeriods(text,onePeriod||userWindow,now):[];
    // Dates on an independently identified document or its linked postings
    // must not be borrowed from an unrelated earlier period.
    const referenced=adaptive&&!explicit.length&&!follow&&(operation.independentReference?.(result,text)||
@@ -439,7 +442,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
      /\b(?:current|latest|most recent|monthly|by month|each month)\b|按月|逐月|bulanan/iu.test(text);
     const recent=adaptive&&!explicit.length&&!follow&&/\b(?:recent|recently|most recent)\b|近期|最近|terkini/iu.test(text);
     const latest=recent?malaysiaPeriod('previous_month',now):null;
-    const available=explicit.length?explicit:correction?await priorRequestedPeriods():latest?[{...latest,month:Number(latest.from.slice(5,7)),basis:'last completed calendar month'}]:inferredCurrentYear?[malaysiaPeriod('year',now)]:scope?.periods||[];
+    const available=explicit.length?explicit:correction?originalPeriods:latest?[{...latest,month:Number(latest.from.slice(5,7)),basis:'last completed calendar month'}]:inferredCurrentYear?[malaysiaPeriod('year',now)]:scope?.periods||[];
     let selected=available.length===1?available[0]:null;
     if(adaptive&&explicitMonths.length===2&&!dateRange.length&&!properties.compare_month){
      selected=explicitMonths.find(p=>result.month===p.from||result.month===p.month&&result.year===p.year||

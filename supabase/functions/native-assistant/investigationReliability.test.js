@@ -199,6 +199,14 @@ test('model-driven scope checks reject an explicit entity or period conflict wit
  const result=await validate('I meant J-Y-M-T Kopitiam in February 2026.',proposed);
  assert.equal(result.args.outlet_id,jymt.id);
  assert.equal(result.args.month,2);
+ const change=createInvestigationScope('At that same outlet, use March instead.',{
+  ...fixture,history:async()=>({turns:[{state:'completed',prompt:'January 2026 at JYMT Kopitiam',evidence:{
+   capability:finance.id,requested_scope:financeArgs,outlet:jymt,
+  }}]}),
+ });
+ await assert.rejects(change.validate(finance,financeArgs),error=>
+  error.code==='scope_conflict'&&error.diagnostic.scope_conflict.expected.from==='2026-03-01');
+ assert.equal((await change.bind(finance,{...financeArgs,month:3})).args.month,3);
  assert(!fixture.calls.some(([rpc])=>rpc==='reporting_monthly_scope_financials'));
 });
 
