@@ -65,7 +65,7 @@ const finance={outlet:{id,scope:'outlet',outlet_count:1},period:{year:2026,month
  financials:{revenue:{amount:125,presence:'present'},purchase_based_cogs:{amount:null,presence:'missing'},
   net_profit:{amount:null,presence:'missing'}}};
 const leave={total_count:24,rows:[{id,status:'approved',start_date:'2026-11-01',reason:'DO_NOT_EXPOSE'}]};
-const plan={tasks:[{id,title:'Fixture task',status:'completed',review_feedback:'DO_NOT_EXPOSE'}]};
+const plan={tasks:[{id,title:'Fixture task',brand_name:'Fixture Brand',status:'completed',review_feedback:'DO_NOT_EXPOSE'}]};
 const sales=[{id,outlet_id:id,year:2026,month:11,amount:125,remark:'DO_NOT_EXPOSE'}];
 const outlets=[{id,name:'Fixture Corner',code:'FC',is_active:true},{id:otherId,name:'Different Outlet',code:'DO',is_active:true}];
 const assets=[
@@ -728,6 +728,7 @@ for(const [operation,question,args,check] of cases)test(`${operation}: evidence 
   },
  });
  if(operation==='read_asset_catalogue')assert.match(reply.reply,/15 unit/);
+ else if(operation==='read_marketing_plan')assert.match(reply.reply,/2026-11 · Fixture Brand · 1 creative task\n• Fixture task · Fixture Brand · Completed/);
  else assert.equal(reply.reply,'The authorized result is attached.');
  check(textEvidence);
  const persisted=[],writes=[];

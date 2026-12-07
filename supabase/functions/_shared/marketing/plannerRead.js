@@ -24,11 +24,11 @@ function formatPlanner(evidence,prompt=''){
   zh:{all:'全部获授权品牌',tasks:'项创作任务',awaiting_review:'项待制作审核',reviewable_by_me:'项您可审核的任务',assigned_to_me:'项分配给您的创作任务',blocked:'项受阻'},
   ms:{all:'Semua jenama yang dibenarkan',tasks:'tugasan kreatif',awaiting_review:'menunggu semakan produksi',reviewable_by_me:'layak untuk anda semak',assigned_to_me:'ditugaskan kepada anda untuk kerja kreatif',blocked:'tersekat'},
  }[language];
- const lines=[scope.month.slice(0,7)+' · '+(scope.brand||labels.all)+' · '+count+' '+labels[args.view]];
+ const lines=[scope.month.slice(0,7)+' · '+(scope.brand||labels.all)+' · '+count+' '+(language==='en'&&args.view==='tasks'&&count===1?'creative task':labels[args.view])];
  if(args.view==='awaiting_review')lines.push(review.blocked_awaiting_review+' '+labels.blocked);
  if(args.view==='reviewable_by_me'&&args.status==='all')
   lines.push(review.reviewable_awaiting+' '+labels.awaiting_review);
- for(const row of rows.slice(0,8))lines.push('• '+row.title+' · '+row.brand_name+' · '+statusLabels[language][row.status]+(row.blocked?' · '+labels.blocked:''));
+ for(const row of rows.slice(0,8))lines.push('• '+[row.title,row.brand_name,statusLabels[language][row.status],row.blocked&&labels.blocked].filter(Boolean).join(' · '));
  if(count>rows.length||rows.length>8)lines.push({en:'Showing '+Math.min(rows.length,8)+' from this page.',zh:'本页显示 '+Math.min(rows.length,8)+' 项。',ms:'Memaparkan '+Math.min(rows.length,8)+' daripada halaman ini.'}[language]);
  return lines.join('\n');
 }
