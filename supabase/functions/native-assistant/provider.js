@@ -434,7 +434,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
       }
       if(!evidence.not_business_evidence&&!evidence.no_evidence){
        const resultBytes=bytes(evidence);
-       if(evidenceBytes+resultBytes>(investigation?10800:14000))throw new AssistantError('business_result_limit',413);
+       if(evidenceBytes+resultBytes>32000)throw new AssistantError('business_result_limit',413);
        evidenceBytes+=resultBytes;
       }
      }
