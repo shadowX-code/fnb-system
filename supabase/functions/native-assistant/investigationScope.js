@@ -362,6 +362,10 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    if(windows.length!==1||windows[0].month||!fields.month)return true;
    return Boolean(operation.annualMode||fields.year&&fields.month.type.includes('null'));
   },
+  async singleWorkspaceScope(){
+   return !comparison.test(wording)&&explicitPeriods(wording,null,now).length<=1&&
+    namedBrands((await brandContext()).brands,wording).length<=1;
+  },
   async comparisonOutlets(){
    if(!/\b(?:both|each) (?:of (?:the |these )?)?(?:named |these |the )?(?:outlets|branches)\b|\bfor each outlet\b|两个门店|兩個門店|kedua-dua cawangan/iu.test(wording))
     return [];

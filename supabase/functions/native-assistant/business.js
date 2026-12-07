@@ -304,7 +304,10 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   voiceTools(){
    const allowed=permittedSources(indexed);
    const reads=queryOperations.filter(operation=>operation.kind==='READ'&&allowed.has(operation.id));
-   if(reads.length>0&&reads.length<=12)return reads.map(queryTool);
+   if(reads.length>0&&reads.length<=12){
+    const direct=reads.filter(operation=>!operation.workspaceMonthScope);
+    return direct.length===reads.length?direct.map(queryTool):[...direct.map(queryTool),...queryDiscoveryTools];
+   }
    // Keep common entity resolution immediately available. The same authorized
    // discovery and READ envelope cover the rest of a large catalogue.
    const directories=new Set(['read_outlet_directory','read_employee_directory','read_platform_brands','read_legal_entities']);

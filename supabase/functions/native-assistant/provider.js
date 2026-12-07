@@ -172,6 +172,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
  const partial=(reason,missingOutlets)=>partialInvestigationReply({confirmed,attempts,prompt:claim.prompt,business,reason,missingOutlets});
  const steps=new Map();
  const comparisonOutlets=investigation?await scopeContext.comparisonOutlets?.()||[]:[];
+ const completeWorkspace=investigation&&workspaceRead&&!workflow&&!asksForAnalysis(claim.prompt)&&
+  (depth==='quick'||depth==='standard')&&seed?.preferred_operation===workspaceRead.name;
  const openChecks=()=>investigation&&confirmed.length?business.supportingChecks?.(confirmed,claim.prompt,comparisonOutlets)||[]:[];
  const pendingSteps=()=>goal?.filter(step=>step.tool&&!steps.get(step.operation)?.settled)||[];
  // Rebuild a small working set on each decision. Historical provider calls,
@@ -490,11 +492,16 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
      ...businessValue,...(analysis?{verified_comparisons:analysis}:{}),...(investigation&&evidenceId?{evidence_id:evidenceId,status}:{}),
     })};
     onTrace(tool,args,evidence.error || (evidence.discovery_only?'discovery':'returned'),evidence.discovery_only?evidence.total_operations:undefined,evidence.validation,investigation?{purpose:decision?.purpose,based_on:decision?.based_on,evidence_id:evidenceId,elapsed_ms:Date.now()-stepStarted}:undefined);
-    const pageReply=confirmed.length===1&&confirmed[0]===evidence&&lastOutcome==='SUCCESS'
-     ?business.completeTextPage?.(evidence,plan):null;
-    if(pageReply&&pageReply.length<=3000&&!pageReply.includes(key)){
+    const singleResult=confirmed.length===1&&confirmed[0]===evidence&&lastOutcome==='SUCCESS';
+    const workspaceReply=singleResult&&completeWorkspace&&evidence.capability===workspaceRead.name&&
+     business.authoritativeSummary?.(evidence,claim.prompt)&&!openChecks().length&&
+     !unresolvedToolFailures(attempts,confirmed,business,claim.prompt).length&&await scopeContext.singleWorkspaceScope()
+      ?business.formatPartial?.(evidence.capability,evidence,claim.prompt):null;
+    const pageReply=singleResult?business.completeTextPage?.(evidence,plan):null;
+    const completeReply=workspaceReply||pageReply;
+    if(completeReply&&completeReply.length<=3000&&!completeReply.includes(key)){
      await metadata(null);
-     return {reply:pageReply,input_tokens:inputTokens,output_tokens:outputTokens,latency_ms:Date.now()-started};
+     return {reply:completeReply,input_tokens:inputTokens,output_tokens:outputTokens,latency_ms:Date.now()-started};
     }
     if(investigation)exchanges.splice(0,exchanges.length,calls[0],output);
     else exchanges.push(...data.output,output);

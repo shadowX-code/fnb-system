@@ -192,6 +192,38 @@ test('Planner review evidence separates queue, human eligibility, creative assig
  await assert.rejects(read('reviewable_by_me'),{code:'business_read_denied'});
  await assert.rejects(read('tasks',{brand_id:otherId}),{code:'business_read_denied'});
 });
+test('a complete simple Planner result stops Text investigation after one read, including true zero',async()=>{
+ for(const total of [0,1]){
+  const tasks=total?[{id,title:'Needs review',brand_name:'Fixture Brand',status:'in_review',blocked:false}]:[];
+  const {caller,calls}=source();
+  const rpc=caller.rpc;
+  caller.rpc=(name,args)=>{
+   if(name==='marketing_planner_read'){
+    calls.push([name,args]);
+    return {abortSignal:async()=>({data:{tasks}})};
+   }
+   return rpc(name,args);
+  };
+  const business=createBusinessDispatcher({caller,config,access,evidenceAccess:{fingerprint:async()=>id}});
+  let requests=0;
+  const snapshots=[];
+  const result=await generateText({kind:'turn',model:config.model,prompt:'Standard · Is there anything awaiting review in Content Planner for Fixture Brand this month?'},'fixture-secret',{
+   adaptive:true,business,history:async()=>({turns:[]}),onInvestigation:record=>snapshots.push(record),
+   transport:async(_,init)=>{
+    assert.equal(++requests,1,'Verified workflow evidence must not trigger repeated provider work.');
+    const body=JSON.parse(init.body);
+    assert(body.tools.some(tool=>tool.name==='read_marketing_plan'));
+    return response([functionCall('read_marketing_plan',{purpose:'baseline',
+     filters:{brand_name:'Fixture Brand',month:null,page:1,status:'all',view:'awaiting_review'}},'planner')]);
+   },
+  });
+  assert.match(result.reply,new RegExp(total+' awaiting production review'));
+  assert.equal(snapshots.at(-1).status,'complete');
+  assert.equal(snapshots.at(-1).steps[0].status,total?'verified':'verified_zero');
+  assert.equal(calls.filter(([name])=>name==='marketing_planner_read').length,1);
+ }
+});
+
 const response=output=>Response.json({status:'completed',output,usage:{input_tokens:100,output_tokens:10}});
 const functionCall=(name,args,call_id)=>({type:'function_call',name,call_id,arguments:JSON.stringify(args)});
 

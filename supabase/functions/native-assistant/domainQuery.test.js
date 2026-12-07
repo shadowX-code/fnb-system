@@ -115,6 +115,7 @@ test('Voice can find a named review workspace through the saved transcript after
    {turns:[{request_id:id,voice_input_available:true,prompt:input.text}]}:{config}};
  const lookup=()=>dispatch({action:'realtime_tool',provider:'openai',session_id:id,request_id:id,turn_id:id,
   operation:'find_business_queries',arguments:{search:'unmatched phrase',page:1}},deps);
+ assert.deepEqual(createBusinessDispatcher({config,access}).voiceTools().map(tool=>tool.name),['find_business_queries','run_business_query']);
  for(const prompt of ['可以帮我检查看目前在 marketing 那里有什么 content planning 是需要我 review 的吗？',input.text]){
   input.text=prompt;
   assert.equal((await dispatch(input,deps)).read_discovery_hint,planner);

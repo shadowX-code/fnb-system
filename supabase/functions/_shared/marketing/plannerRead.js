@@ -86,7 +86,8 @@ export const plannerRead=readContract({
     reviewable_awaiting:awaiting.filter(task=>canReviewPlannerTask(task,canApprove)).length,reviewable_production:reviewable.length,
     assigned_creative_work:assigned.length,caller_can_approve:canApprove,reviewer_assignment_available:false}};
  },
- authoritativeSummary:e=>e.total_matching===0&&e.aggregate_complete===true&&Boolean(e.planning_scope),
+ authoritativeSummary:e=>e.aggregate_complete===true&&Boolean(e.planning_scope)&&e.requested_scope?.page===1&&
+  Number.isSafeInteger(e.total_matching)&&e.total_matching===e.rows?.length&&e.total_matching<=8,
  format:formatPlanner,formatEvidence:formatPlanner,formatFollowUpAnswer:formatPlanner,
  interface:{fields:[...rowFields,'can_review_production','assigned_to_me'],semantics:{
   entities:['Content Planner','creative production task','Brand'],time:'Selected Malaysia planning month and unfinished work carried forward.',
