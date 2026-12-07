@@ -315,6 +315,9 @@ export const reportRead=readContract({
  project:data=>({...data,limitations:'Outlet P&L management EBITDA reflects purchase-based costs, not statutory net profit. For annual answers use recorded_months.management_ebitda to identify the months that support EBITDA. Revenue may be recorded in additional months. Preserve missing/partial source indicators. A comparison needs recorded values from both periods; missing data is not zero.'}),
  requiresQualification:(items,reply='')=>items.some(e=>e.annual_pnl||e.report?.financials?.net_profit)&&
   /\b(?:net profit|net income|statutory profit|untung bersih|keuntungan bersih)\b|净利润|淨利潤/iu.test(reply),
+ // The provider still selects the read. Narrate the source's exact period
+ // coverage on a direct single-outlet read to avoid conflating its measures.
+ authoritativeVoiceSummary:e=>Boolean(e.annual_pnl?.outlet?.id)&&e.requested_scope?.measure==='yearly_financials',
  authoritativeSummary:(e,prompt)=>e.requested_scope?.measure==='financials'&&e.report?.financial_completeness==='complete'&&
   !e.comparison_report&&/\b(?:trace|largest (?:cost|contribution)|(?:operating|management) earnings|what explains)\b/iu.test(prompt),
  formatEvidence(e,prompt=''){

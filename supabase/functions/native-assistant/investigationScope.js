@@ -217,6 +217,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
   const preceding=(await history?.())?.turns?.at(-1);
   return preceding?.scope_withheld||!preceding?.prompt?[]:explicitPeriods(preceding.prompt,null,now);
  };
+ const singleRequestScope=()=>!comparison.test(wording)&&!compoundCheck.test(wording)&&explicitPeriods(wording,null,now).length<=1;
  const outletRows=()=>outlets??=outletDirectory(caller,signal);
  const brandContext=()=>brands??=readBrandContext(caller,signal,{organizationNames:true});
  async function checkDirectoryIdentity(operation,args,text,currentEvidence){
@@ -370,9 +371,9 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    if(windows.length!==1||windows[0].month||!fields.month)return true;
    return Boolean(operation.annualMode||fields.year&&fields.month.type.includes('null'));
   },
+  singleRequestScope,
   async singleWorkspaceScope(){
-   return !comparison.test(wording)&&!compoundCheck.test(wording)&&explicitPeriods(wording,null,now).length<=1&&
-    namedBrands((await brandContext()).brands,wording).length<=1;
+   return singleRequestScope()&&namedBrands((await brandContext()).brands,wording).length<=1;
   },
   async comparisonOutlets(){
    if(!/\b(?:both|each) (?:of (?:the |these )?)?(?:named |these |the )?(?:outlets|branches)\b|\bfor each outlet\b|两个门店|兩個門店|kedua-dua cawangan/iu.test(wording))
