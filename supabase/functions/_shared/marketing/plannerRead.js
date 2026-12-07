@@ -36,7 +36,7 @@ const rowFields=['id','title','brand_name','status','content_type','due_date','r
 
 export const plannerRead=readContract({
  id:'read_marketing_plan',module_id:'marketing_planner',version:3,related_module_ids:['marketing_planning_insights'],
- label:'Content Planner creative tasks',permission:'marketing_planner.view',retainedPermissions:['marketing_workspace.access'],evidencePermissions:['marketing_planner.approve'],
+ label:'Content Planner creative tasks',resourceNames:['Content Planner'],permission:'marketing_planner.view',retainedPermissions:['marketing_workspace.access'],evidencePermissions:['marketing_planner.approve'],
  unsupportedEvidence:[{reason:'reviewer_assignment_not_recorded',terms:['reviewer assignment','reviewer assignments','assigned reviewer','designated reviewer','named reviewer','审核人指派','審核人指派','penugasan penyemak'],
   arguments:{view:'assigned_to_me_for_review',status:'all'}}],
  workspaceMonthScope:true,transcriptionTerms:['Content Planner'],scope:'Current human organization membership and authorized Brands',source:'/marketing/planner',

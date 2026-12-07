@@ -303,7 +303,7 @@ test('a calendar year offers compatible contracts before any single-month drill-
  const scope=f.business.turnScope(prompt);
  assert.equal(scope.permitsInitialRead(assistantQuery(purchases)),false);
  assert.equal(scope.permitsInitialRead(assistantQuery(purchaseYear)),true);
- assert.equal(scope.permitsInitialRead(assistantQuery(finance)),false);
+ assert.equal(scope.permitsInitialRead(assistantQuery(finance)),true);
  const options={prompt,adaptive:true,scopeContext:scope};
  await assert.rejects(f.business.execute(purchaseYear,{outlet_id:jymt.id,mode:'supplier_month',month:'2026-05-01'},undefined,options),{code:'scope_conflict'});
  const result=await f.business.execute(purchaseYear,{outlet_id:jymt.id,mode:'supplier_year',month:'2026-01-01'},undefined,options);

@@ -16,7 +16,7 @@ export function resourceProfile(op){
  const axes=list&&c.aggregates==='complete_filtered_scope'?[...new Set(declared.filter(field=>allowed.has(field)))]:[];
  const window=filters.from&&filters.to?'range':filters.month?.pattern?'month':filters.period?.pattern?'period':null;
  const measure=op.periodMeasure||(window&&c.aggregates==='complete_filtered_scope'&&list?'total_matching':null);
- return {axes,group_limit:op.groupWindow||20,period:window&&measure?{window,measure}:null,
+ return {axes,...op.yearlyPeriods?{calendar_scopes:['month','year','ytd']}:{},group_limit:op.groupWindow||20,period:window&&measure?{window,measure}:null,
   operations:[...new Set([...kinds,...axes.length?['group','rank']:[],...measure&&window?['period_comparison']:[],...op.knowledge?['retrieve_text']:[]])]};
 }
 

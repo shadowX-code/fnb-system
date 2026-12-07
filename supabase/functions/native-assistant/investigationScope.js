@@ -22,7 +22,8 @@ export const isScopeCorrection=prompt=>{
   (text.length<=180&&/^\s*[a-z][\s\p{Pd},.][a-z][\s\p{Pd},.]/iu.test(text)&&joinSpelledLetters(text)!==text);
 };
 const whole=(utterance,value)=>Boolean(value&&(' '+entityKey(utterance)+' ').includes(' '+entityKey(value)+' '));
-const unsupportedWindow=/\b(?:q[1-4]|quarter|weeks?|year to date|ytd)\b|季度|suku/iu;
+const unsupportedWindow=/\b(?:q[1-4]|quarter|weeks?)\b|季度|suku/iu;
+const ytd=/\b(?:year[- ]to[- ]date|ytd)\b|年初至今|setakat tahun ini/iu;
 const comparison=/\b(?:compar\w*|versus|vs|between|prior\s+and|current\s+and|bandingkan)\b|对比|對比|比较|比較/iu;
 
 // Convert date wording to business calendar coordinates. A lone month name
@@ -151,7 +152,7 @@ function previousScope(history,prompt,followContext=false){
   // Carry a prior window only through a continuous same-outlet follow-up.
   if(followContext&&i>0&&!periods.length&&!entries.some(evidencePeriod)&&outlet.length===1&&
     !brands.length&&!organizations.length&&isScopeFollowUp(turn.prompt)&&!scopeChange.test(turn.prompt)&&
-    !unsupportedWindow.test(turn.prompt)&&!explicitPeriods(turn.prompt,null,new Date()).length){
+    !unsupportedWindow.test(turn.prompt)&&!ytd.test(turn.prompt)&&!explicitPeriods(turn.prompt,null,new Date()).length){
    const prior=previousScope({turns:turns.slice(0,i)},prompt,true);
    if(prior?.periods.length===1&&prior.outlets.length===1&&prior.outlets[0].id===outlet[0].id&&
     !prior.brands.length&&!prior.organizations.length)periods=prior.periods;
@@ -276,7 +277,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
   const priorWindow=retained?.periods.length===1?retained.periods[0]:null;
   const windows=explicitPeriods(text,priorWindow,now);
   const fallback=malaysiaPeriod('month',now);
-  if(unsupportedWindow.test(text)||windows.some(value=>!value.month||value.date&&value.date!==value.from))throw new AssistantError('period_scope_required',409);
+  if(unsupportedWindow.test(text)||ytd.test(text)||windows.some(value=>!value.month||value.date&&value.date!==value.from))throw new AssistantError('period_scope_required',409);
   const window=windows.length===1?windows[0]:windows.length>1?windows.find(value=>value.from===args.month):
    priorWindow?.month&&/\b(?:same|that|previous|earlier) (?:month|period)\b|同一[个月份]|那[个月份]/iu.test(text)?priorWindow:
    period(fallback.year,Number(fallback.from.slice(5,7)));
@@ -346,7 +347,10 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    const proposed=requestPeriod(result,operation);
    const originalPeriods=correction?await priorRequestedPeriods():[];
    let expected=explicitPeriods(wording,originalPeriods.length===1?originalPeriods[0]:null,now);
+   if(!expected.length&&operation.yearlyPeriods&&ytd.test(wording))expected=[malaysiaPeriod('year',now)];
    if(!expected.length)expected=originalPeriods;
+   if(proposed&&operation.yearlyPeriods&&expected.length>1&&!expected.some(window=>window.from===proposed.from&&window.to===proposed.to))
+    throw new AssistantError('period_scope_required',409);
    if(proposed&&expected.length===1&&!expected[0].date)assertPeriod(proposed,expected[0]);
    if(proposed&&expected.length===2&&expected.every(row=>row.date)&&fields.from&&fields.to)
     assertPeriod(proposed,{from:expected[0].date,to:expected[1].date});
@@ -503,7 +507,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    }
    if(adaptive&&properties.operational_date&&!preset){
     const exact=explicit.filter(value=>value.date);
-    const today=!explicit.length&&!unsupportedWindow.test(text)&&/\b(?:today|current|upcoming|next (?:production )?run|hari ini|semasa)\b|今天|当前|即将/iu.test(text)?new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(now):null;
+    const today=!explicit.length&&!unsupportedWindow.test(text)&&!ytd.test(text)&&/\b(?:today|current|upcoming|next (?:production )?run|hari ini|semasa)\b|今天|当前|即将/iu.test(text)?new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(now):null;
     const date=exact.length===1?exact[0].date:today;
     if(!date)throw new AssistantError('period_scope_required',409);
     result.operational_date=date;
@@ -521,7 +525,7 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
    }
    if(!preset&&operation.acceptsPeriod?.(result)!==false&&(needsPeriod(properties,result)||explicit.length&&['year','month','from','to'].some(key=>properties[key])||
     properties.from&&properties.to&&follow&&onePeriod)){
-    if(unsupportedWindow.test(text)&&!explicit.some(row=>row.date))throw new AssistantError('period_scope_required',409);
+    if((unsupportedWindow.test(text)||!operation.yearlyPeriods&&ytd.test(text))&&!explicit.some(row=>row.date))throw new AssistantError('period_scope_required',409);
     const explicitMonths=explicit.filter(row=>row.month);
     let dateRange=explicit.filter(row=>row.date);
     if(adaptive&&dateRange.length===4&&explicit.length===4&&properties.from&&properties.to&&comparison.test(text)){
@@ -535,13 +539,14 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
      /\b(?:current|latest|most recent|monthly|by month|each month)\b|按月|逐月|bulanan/iu.test(text);
     const recent=adaptive&&!explicit.length&&!follow&&/\b(?:recent|recently|most recent)\b|近期|最近|terkini/iu.test(text);
     const latest=recent?malaysiaPeriod('previous_month',now):null;
-    const available=explicit.length?explicit:correction?originalPeriods:latest?[{...latest,month:Number(latest.from.slice(5,7)),basis:'last completed calendar month'}]:inferredCurrentYear?[malaysiaPeriod('year',now)]:scope?.periods||[];
+    const available=explicit.length?explicit:operation.yearlyPeriods&&ytd.test(text)?[malaysiaPeriod('year',now)]:correction?originalPeriods:latest?[{...latest,month:Number(latest.from.slice(5,7)),basis:'last completed calendar month'}]:inferredCurrentYear?[malaysiaPeriod('year',now)]:scope?.periods||[];
     let selected=available.length===1?available[0]:null;
     if(adaptive&&explicitMonths.length===2&&!dateRange.length&&!properties.compare_month){
      selected=explicitMonths.find(p=>result.month===p.from||result.month===p.month&&result.year===p.year||
       result.from===p.from&&result.to===p.to)||null;
     }
-    if(adaptive&&selected&&!selected.month&&properties.month&&!String(result.mode||'').endsWith('_year'))
+    if(operation.yearlyPeriods&&available.length>1&&available.every(window=>!window.month))selected=available.find(window=>window.year===result.year)||null;
+    if(adaptive&&selected&&!selected.month&&!operation.yearlyPeriods&&properties.month&&!String(result.mode||'').endsWith('_year'))
      selected=verifiedDrilldown(result,selected,currentEvidence,result.outlet_id)||selected;
     if(dateRange.length>2||dateRange.length&&(!properties.from||!properties.to)&&dateRange.length>1)
      throw new AssistantError('period_scope_required',409);
@@ -560,8 +565,8 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
     }else if(selected){
      if(properties.year)result.year=selected.year;
      if(monthly){
-      if(!selected.month)throw new AssistantError('period_scope_required',409);
-      result.month=selected.month;
+      if(!selected.month&&!operation.yearlyPeriods)throw new AssistantError('period_scope_required',409);
+      result.month=selected.month??null;
       if(properties.compare_month){
        const comparison=operation.relativeComparison?.(result,text,selected);
        result.compare_month=comparison?.month??null;

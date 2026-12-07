@@ -6,6 +6,7 @@ import {verifyClosingCoverage} from '../restaurant/closingValuation.js';
 import {matchSemanticTopic} from '../assistant/semanticDiscovery.js';
 import {actualCogsEvidence,financeAnalyses,purchaseRatioEvidence} from './reportSemantics.js';
 import {invalidArgument,readContract,uuid} from '../assistant/readContract.js';
+import {formatYearlyOutletReporting,readYearlyOutletReporting,yearlyReportingRpc} from './yearlyOutletReporting.js';
 
 const year={type:'number',minimum:2000,maximum:2100};
 const month={type:'number',minimum:1,maximum:12};
@@ -15,6 +16,7 @@ const financialMeasures={revenue:'Operational revenue',purchase_based_cogs:'Purc
  opex:'Reported operating expenses',net_profit:'Operational management EBITDA'};
 const reportMonth=report=>report.period.year+'-'+String(report.period.month).padStart(2,'0');
 const metricModes=['purchase_ratio','inventory_adjusted_cogs'];
+const yearlyModes=['yearly_financials','yearly_outlet_review'];
 const selectedMeasure=prompt=>{
  const modes=metricModes.map(mode=>[mode,matchSemanticTopic(prompt,financeAnalyses[mode].terms)]).filter(([,score])=>score);
  // An explicit request for the two measures may use both. A mere mention
@@ -85,6 +87,7 @@ function formatMetricEvidence(e,prompt=''){
 
 export const reportRead=readContract({
  answerAmounts(e){
+  if(e.annual_pnl)return [...Object.values(e.annual_pnl.totals),...(e.annual_pnl.rank?.outlets||[]).map(row=>row.ebitda)].filter(Number.isFinite);
   if(e.cost_trend)return e.cost_trend.months.flatMap(m=>[m.purchase_based_cogs,m.recorded_opex]).filter(Number.isFinite);
   if(e.closing_stock)return [e.closing_stock,e.comparison_closing_stock].filter(o=>o?.status==='complete').map(o=>o.amount);
   const amounts=[e.report,e.comparison_report,...e.by_outlet||[]].filter(row=>row?.financials).flatMap(report=>
@@ -187,8 +190,9 @@ export const reportRead=readContract({
  },
  id:'read_operational_financials',module_id:'finance_overview',version:3,
  related_module_ids:['finance_statements','finance_analysis','finance_costs','dashboard','outlet-pnl','sp-dashboard'],
- label:'Operational monthly financials',permission:'reports.view',scope:'Canonical Reporting authorized outlets, MYR',source:'/finance/overview',
- discoveryTerms:['profitability','profitable','earnings','profit','EBITDA','revenue','financial performance','financials'],
+ label:'Operational financials',resourceNames:['Operational monthly financials','Outlet P&L','Outlet Profit and Loss','门店 P&L','门店的 P&L','門店 P&L','門店的 P&L','门店损益','門店損益','Penyata Untung Rugi Cawangan'],
+ yearlyPeriods:true,transcriptionTerms:['Outlet P&L','EBITDA'],permission:'reports.view',scope:'Canonical Reporting authorized outlets, MYR',source:'/finance/overview',
+ discoveryTerms:['profitability','profitable','earnings','profit','EBITDA','revenue','盈利','亏损','虧損','最赚钱','最賺錢','赚最多','賺最多','亏最多','虧最多','financial performance','financials'],
  discoveryPhrases:['monthly financials','operational financials','operational revenue','outlet profitability','compare profitability','profitability','outlet operating profit','margin gap','operational EBITDA','management EBITDA','management profit','inventory-adjusted COGS','closing stock','closing stock valuation','published closing stock','monthly revenue','operational cost trend','monthly purchase-based COGS and OPEX','trend kos operasi','运营成本趋势','營運成本趨勢','published closing stock value','month-end stock valuation','nilai stok penutup','月末库存估值','hasil bulanan','laporan kewangan bulanan','月度营收','月度營收','月度财务','月度財務'],
  queryIntent:prompt=>closingRequest(prompt)?'closing_stock':costTrendIntent(prompt),
  ownsMeasureList:ownsCostMeasureList,
@@ -214,11 +218,17 @@ export const reportRead=readContract({
   return measure?{...args,measure}:args;
  },
  description:'Read monthly operational revenue, purchase-based costs, recorded operating expenses and management EBITDA. A current month and an earlier comparison month at one outlet also return its Finance performance zone, cost movements and reconciled EBITDA driver contributions when supported. Driver arithmetic does not establish business causation. Set both compare_year and compare_month for a different period at one named outlet, or set both to null for a single report. Use a null outlet only for a single monthly report over the authorized Reporting scope. Preserve unavailable or incomplete values. This is purchase-based COGS. The published closing stock mode supplies separate inventory evidence; the inventory_adjusted_cogs mode checks prerequisites without manufacturing an unsupported Actual COGS value. No statutory or cash metrics.',
- properties:{outlet_id:{...uuid,nullable:true},year,month,compare_year:{...year,nullable:true},compare_month:{...month,nullable:true},
-  measure:{type:'string',enum:['financials','outlet_review','closing_stock',...metricModes,...Object.keys(costWindows)],description:'Use outlet_review with null outlet for cross-outlet performance, financials for one outlet or aggregate. Use cost_trend_6m or cost_trend_12m for one named outlet and consecutive calendar months ending at year/month. Returns purchase-based COGS and recorded OPEX in MYR; missing values and unclassified labour stay unavailable. Set both comparisons to null. Use closing_stock for published valuation and item coverage, purchase_ratio for recorded purchases divided by net Revenue, inventory_adjusted_cogs to verify same-outlet opening/closing publications and distinct purchase-based evidence, and financials for operational EBITDA.'}},
+ properties:{outlet_id:{...uuid,nullable:true},year,month:{...month,nullable:true,description:'Calendar month. Use null with yearly_financials or yearly_outlet_review for canonical annual/YTD results.'},compare_year:{...year,nullable:true},compare_month:{...month,nullable:true},
+  measure:{type:'string',enum:['financials','outlet_review',...yearlyModes,'closing_stock',...metricModes,...Object.keys(costWindows)],description:'For Outlet P&L by year or YTD, set month and comparisons to null. Use yearly_financials for totals and recorded-month coverage, or yearly_outlet_review with a null outlet for the authorized cross-outlet EBITDA ranking. Compare outlets only within identical month coverage. Use outlet_review with null outlet for cross-outlet performance, financials for one outlet or aggregate. Use cost_trend_6m or cost_trend_12m for one named outlet and consecutive calendar months ending at year/month. Returns purchase-based COGS and recorded OPEX in MYR; missing values and unclassified labour stay unavailable. Set both comparisons to null. Use closing_stock for published valuation and item coverage, purchase_ratio for recorded purchases divided by net Revenue, inventory_adjusted_cogs to verify same-outlet opening/closing publications and distinct purchase-based evidence, and financials for operational EBITDA.'}},
  normalizeArguments:args=>args&&typeof args==='object'&&!Array.isArray(args)
   ?{measure:'financials',compare_year:null,compare_month:null,...args}:args,
  check(args){
+  if(yearlyModes.includes(args.measure)){
+   if(args.month!==null||args.compare_year!==null||args.compare_month!==null)invalidArgument('yearly_report_requires_year_only','month');
+   if(args.measure==='yearly_outlet_review'&&args.outlet_id)invalidArgument('yearly_ranking_requires_population','outlet_id');
+   return;
+  }
+  if(args.month===null)invalidArgument('monthly_report_requires_month','month');
   if(args.measure==='outlet_review'&&(args.outlet_id||args.compare_year!==null||args.compare_month!==null))invalidArgument('single_month_population_required','measure');
   if(args.measure==='inventory_adjusted_cogs'&&!args.outlet_id)invalidArgument('metric_requires_outlet','outlet_id');
   if(args.measure==='inventory_adjusted_cogs'&&args.year===year.minimum&&args.month===1)invalidArgument('unsupported_value','year');
@@ -235,6 +245,7 @@ export const reportRead=readContract({
  },
  rpc,arguments:a=>argsFor(a.outlet_id,a.year,a.month),
  async load(caller,a,signal){
+  if(yearlyModes.includes(a.measure))return readYearlyOutletReporting(caller,a,signal);
   async function read(y,m,readSignal=signal,outletId=a.outlet_id){
    let result;
    try{result=await caller.rpc(rpc,argsFor(outletId,y,m)).abortSignal(readSignal);}
@@ -298,12 +309,13 @@ export const reportRead=readContract({
   }
   throw new AssistantError('business_result_limit',413);
  },
- project:data=>({...data,limitations:'net_profit means management EBITDA, not net profit. Preserve missing/partial source indicators. A comparison needs recorded values from both periods; missing data is not zero.'}),
- requiresQualification:(items,reply='')=>items.some(e=>e.report?.financials?.net_profit)&&
+ project:data=>({...data,limitations:'Outlet P&L management EBITDA reflects purchase-based costs, not statutory net profit. Preserve missing/partial source indicators. A comparison needs recorded values from both periods; missing data is not zero.'}),
+ requiresQualification:(items,reply='')=>items.some(e=>e.annual_pnl||e.report?.financials?.net_profit)&&
   /\b(?:net profit|net income|statutory profit|untung bersih|keuntungan bersih)\b|净利润|淨利潤/iu.test(reply),
  authoritativeSummary:(e,prompt)=>e.requested_scope?.measure==='financials'&&e.report?.financial_completeness==='complete'&&
   !e.comparison_report&&/\b(?:trace|largest (?:cost|contribution)|(?:operating|management) earnings|what explains)\b/iu.test(prompt),
  formatEvidence(e,prompt=''){
+  if(e.annual_pnl)return formatYearlyOutletReporting(e,prompt);
   if(e.outlet_coverage)return reviewSummary(e,prompt);
   if(e.metric_evidence)return formatMetricEvidence(e,prompt);
   if(!e.report)return null;
@@ -336,6 +348,7 @@ export const reportRead=readContract({
   }).join('\n')+(cannotCompare?' '+caveat:'');
  },
  format(e,prompt='',options={}){
+  if(e.annual_pnl)return formatYearlyOutletReporting(e,prompt);
   if(e.outlet_coverage)return reviewSummary(e,prompt);
   if(e.metric_evidence)return formatMetricEvidence(e,prompt);
   if(e.cost_trend)return formatCostTrend(e.cost_trend,prompt,options);
@@ -352,7 +365,7 @@ export const reportRead=readContract({
   }).join('\n');
  },
  interface:{semantics:{
-  entities:['monthly operational report','outlet'],time:'Selected Reporting calendar month; compare the same outlet across explicit months.',
+  entities:['operational report','Outlet P&L','outlet'],time:'Canonical calendar month or January–December reporting year. Annual/YTD metrics show their recorded Malaysia calendar months.',
   relationships:['Reporting aggregates the Restaurant sales, purchase and expense authorities within the reporting scope.'],
   metrics:{
    purchase_ratio:{field:'metric_evidence[].value',unit:'percent',definition:'Monthly recorded purchases as a share of net operational Revenue.',analysis:financeAnalyses.purchase_ratio},
@@ -366,8 +379,10 @@ export const reportRead=readContract({
    ebitda_margin:{field:'analysis.ebitda_margin_percent',unit:'percent',definition:'Operational EBITDA as a share of complete positive current revenue.',analysis:financeAnalyses.ebitda_margin},
    opex_change:{field:'analysis.recorded_opex_change_myr',unit:'MYR',definition:'Current minus comparison recorded operating expense when both amounts are complete.'},
    purchase_cost_change:{field:'analysis.purchase_based_cogs_change_myr',unit:'MYR',definition:'Current minus comparison posted purchase-based cost when both amounts are complete.'},
+   annual_management_ebitda:{field:'annual_pnl.totals.netProfit',unit:'MYR',definition:'Outlet P&L management EBITDA summed only over months with all three financial inputs. Coverage is retained per metric.'},
+   annual_outlet_ranking:{field:'annual_pnl.rank.cohorts',unit:'MYR',definition:'Highest and lowest management EBITDA within authorized outlets with identical recorded-month coverage. Missing outlets are excluded and counted.'},
    monthly_cost_history:{field:'cost_trend.months',unit:'MYR',definition:'Six or twelve consecutive months of operational purchase-based COGS and recorded OPEX ending at the selected month for one authorized outlet. Missing source figures remain gaps. Labour is not separately classified.'},
-  }},queryKinds:['summary','period_comparison'],authority:rpc,fields:['report','by_outlet','outlet_coverage','period_complete','comparison_report','closing_stock','comparison_closing_stock','analysis','analysis_limitation','cost_trend','metric_evidence','metric_comparison_error','limitations'],
-  aggregates:'source_reported',pagination:'At most 24 authorized monthly outlet reports, active first, for outlet_review. One or two explicit monthly reports, or a complete 6/12-month operational cost window for one outlet. Each measure keeps its own missing flags.',
+  }},queryKinds:['summary','rank','period_comparison'],authority:rpc+' and '+yearlyReportingRpc,fields:['annual_pnl','report','by_outlet','outlet_coverage','period_complete','comparison_report','closing_stock','comparison_closing_stock','analysis','analysis_limitation','cost_trend','metric_evidence','metric_comparison_error','limitations'],
+  aggregates:'source_reported',pagination:'At most 24 authorized outlets for either ranking. Annual financials use canonical Outlet P&L recorded-month coverage. One or two explicit monthly reports, or a complete 6/12-month operational cost window for one outlet. Each measure keeps its own missing flags.',
   unavailable:'Source incompleteness stays unavailable. No audit, statutory or cash-balance authority.'},
 });

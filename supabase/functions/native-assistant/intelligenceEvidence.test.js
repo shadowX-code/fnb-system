@@ -4,6 +4,8 @@ import {formatMonetaryComparisons,operationalAnalysis,verifiedAnswerAmounts,veri
 import {compareOperationalReports} from '../_shared/finance/operationalComparison.js';
 import {assistantQuery} from './business.js';
 import {generateText} from './provider.js';
+import {readYearlyOutletReporting} from '../_shared/finance/yearlyOutletReporting.js';
+import {evidenceStatus} from './investigationEvidence.js';
 
 const operation=assistantQuery('read_factory_finished_goods');
 const args={mode:'list',page:2};
@@ -124,4 +126,35 @@ test('Finance comparisons retain source classifications, unavailable operands an
  const jan=expenseMonth('2026-01-01',1000),feb=expenseMonth('2026-02-01',600);
  const partial={...expenseMonth(null,1600),period_complete:false};
  assert.deepEqual(verifiedAnswerAmounts('Expenses changed by RM400.',[jan,feb,partial],assistantQuery).coveredEvidence,[jan,feb]);
+});
+
+test('annual Outlet P&L uses authorized page evidence, keeps zero distinct and ranks equivalent coverage only',async()=>{
+ const values={a:[10,null],b:[0,null],c:[100,25]};
+ const members=Object.keys(values).map(id=>({id,name:id.toUpperCase(),is_active:true}));
+ const caller={
+  from(){return {select(){return this;},order(){return this;},limit(){return this;},abortSignal:async()=>({data:members})};},
+  rpc(name,{p_outlet_id:id,p_year:year}){
+   assert.equal(name,'reporting_yearly_scope_financials');
+   const outlet={id,name:id?.toUpperCase()||'All Outlets',scope:id?'outlet':'all',outlet_count:id?1:3};
+   const months=Array.from({length:12},(_,i)=>{
+    const amount=values[id]?.[i]??null;
+    const metric={presence:amount===null?'missing':'present',amount};
+    return {outlet,period:{year,month:i+1},financial_completeness:amount===null?'incomplete':'complete',
+     financials:{revenue:metric,purchase_based_cogs:{...metric,amount:amount===null?null:0},opex:{...metric,amount:amount===null?null:0},net_profit:metric}};
+   });
+   return {abortSignal:async()=>({data:{outlet,year,months}})};
+  },
+ };
+ const now=new Date('2026-01-31T17:00:00Z');
+ const r=await readYearlyOutletReporting(caller,{outlet_id:null,year:2026,measure:'yearly_outlet_review'},undefined,now);
+ assert.equal(r.annual_pnl.elapsed_months,2);
+ assert.equal(r.annual_pnl.rank.comparable_all,false);
+ assert.equal(r.annual_pnl.rank.cohorts[0].lowest,0);
+ assert.deepEqual(r.annual_pnl.rank.cohorts[0].lowest_outlets,['B']);
+ assert.deepEqual(r.annual_pnl.rank.cohorts[0].months,[1]);
+ assert.equal(r.annual_pnl.rank.cohorts[1].highest,125);
+ assert.equal(evidenceStatus(r),'partial_coverage');
+ const zero=await readYearlyOutletReporting(caller,{outlet_id:'b',year:2026,measure:'yearly_financials'},undefined,now);
+ assert.equal(zero.annual_pnl.totals.netProfit,0);
+ assert.deepEqual(zero.annual_pnl.recorded_months.netProfit,[1]);
 });

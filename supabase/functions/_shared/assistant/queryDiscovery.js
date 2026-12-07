@@ -1,6 +1,6 @@
 import {AssistantError} from '../assistantError.js';
 import {businessSemanticEntry} from './moduleInterface.js';
-import {discoverSemanticTopics} from './semanticDiscovery.js';
+import {discoverSemanticTopics,matchSemanticTopic} from './semanticDiscovery.js';
 // Transport envelopes over the existing dispatcher, never a second registry or authority.
 export const queryDiscoveryTools=[
  {type:'function',name:'find_business_queries',description:'Find the authorized operation for a FeedX business question. Search with the current user request or a short business resource. Distinguish Master Inventory item types, asset balances, stock movements, Factory raw materials and finished goods. Finds on-demand metric definitions, source relationships and prerequisites when the search matches. Starts authorized discovery. A fully scoped Voice request may return verified business evidence directly. When discovery_only is present, the result contains schemas, not records.',strict:true,parameters:{type:'object',properties:{search:{type:'string',maxLength:240},page:{type:'integer',minimum:1,maximum:20}},required:['search','page'],additionalProperties:false}},
@@ -20,6 +20,14 @@ export function queryEnvelopeArguments(id,a){
  let args;try{args=JSON.parse(a.arguments_json);}catch{}
  return {operation:a.operation,args};
 }
+// Treat spoken initialisms and the matching written resource name alike.
+function resourceWording(value){
+ return String(value||'').normalize('NFKC').replace(/\b([a-z])\s*(?:&|\band\b)\s*([a-z])\b/giu,'$1 $2');
+}
+export function declaredReadName(operation,search){
+ return matchSemanticTopic(resourceWording(search),[operation.label,...operation.resourceNames||[]]
+  .filter(name=>typeof name==='string'&&name.trim()).map(resourceWording));
+}
 function rankQueries(operations,search,competing=excludeCompetingQueries(operations,search)){
  const query=discoveryWords(search);
  const identifier=/^(?:read|prepare)_[a-z0-9_]+$/i.test(search);
@@ -32,23 +40,27 @@ function rankQueries(operations,search,competing=excludeCompetingQueries(operati
   const section=entry.source?.split('/')[1];
   const workspace={people:'HR',inventory:'Restaurant','sales-purchase':'Restaurant'}[section] || section;
   const identity=discoveryWords([entry.operation,entry.owner,entry.label,workspace].join(' '));
+  const declared=declaredReadName(operation,search);
   const explicitResource=matchesResource(operation,query,search)||operation.queryIntent?.(search);
   // Match complete owner-declared business names inside a sentence. A word like
   // "employee" or "amount" alone cannot bind an unrelated question to a source.
   const named=[entry.label,...(entry.semantics?.entities||[])].some(name=>matchesPhrase(name,query,search))
    || (entry.query?.measures||[]).some(name=>includesMetricName(search,name));
   const exactTerms=query.length>0&&query.every(word=>identity.includes(word));
-  if(!explicitResource&&!exactTerms&&!named)return [];
+  const metricMatch=Object.entries(entry.semantics?.metrics||{}).some(([key,metric])=>
+   matchSemanticTopic(resourceWording(search),[key.replaceAll('_',' '),...(metric.analysis?.terms||[])])>0);
+  if(!declared&&!explicitResource&&!exactTerms&&!named&&!metricMatch)return [];
   const label=discoveryWords(entry.label);
   const modules=discoveryWords(entry.owner);
   const supportedRank=ranking&&entry.query?.dimensions?.includes('rank');
   const ownerCount=counting&&entry.query?.dimensions?.includes('count')&&exactTerms&&
    query.every(word=>modules.includes(word))&&modules.every(word=>query.includes(word));
-  return [{operation,entry,strong:Boolean(explicitResource||named||ownerCount),exact:entry.label.toLowerCase()===search.toLowerCase(),
-   score:(exactTerms?30:0)+(explicitResource?12:0)+(named?5:0)+(ownerCount?8:0)+(supportedRank?100:0)+query.filter(word=>modules.includes(word)).length*2+query.filter(word=>label.includes(word)).length}];
+  return [{operation,entry,strong:Boolean(declared||explicitResource||named||ownerCount||metricMatch),declared,exact:Boolean(declared)&&[entry.label,...operation.resourceNames||[]].some(name=>resourceWording(name).toLowerCase()===resourceWording(search).toLowerCase()),
+   score:(declared?150+Math.min(declared,80):0)+(metricMatch?8:0)+(exactTerms?30:0)+(explicitResource?12:0)+(named?5:0)+(ownerCount?8:0)+(supportedRank?100:0)+query.filter(word=>modules.includes(word)).length*2+query.filter(word=>label.includes(word)).length}];
  }).sort((a,b)=>b.score-a.score);
  const exact=matches.filter(row=>row.exact);
- const strong=exact.length?exact:matches.filter(row=>row.strong);
+ const named=matches.filter(row=>row.declared);
+ const strong=exact.length?exact:named.length?named:matches.filter(row=>row.strong);
  const preferred=strong.length===1?strong[0].operation.id:null;
  return {matches,preferred};
 }
@@ -70,6 +82,10 @@ export function discoverQueries(operations,capabilities,args){
  const avoiding=excludeCompetingQueries(operations,search);
  const authorized=operations.filter(op=>available.has(op.id)&&op.knowledge);
  const {matches,preferred}=rankQueries(operations.filter(op=>available.has(op.id)),search,avoiding);
+ const denied=operations.filter(op=>op.kind==='READ'&&declaredReadName(op,search)&&capabilities.some(c=>c.id===op.id&&c.availability==='denied'));
+ if(!matches.length&&denied.length===1)return {discovery_only:true,not_business_evidence:true,requested_query_unavailable:true,
+  error:'business_read_denied',total_operations:0,page:args.page,has_more:false,preferred_operation:null,operations:[],
+  next_step:{kind:'report_unavailable'},instruction:'Current access does not allow the named source. No records were read. Do not substitute another source.'};
  // Discovery only. Authority and publication wording never select or run a read by themselves.
  if(!/^(?:read|prepare)_/i.test(search)){
   const terms=discoveryWords(search);
@@ -92,13 +108,14 @@ export function discoverQueries(operations,capabilities,args){
  if(order.length)matches.sort((a,b)=>rank(a.operation.id)-rank(b.operation.id));
  const start=(args.page-1)*8;
  const entries=matches.slice(start,start+8).map(({operation,entry})=>{
-  const result={operation:entry.operation,module:entry.owner,kind:entry.kind,description:entry.description,
-   parameters:operation.tool.parameters,queries:entry.query,scope:entry.scope};
+  const result={operation:entry.operation,module:entry.owner,label:entry.label,kind:entry.kind,description:entry.description,
+   parameters:operation.tool.parameters,queries:entry.query,scope:entry.scope,source:entry.source,authority:entry.authority,
+   aggregate_scope:entry.aggregate_scope,limitations:entry.unavailable};
   if(operation.knowledge)result.source_type=entry.source_type;
-  if(entry.semantics&&entry.operation===preferred){
+  if(entry.semantics&&(entry.operation===preferred||entry.operation===order[0])){
    // The legacy summary must not expose dependency IDs from raw domain metadata.
    const {analysis_relationships,metrics,...summary}=entry.semantics;
-   result.semantics={...summary,metrics:Object.fromEntries(Object.entries(metrics).map(([name,{analysis,...metric}])=>[name,metric]))};
+   result.semantics={...summary,metrics:Object.fromEntries(Object.entries(metrics||{}).map(([name,{analysis,...metric}])=>[name,metric]))};
   }
   return result;
  });
@@ -129,7 +146,7 @@ function includesMetricName(search,name){
 
 function matchesResource(operation,query,search){
  return (operation.discoveryPhrases||[]).some(phrase=>matchesPhrase(phrase,query,search))||
-  (operation.discoveryTerms||[]).some(term=>includesMetricName(search,term));
+  matchSemanticTopic(resourceWording(search),(operation.discoveryTerms||[]).map(resourceWording))>0;
 }
 
 export function excludeCompetingQueries(operations,prompt){

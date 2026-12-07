@@ -88,6 +88,25 @@ test('discovery selects a unique owner-declared measure and preserves ambiguity,
   assert(!disabled.operations.some(row=>row.operation==='read_operational_financials'));
  }
 });
+test('spoken resource names and multilingual business measures discover the same authorized Reporting owner',async()=>{
+ const operation='read_operational_financials';
+ const config={enabled:true,capability_connections:{[operation]:true}};
+ const access={permissions:{'reports.view':true}};
+ const b=createBusinessDispatcher({config,access});
+ for(const search of ['Well, can’t outlet P and L.','你查不到门店的 P&L 吗？','今年哪一个门店最赚钱？']){
+  const found=await b.execute('find_business_queries',{search,page:1});
+  assert.equal(found.preferred_operation,operation);
+  assert.equal(found.operations[0].authority.includes('reporting_yearly_scope_financials'),true);
+  assert(found.operations[0].parameters.properties.measure.enum.includes('yearly_outlet_review'));
+  assert(found.operations[0].semantics.metrics.annual_management_ebitda);
+ }
+ access.permissions['reports.view']=false;
+ const denied=createBusinessDispatcher({config,access});
+ const result=await denied.execute('find_business_queries',{search:'Outlet P and L',page:1},{},{withOutcome:true});
+ assert.equal(result.error,'business_read_denied');
+ assert.deepEqual(result.operations,[]);
+ assert.equal(result.authorized_resources,undefined);
+});
 test('Voice discovery follows the model search, exposes only authorized READs and never executes them',async()=>{
  const id='96b39786-ae76-499c-a93a-9ba2374acbd3';
  const annual='read_purchase_comparison',monthly='read_purchase_records';

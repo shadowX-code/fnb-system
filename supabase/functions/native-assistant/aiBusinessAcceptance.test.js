@@ -40,6 +40,7 @@ for(const op of reads)test(`${op.id}: discovery, argument fencing, AI policy and
  assert(byBusinessLabel.operations.some(row=>row.operation===op.id),'The documented business label must surface its operation');
  const args=argsFor(op);
  if(op.id==='read_operating_expenses')args.year=2026;
+ if(op.id==='read_operational_financials')args.month=11;
  op.validate(args);
  const noSource=()=>assert.fail('Denied read reached a domain source');
  const gated=createBusinessDispatcher({config,access,loadConfig:async()=>({...config,capability_connections:{}}),

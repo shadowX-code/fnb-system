@@ -23,6 +23,7 @@ test('every new READ validates exact bounded arguments and rejects arbitrary que
  for(const o of operations.filter(o=>o.properties)){
   const a=args(o);
   if(o.id==='read_operating_expenses')a.year=2026;
+  if(o.id==='read_operational_financials')a.month=11;
   const valid=o.validate(a);
   assert.throws(()=>o.validate({...a,table:'employees'}));
   if(o.arguments)o.arguments(valid);

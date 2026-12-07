@@ -2,7 +2,7 @@ import {formatGroups,groupRecords,periodDeltas,requestedGrouping,resourceProfile
 import {discoverSemanticTopics,semanticTopics,matchSemanticTopic} from '../_shared/assistant/semanticDiscovery.js';
 import {companyScope,createInvestigationScope,scopeConflict} from './investigationScope.js';
 import {resumeScopedTask} from './taskResume.js';
-import {queryDiscoveryTools,isQueryEnvelope,queryEnvelopeArguments,discoverQueries,excludeCompetingQueries,identifyReadOwner,namedReadSources} from '../_shared/assistant/queryDiscovery.js';
+import {queryDiscoveryTools,isQueryEnvelope,queryEnvelopeArguments,discoverQueries,excludeCompetingQueries,identifyReadOwner,namedReadSources,declaredReadName} from '../_shared/assistant/queryDiscovery.js';
 import {employeeDirectoryRead,resolveDirectoryEmployee} from '../_shared/people/employeeDirectoryRead.js';
 import {restaurantGapReads} from '../_shared/restaurant/gapReads.js';
 import {financeGapReads} from '../_shared/finance/gapReads.js';
@@ -139,7 +139,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    const op=assistantQuery(row.operation);
    return {...row,resource:resourceProfile(op)};
   });
-  if(!result.operations.length&&params.page===1)result.authorized_resources=ops.filter(op=>op.kind==='READ'&&allowed.has(op.id)).map(op=>op.id);
+  if(!result.operations.length&&!result.requested_query_unavailable&&params.page===1)result.authorized_resources=ops.filter(op=>op.kind==='READ'&&allowed.has(op.id)).map(op=>op.id);
   // Exact lookups describe the owner, including optional, permitted paths.
   const exact=ops.find(op=>op.id===params.search&&op.kind==='READ'&&allowed.has(op.id));
   if(exact){
@@ -150,8 +150,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   return result;
  }
  const policyBlockedResource=(prompt,current=config)=>{
-  const phrase=' '+entityKey(prompt)+' ';
-  const named=queryOperations.filter(op=>op.kind==='READ'&&op.label&&phrase.includes(' '+entityKey(op.label)+' '));
+  const named=queryOperations.filter(op=>op.kind==='READ'&&declaredReadName(op,prompt));
   if(named.length!==1)return null;
   const [owner]=named;
   return owner.authorized(access||{})&&(owner.retainedPermissions||[]).every(p=>access?.permissions?.[p]===true)&&
@@ -464,7 +463,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
      const knownSearch=typeof prompt==='string'&&prompt.trim()?prompt.trim().slice(0,240):null;
      const discover=adaptive?resources:discoveryRows;
      const toolResult=discover(candidates,available,plan?{search:plan.operation,page:1}:parsed);
-     const transcriptResult=!plan&&knownSearch&&parsed.page===1&&(!adaptive||modelDriven&&!toolResult.operations.length)
+     const transcriptResult=!plan&&knownSearch&&parsed.page===1&&(!adaptive||!toolResult.operations.length&&!toolResult.requested_query_unavailable)
       ?discover(candidates,available,{search:knownSearch,page:1}):null;
      const useTranscript=transcriptResult&&(transcriptResult.analysis_contracts?.length||transcriptResult.preferred_operation||!toolResult.operations.length&&transcriptResult.operations.length);
      const hint=!adaptive&&!requestedUnavailable&&!useTranscript&&!toolResult.operations.length?await scopeContext?.describe():null;
@@ -474,7 +473,8 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
      const contextual=previous?.operations.length?{...previous,preferred_operation:null,next_step:{kind:'select_match'},
       instruction:'The prior source can verify its declared facts only. If it cannot answer the new ask, refine discovery or report the missing evidence.'}:null;
      const result=namedBlocked?{discovery_only:true,not_business_evidence:true,requested_query_unavailable:true,total_operations:0,
-      operations:[],query_outcome:'UNAUTHORIZED',error:'capability_disconnected',instruction:'AI access is disabled for the explicitly named source. Do not report substitute data as its result.'}:
+      page:parsed.page,has_more:false,preferred_operation:null,operations:[],next_step:{kind:'report_unavailable'},
+      query_outcome:'UNAUTHORIZED',error:'capability_disconnected',instruction:'AI access is disabled for the explicitly named source. Do not report substitute data as its result.'}:
       requestedUnavailable?unavailableDiscovery(plan,available,prompt):
       useTranscript?{...transcriptResult,search_origin:'user_turn'}:contextual?{...contextual,search_origin:'prior_scope'}:{...toolResult,search_origin:plan?'planned_owner':'tool_search'};
      return withOutcome?{...result,query_outcome:outcomeFor(result)}:result;

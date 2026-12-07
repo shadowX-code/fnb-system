@@ -12,6 +12,7 @@ export function evidenceStatus(evidence){
  }
  const outcome=outcomeFor(evidence);
  if(evidence.discovery_only)return evidence.total_operations?'discovered':'unavailable';
+ if(outcome==='MISSING_DATA')return 'missing_data';
  if(outcome==='NO_MATCH')return 'no_match';
  if(outcome==='AMBIGUOUS')return 'unresolved_scope';
  if(outcome!=='SUCCESS')return outcome==='UNAUTHORIZED'?'denied':'unavailable';
