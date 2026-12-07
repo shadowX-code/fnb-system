@@ -182,9 +182,9 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
       {selected.result.earningsAvailable && <PayrollMonthlyBasicBreakdown line={line} />}
       <PayrollRecurringBreakdown line={line} detailed={detailed} /></div>;
   };
-  const refresh = async () => {
+  const refresh = async ({ skipAutomatic = false } = {}) => {
     if (runRead) {
-      await runRead.refresh({ throwOnError: true });
+      await runRead.refresh({ skipAutomatic, throwOnError: true });
       if (usesSummary) setDetailRevision(value => value + 1);
       return;
     }
@@ -270,12 +270,13 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
     throw new Error('Unsupported decision response. Do not submit another decision; return to Employee Review to reload the saved evidence.');
   };
   const openTimeReview = () => { savedTime.current = false; runRead?.setTimeReviewActive?.(true); setReviewHours(true); };
-  const closeTimeReview = () => {
+  const closeTimeReview = ({ calculationSaved = false } = {}) => {
     setReviewHours(false);
     const needsRefresh = runRead?.setTimeReviewActive?.(false);
     if (usesSummary && !savedTime.current && !needsRefresh) return;
     if (usesSummary) setReturningFromSave(true);
-    (runRead ? runRead.refresh({throwOnError:true}) : updateCalculation(selected.id).then(refresh))
+    (runRead ? runRead.refresh({ skipAutomatic: calculationSaved, throwOnError: true })
+      : calculationSaved ? refresh() : updateCalculation(selected.id).then(refresh))
       .catch(cause => setError(cause.message)).finally(() => setReturningFromSave(false));
   };
   const openEvidenceSync = () => {
@@ -400,8 +401,8 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
         <details className="border-t border-border pt-4" open={showPh} onToggle={event => setShowPh(event.currentTarget.open)}>
           <summary className="cursor-pointer font-semibold">Public Holiday treatment</summary>
           {showPh && <PayrollPhStatutory runId={run.id} employeeId={selected.id} canManage={active && permissions.treat_ph} canReviewTime={active && permissions.review_time} onChanged={async () => {
-            runRead?.invalidateEmployee?.(selected.id);
-            await refresh();
+            runRead?.invalidateEmployee?.(selected.id, { calculationSaved: true });
+            await refresh({ skipAutomatic: true });
           }} />}
         </details>
         <section className="border-t border-border pt-4"><div className="flex justify-between gap-3"><h4 className="text-base font-bold">Employee Deductions</h4>{active && permissions.statutory && selected.pcb?.applicable && <button className="font-semibold text-primary" type="button"
@@ -454,8 +455,8 @@ export default function PayrollRunEmployeesPanel({ run, data, entityId, month, p
     {selected && reviewHours && (!usesSummary || detailData) && <PayrollPayableTimeReview employee={selected} runId={run.id} month={month} canManage={active && permissions.review_time} canViewLeave={canViewLeave} onClose={closeTimeReview} onDecisionSaved={timeDecisionSaved}
       canTreatPh={active && permissions.treat_ph} onPhSaved={() => {
         savedTime.current = true;
-        runRead?.invalidateEmployee?.(selected.id);
-        closeTimeReview();
+        runRead?.invalidateEmployee?.(selected.id, { calculationSaved: true });
+        closeTimeReview({ calculationSaved: true });
       }}
       onReloadEvidence={usesSummary ? reloadEmployeeEvidence : undefined} onOpenSynchronization={active && permissions.syncTime && unsynchronizedDays > 0 ? openEvidenceSync : undefined} />}
     {pcbDraft && <Modal title={pcbDraft.correcting ? "Correct PCB / MTD" : "Confirm PCB / MTD"} description="The confirmed amount is statutory evidence for this employee and period." onClose={() => !busy && setPcbDraft(null)}
