@@ -287,7 +287,9 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
  }
  function boundedPayload(remaining,allowTools){
   if(investigation){
-   let body=adaptivePayload(remaining,allowTools);
+   const compactScope=lastOutcome==='SUCCESS'&&
+    openChecks().some(check=>check.scope_coverage);
+   let body=adaptivePayload(remaining,allowTools,compactScope);
    const overflow=body=>bytes(body)>investigationLimits.inputBytes?'request_bytes':
     requestBytes+bytes(body)>investigationLimits.cumulativeBytes?'cumulative_bytes':
     providerCalls&&(inputTokens===null||outputTokens===null)?'unknown_usage':

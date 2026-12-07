@@ -230,7 +230,8 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
    } catch(error) {
     const failure = error.diagnostic?.operation?error:voiceToolFailure(error,identity,stage);
     traceTool(stage,failure.code);
-    if(turn&&['voice_investigation_budget','voice_investigation_stalled'].includes(failure.code)){
+    if(turn&&(['voice_investigation_budget','voice_investigation_stalled'].includes(failure.code)||
+       stage==='evidence'&&failure.code==='business_result_limit')){
      const partial=partialInvestigationReply({confirmed:evidenceItems(turn.evidence),attempts:[],prompt:turn.prompt,business,
       reason:failure.code==='voice_investigation_stalled'?'investigation_stalled':'investigation_budget'});
      return {execution_limit:failure.code,partial_reply:partial,not_business_evidence:true,no_evidence:true,
