@@ -1362,7 +1362,7 @@ A one-off deduction uses the Payroll period employment resolver and the verified
 
 ## Payable-time and PH decision evidence compatibility
 
-Review, readiness, Evidence Sync and calculation use the same server comparison for existing payable-time decisions. A compensation revision alone leaves the decision valid when the saved and live effective compensation terms and the rest of the work evidence match. PH review also treats absent and null employment jurisdiction and machine-actor fields as equivalent for historical snapshots. Populated values and material source, pay or PH policy changes still require their existing review.
+Review, readiness, Evidence Sync and calculation use the same server comparison for existing payable-time decisions. A compensation revision alone leaves the decision valid when the saved and live effective compensation terms and the rest of the work evidence match. PH review also treats absent and null employment jurisdiction and machine-actor fields as equivalent for historical snapshots. A directly linked People correction that confirms previously missing Peninsular Malaysia / Labuan jurisdiction leaves the PH approval valid when the dated employment facts and all other PH inputs match. Changes to confirmed jurisdiction, material source, pay or PH policy still require review.
 
 The original approval snapshots, hashes and revision links remain intact. Evidence Sync skips equivalent approvals without creating a replacement. Calculation freshness and confirmation concurrency still use their own exact fingerprints, and finalized records remain pinned.
 
@@ -1424,7 +1424,7 @@ Finalize, Payment and Statutory Submission remain Human-owned. Frozen evidence i
 never recalculated. Raw statutory identity/setup internals remain Human-only; the
 Agent consumes the shared canonical statutory results and their unresolved issues.
 
-A verified terminal resignation or termination with unchanged employer, type, position and workplace ends eligibility without making earlier active work an ambiguous assignment. Draft Payroll retains both dated spans and uses the active identity for that work. Mixed assignments, gaps and a return to active employment after an inactive span still require review. Existing calculation fingerprints invalidate blocked Draft evidence when the resolver changes; finalized snapshots stay pinned.
+A verified terminal resignation or termination with unchanged employer, type, position and workplace ends eligibility without making earlier active work an ambiguous assignment. Draft Payroll retains both dated spans and uses the active identity for that work. Later revisions that keep the same terminal status, end date and assignment do not reopen the employment period. Mixed assignments, gaps and a return to active employment after an inactive span still require review. Existing calculation fingerprints invalidate blocked Draft evidence when the resolver changes; finalized snapshots stay pinned.
 
 ### Unsynchronized time evidence in Review Time
 

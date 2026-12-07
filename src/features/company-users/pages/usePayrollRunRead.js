@@ -173,8 +173,9 @@ export function usePayrollRunRead(run, revision, enabled = true, canManage = fal
       return pending;
     }
   }, []);
-  const invalidateEmployee = useCallback(id => {
-    dirtyEmployees.current.add(id);
+  const invalidateEmployee = useCallback((id, { calculationSaved = false } = {}) => {
+    if (calculationSaved) dirtyEmployees.current.delete(id);
+    else dirtyEmployees.current.add(id);
     failures.current.delete(`${key}:${id}`);
     setState(previous => previous?.key === key ? {...previous, data: staleAmounts(previous.data,id)} : previous);
   }, [key]);

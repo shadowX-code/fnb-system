@@ -30,8 +30,7 @@ export default function PayrollPhStatutory({runId,employeeId,canManage,canReview
   payrollService.previewPhTreatment(request).then(r=>{if(active)setQuote({key,result:r});}).catch(e=>{if(active)setQuoteError(e.message);});return()=>{active=false;};},[key]);
  const open=row=>{const prior=row.review?.evidence?.intent||{};const approved=row.context.time?.id&&row.context.time.status!=="review_required";setError("");setDraft({runId,employeeId,row,editTime:!approved,decision:approved?"keep_approved":"",treatment:prior.treatment||row.preview?.default_treatment||"",minutes:String(row.context.time?.approved_minutes??""),extra:String(row.context.time?.approved_extra_minutes??0),amount:prior.amount??"",otAmount:prior.ot_amount??"",reason:"",requestId:crypto.randomUUID()});};
  const patch=(key,value)=>setDraft(d=>({...d,[key]:value,requestId:crypto.randomUUID()}));
- const changed=async()=>{const result=await load();setDraft(d=>d?{...d,row:result?.find(r=>r.date===d.row.date)||d.row,requestId:crypto.randomUUID()}:d);await onChanged?.();};
- const save=async()=>{setBusy(true);setError("");try{await payrollService.confirmPhStatutory({...intent(draft),context_fingerprint:quote.context_fingerprint,quote_fingerprint:quote.quote_fingerprint,request_id:draft.requestId,reason:draft.reason});setDraft(null);if(date)await onChanged?.();else await changed();}catch(e){setError(e.message);}finally{setBusy(false);}};
+ const save=async()=>{setBusy(true);setError("");try{await payrollService.confirmPhStatutory({...intent(draft),context_fingerprint:quote.context_fingerprint,quote_fingerprint:quote.quote_fingerprint,request_id:draft.requestId,reason:draft.reason});setDraft(null);if(date)await onChanged?.();else await Promise.all([load(),onChanged?.()]);}catch(e){setError(e.message);}finally{setBusy(false);}};
  const reconcile=async()=>{
   setBusy(true);setError("");
   try {

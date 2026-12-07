@@ -270,3 +270,28 @@ it("distinguishes a superseded refresh from a failed evidence read", async () =>
   expect(result.current.error).toBe(failure);
   expect(result.current.data).toBeTruthy();
 });
+
+it('refreshes Summary after a server-calculated PH confirmation without saving a second calculation', async () => {
+  const employeeId = 'ph-employee';
+  const member = { employee_id: employeeId, statutory_setup: { complete: true } };
+  mocks.readPreparation.mockResolvedValue({ results: [{ ...member, projection: { status: 'ready' } }] });
+  mocks.readCalculation.mockResolvedValue({ results: [{ employee_id: employeeId, status: 'ready', gross_earnings: 100 }] });
+  mocks.readStatutory.mockResolvedValue({ results: [{ employee_id: employeeId, status: 'ready', net_pay: 100 }] });
+  const { result } = renderHook(() => usePayrollRunRead({ id: 'run', status: 'draft' }, null, true, true));
+  await waitFor(() => expect(result.current.data?.calculation.results[0].gross_earnings).toBe(100));
+  act(() => {
+    result.current.setTimeReviewActive(true);
+    result.current.invalidateEmployee(employeeId);
+  });
+  mocks.readCalculation.mockResolvedValue({ results: [{ employee_id: employeeId, status: 'ready', gross_earnings: 140 }] });
+  mocks.readStatutory.mockResolvedValue({ results: [{ employee_id: employeeId, status: 'ready', net_pay: 140 }] });
+  await act(async () => {
+    result.current.invalidateEmployee(employeeId, { calculationSaved: true });
+    result.current.setTimeReviewActive(false);
+    await result.current.refresh({ skipAutomatic: true });
+  });
+  expect(result.current.data.calculation.results[0].gross_earnings).toBe(140);
+  await act(() => result.current.refresh());
+  expect(mocks.recalculateEmployee).not.toHaveBeenCalled();
+  expect(mocks.prepareRunTime).not.toHaveBeenCalled();
+});
