@@ -55,3 +55,19 @@ export function createQueryRecovery({modelDriven=false}={}){
   },
  };
 }
+
+// The same normalized request identifies a direct call and its discovery wrapper.
+export function toolRequestKey(tool,args){
+ const decoded=invocation(tool,args);
+ const ordered=value=>Array.isArray(value)?value.map(ordered):value&&typeof value==='object'?
+  Object.fromEntries(Object.keys(value).sort().map(key=>[key,ordered(value[key])])):value;
+ return JSON.stringify([decoded.operation||tool,ordered(decoded.args??args)]);
+}
+
+// Discovery only advances an investigation when it exposes a new source.
+export function toolProgressKeys(tool,args,result){
+ if(result?.discovery_only)return (result.operations||[]).flatMap(row=>row.operation?[JSON.stringify(['source',row.operation])]:[]);
+ if(!result||result.error||result.already_read||result.no_evidence||result.not_business_evidence)return [];
+ return [result.capability&&result.requested_scope?
+  toolRequestKey(result.capability,result.requested_scope):toolRequestKey(tool,args)];
+}

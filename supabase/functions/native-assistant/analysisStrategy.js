@@ -18,8 +18,8 @@ export function analysisStrategy(prompt,followUp=false){
  return followUp&&/\b(?:that|those|these|further|more|other|them|it|same|instead|continue|earlier|again|deeper|verify|what about|how about|yang sama|teruskan)\b|再查|继续|繼續|刚才|上述/iu.test(prompt)?'standard':'quick';
 }
 export const depthLimits={
- quick:{steps:3,reads:2,output:700},standard:{steps:6,reads:4,output:1050},
- deep:{steps:7,reads:5,output:1150},report:{steps:7,reads:5,output:1150},
+ quick:{output:700,workMs:18000},standard:{output:1050,workMs:23000},
+ deep:{output:1150,workMs:29000},report:{output:1150,workMs:29000},
 };
 
 // Human-readable, lossless field names and enums. The dispatcher still

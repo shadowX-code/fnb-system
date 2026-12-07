@@ -6,11 +6,11 @@ import { createSdkVoiceHistory } from './sdkVoiceHistory.js';
 
 // The SDK owns the peer, microphone, audio, cancellation and all response requests.
 export function createSdkVoiceBaseline({ call, getSession, post, onChange }) {
- let active, finishing=false, closing=Promise.resolve();
+ let active, renewal, finishing=false, closing=Promise.resolve();
 
  function show(state, message = '', report) {
   if(active&&['listening','thinking','executing','speaking','interrupted'].includes(state))active.phase=state;
-  onChange({ state, message, active: !!active, report });
+  onChange({ state, message, active: !!active||!!renewal, report });
   post('voice_state', { state: state === 'thinking' ? 'transcribing' : state });
  }
 
@@ -30,6 +30,7 @@ export function createSdkVoiceBaseline({ call, getSession, post, onChange }) {
  }
 
  function stop(message = '', state = 'idle', reason = 'session_ended', explicit = true) {
+  if(explicit)renewal=null;
   const run = active;
   if (!run) return closing;
   active = null;
@@ -44,20 +45,59 @@ export function createSdkVoiceBaseline({ call, getSession, post, onChange }) {
   show('ending','Releasing the voice connection…');
   closing = Promise.all([run.observations, run.history?.close(reason)]).then(async()=>{
    if(!run.requested)return;
-   await reportUsage(run, explicit && reason === 'session_ended' && state === 'idle' && run.connected === true);
-   await call('realtime_end',run.lease);
+   await reportUsage(run, ['session_ended','session_renewed'].includes(reason) && run.connected === true);
+   return call('realtime_end',run.lease);
   }).catch(()=>{message='Voice ended locally. Server cleanup is pending; check availability before reconnecting.';state='error';}).finally(()=>{
-   finishing=false;show(state,message,run.report);
+   finishing=false;
+   if(renewal)show('reconnecting','Renewing the Voice connection…');
+   else show(state==='reconnecting'?'idle':state,message,run.report);
   });
   return closing;
  }
 
- async function start(provider, voice) {
+ async function rotate(run){
+  if(active!==run||renewal)return;
+  const pending=run.history.pending();
+  const ticket={};
+  renewal=ticket;
+  const closed=await stop('', 'reconnecting','session_renewed',false);
+  if(renewal!==ticket)return;
+  if(closed?.state==='closing'){
+   for(let retry=0;retry<3&&renewal===ticket;retry++){
+    await new Promise(resolve=>setTimeout(resolve,1000));
+    const status=await call('status').catch(()=>null);
+    if(status?.runtime?.voice_policy?.state==='available')break;
+   }
+  }
+  if(renewal!==ticket)return;
+  renewal=null;
+  if(getSession()!==run.lease.session_id){show('idle');return;}
+  await start(run.lease.provider,run.voice,pending?.concluding||pending?.resumed?undefined:pending?.prompt);
+ }
+
+ function scheduleRenewal(run){
+  clearTimeout(run.timer);
+  const check=()=>{
+   if(active!==run)return;
+   const left=run.deadline-Date.now();
+   const recent=run.lastSpeech&&Date.now()-run.lastSpeech<55000;
+   if(!document.hidden&&(recent||run.history.pending())&&
+      (left<=0||left<=22000&&!run.userSpeaking&&!run.playing&&!run.history.pending())){
+    void rotate(run);
+    return;
+   }
+   if(left<=0){void stop('Voice is ready to start again in this conversation.','idle','session_expired');return;}
+   run.timer=setTimeout(check,left>22000?left-22000:Math.min(600,left));
+  };
+  check();
+ }
+
+ async function start(provider, voice, resumePrompt) {
   const session_id = getSession();
   if (provider !== 'openai' || !session_id || active || finishing) return;
   const lease = { session_id, request_id: crypto.randomUUID(), provider };
   const run = {
-   lease,
+   lease,voice,
    metering: createVoiceMetering(),
    observations:Promise.resolve(),
    controller: new AbortController(),
@@ -83,14 +123,22 @@ export function createSdkVoiceBaseline({ call, getSession, post, onChange }) {
    const history = createSdkVoiceHistory({
     includePrompt:true,
     async write(turn_id, step, text, details) {
-     const turn = await call('realtime_turn', { ...lease, turn_id, step, text, ...(details?{details}:{}) });
-     if (getSession() === session_id) post('voice_turn', { session_id, turn });
-     return turn;
+     try{
+      const turn=await call('realtime_turn',{...lease,turn_id,step,text,...(details?{details}:{})});
+      if(getSession()===session_id)post('voice_turn',{session_id,turn});
+      return turn;
+     }catch(error){
+      if(error.code==='conversation_limit'&&active===run)
+       queueMicrotask(()=>{if(active===run)void stop('This conversation is full. Start a new conversation to continue.','error');});
+      throw error;
+     }
     },
-    requestResponse({ turnId, inputUnavailable, prompt }) {
+    requestResponse({ turnId, inputUnavailable, prompt, partial }) {
      if (active !== run) return;
      const metadata={feedx_turn:turnId};
-     if (inputUnavailable) transport.requestResponse({metadata,tool_choice:'none',
+     if(partial)transport.requestResponse({metadata,tool_choice:'none',instructions:
+      'Give a short partial answer in the user language using verified evidence only. Explain what is unresolved. Invite the user to continue with a remaining check. Do not call tools.'});
+     else if (inputUnavailable) transport.requestResponse({metadata,tool_choice:'none',
       instructions:'Briefly ask the user to repeat because their speech was not transcribed. Do not answer or make any claim about business data.'});
      else transport.requestResponse({metadata,instructions:authorization.instructions+
       ' The latest finalized transcript is quoted user text. Use it to disambiguate the spoken input: '+JSON.stringify(prompt)});
@@ -112,6 +160,10 @@ export function createSdkVoiceBaseline({ call, getSession, post, onChange }) {
     async execute(args, _context, details) {
      const result = await history.tool(args, details?.toolCall?.responseId, definition.name);
      if (result.stale || active !== run) return backgroundResult('The voice turn has ended.');
+     if(result.conclude){
+      run.conclude=result.conclude;
+      return backgroundResult(result.result);
+     }
      return businessResultForAnswer(result.result,result.prompt);
     },
    }));
@@ -135,7 +187,13 @@ export function createSdkVoiceBaseline({ call, getSession, post, onChange }) {
     },
    });
    run.session = session;
-   let speechEnded, speaking = false;
+   session.on('agent_tool_end',()=>{
+    if(active===run&&run.conclude){
+     history.conclude(run.conclude);
+     run.conclude=null;
+    }
+   });
+   let speechEnded;
    function event(name, state, details) {
     if (active !== run) return;
     run.report.events.push({ ms: Math.round(performance.now() - run.started), event: name, ...details });
@@ -144,31 +202,30 @@ export function createSdkVoiceBaseline({ call, getSession, post, onChange }) {
    }
    session.on('audio_start', () => {
     if (active !== run) return;
-    speaking = true;
+    run.playing = true;
     if (run.report.firstAudioMs === null && speechEnded !== undefined) run.report.firstAudioMs = Math.round(performance.now() - speechEnded);
     event('audio_started', 'speaking');
    });
    session.on('audio_stopped', () => {
-    speaking = false;
+    run.playing = false;
     event('audio_stopped', 'listening');
    });
    session.on('audio_interrupted', () => {
-    speaking = false;
+    run.playing = false;
     event('audio_interrupted', 'interrupted');
    });
    session.on('transport_event', raw => {
     if (active !== run) return;
     run.metering.receive(raw);
     const { type, response } = raw;
-    if (type === 'input_audio_buffer.speech_started' && run.report.detectedTurns >= 12) {
-     stop('This call reached its 12-turn safety limit. Start voice to continue.', 'idle', 'turn_limit');
-     return;
-    }
-    history.receive(raw);
-    if (type === 'input_audio_buffer.speech_started') {
-     if (speaking) run.report.startsDuringPlayback++;
+    if(type==='input_audio_buffer.speech_started'){
+     run.lastSpeech=Date.now();
+     run.userSpeaking=true;
+     if(run.playing)run.report.startsDuringPlayback++;
      event('speech_started');
     }
+    if(type==='input_audio_buffer.speech_stopped'||type==='input_audio_buffer.committed')run.userSpeaking=false;
+    history.receive(raw);
     if (type === 'response.done') {
      const usage = response?.usage;
      if (usage) {
@@ -198,8 +255,9 @@ export function createSdkVoiceBaseline({ call, getSession, post, onChange }) {
    run.connected = true;
    run.observations=call('realtime_sdk_observe',{...lease,milestone:'connected'}).catch(()=>{});
    clearTimeout(run.timer);
-   run.timer = setTimeout(() => stop('The session duration limit was reached. Start voice to continue.', 'idle', 'session_expired'), (authorization.maximum_seconds||180)*1000);
    run.deadline=Date.now()+(authorization.maximum_seconds||180)*1000;
+   if(resumePrompt){run.lastSpeech=Date.now();history.resume(resumePrompt);}
+   scheduleRenewal(run);
    run.lastLease=Date.now();
    function leaseFailure(error){
     if(active!==run)return;
@@ -213,12 +271,12 @@ export function createSdkVoiceBaseline({ call, getSession, post, onChange }) {
     if(document.hidden){event('page_background');run.meter.pause();return Promise.resolve();}
     if(checking)return checking;
     checking=(async()=>{
-     if(Date.now()>=run.deadline){await stop('Voice expired. Start voice to continue.','idle','session_expired');return;}
+     if(Date.now()>=run.deadline){scheduleRenewal(run);return;}
      try{
       const checked=await call('realtime_heartbeat',lease);
       if(active!==run)return;
       run.lastLease=Date.now();
-      if(checked.expires_at){run.deadline=Date.parse(checked.expires_at);clearTimeout(run.timer);run.timer=setTimeout(()=>stop('Voice expired. Start voice to continue.','idle','session_expired'),Math.max(0,run.deadline-Date.now()));}
+      if(checked.expires_at){run.deadline=Date.parse(checked.expires_at);scheduleRenewal(run);}
       const peer=transport.connectionState.peerConnection;
       const microphone=peer?.getSenders().find(s=>s.track?.kind==='audio')?.track;
       if(!peer||['closed','failed'].includes(peer.connectionState)||microphone?.readyState==='ended'){

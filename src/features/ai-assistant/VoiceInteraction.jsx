@@ -14,7 +14,7 @@ export function voicePresentation(state){
 // The same interaction node stays mounted in both layouts; the isolated text composer shares its lock.
 export function voiceAvailability(state, available) {
  return state.message || (available
-  ? `Available · up to ${state.voicePolicy?.maximum_seconds||180} seconds per call. Provider charges and rate limits apply.`
+  ? `Available · active conversations can renew the connection. Provider charges and rate limits apply.`
   : state.voicePolicy?.state==='active_elsewhere'
    ? 'A previous call is awaiting server cleanup. Availability updates automatically; text remains available.'
    : 'Check provider availability and environment policy. Text remains available.');

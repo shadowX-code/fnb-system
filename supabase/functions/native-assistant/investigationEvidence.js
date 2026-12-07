@@ -88,9 +88,14 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
   ms:'Tiada rekod sepadan hanya terpakai kepada penapis yang disemak. Ini tidak mengesahkan bahawa tiada masalah.',
  }[language];
  const limit=['investigation_limit','investigation_budget','context_limit'].includes(reason)&&{
-  en:'The investigation reached its execution limit. The remaining checks are unresolved.',
-  zh:'本次调查已达到执行上限，其余检查仍未核实。',
-  ms:'Siasatan mencapai had pelaksanaan. Semakan selebihnya belum selesai.',
+  en:'The investigation reached its execution budget. Ask to continue with a remaining check using the same scope.',
+  zh:'本次调查已达到执行上限。可在同一范围内继续核查待解决的问题。',
+  ms:'Siasatan mencapai had pelaksanaan. Minta sambung semakan yang belum selesai dalam skop yang sama.',
+ }[language];
+ const stalled=reason==='investigation_stalled'&&{
+  en:'The available reads stopped adding evidence. Ask to continue with one unresolved check or a narrower scope.',
+  zh:'可用查询未再提供新证据。可继续核查一项未解决的问题，或缩小范围。',
+  ms:'Bacaan yang tersedia tiada bukti baharu. Minta semak satu isu yang belum selesai atau kecilkan skop.',
  }[language];
  const outlets=missingOutlets.length>0&&{en:'No verified result for: ',zh:'尚未核实的门店：',ms:'Tiada hasil yang disahkan untuk: '}[language]+missingOutlets.join(', ')+'.';
  const unavailable=!confirmed.length&&!why&&attempts.some(a=>a.operation==='find_business_queries'&&a.status==='unavailable')&&{
@@ -98,7 +103,7 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
   zh:'当前权限下未找到可核实的匹配来源。尚未核实任何记录。请缩小范围或指定门店和时间。',
   ms:'Tiada sumber sepadan dapat disemak dengan akses semasa. Tiada rekod disahkan. Nyatakan skop, cawangan dan tempoh.',
  }[language];
- return [summary.length?claimLabel[language].partial:claimLabel[language].none,unavailable,...highlights,...summary,...deltas,support,coverage,note,outlets,limit,why].filter(Boolean).join('\n');
+ return [summary.length?claimLabel[language].partial:claimLabel[language].none,unavailable,...highlights,...summary,...deltas,support,coverage,note,outlets,limit,stalled,why].filter(Boolean).join('\n');
 }
 
 // Append only current-owner, permission-checked context. A limitation wins

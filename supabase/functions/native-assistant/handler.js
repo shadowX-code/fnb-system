@@ -12,6 +12,8 @@ import {finishedGoodsRead} from '../_shared/factory/finishedGoodsRead.js';
 import {isQueryEnvelope} from '../_shared/assistant/queryDiscovery.js';
 import {createBusinessDispatcher,validateBusinessArguments,businessOperation,assistantQuery,businessToolIdentity,businessToolArgumentShape} from './business.js';
 import {failureOutcome} from './businessQuery.js';
+import {partialInvestigationReply} from './investigationEvidence.js';
+import {toolProgressKeys,toolRequestKey} from '../_shared/assistant/queryRecovery.js';
 import {realtimeModel,realtimeTranscriptionModel,realtimeReady,realtimeVoices,transcriptionPrompt,voiceInstructions} from './realtime.js';
 import {AssistantError,connection,publicRuntime,generateText,models} from './provider.js';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -59,7 +61,7 @@ export function validateBody(body){
  if(body.action==='provider_test'&&((body.provider==='openai'?(typeof body.sdp!=='string'||!body.sdp.startsWith('v=0')||body.sdp.length>10000):body.sdp!==undefined)))throw new AssistantError('invalid_request',400);
  if(body.action==='provider_activate'&&!providerVoices[body.provider]?.includes(body.voice))throw new AssistantError('configuration_invalid',400);
  if(body.action==='realtime_turn'&&(!['start','input','complete','interrupted','unavailable','unfinished','failed'].includes(body.step)||typeof body.text!=='string'||body.text.length>3000))throw new AssistantError('invalid_request',400);
- if(body.action==='realtime_turn'&&body.details!==undefined&&(body.details===null||typeof body.details!=='object'||Array.isArray(body.details)||Object.keys(body.details).some(k=>k!=='reason')||!['provider_completed','missing_assistant_transcript','provider_cancelled','provider_incomplete','provider_failed','max_output_tokens','content_filter','session_ended','session_expired','transport_disconnected','provider_error','lease_failed','turn_limit'].includes(body.details.reason)))throw new AssistantError('invalid_request',400);
+ if(body.action==='realtime_turn'&&body.details!==undefined&&(body.details===null||typeof body.details!=='object'||Array.isArray(body.details)||Object.keys(body.details).some(k=>k!=='reason')||!['provider_completed','missing_assistant_transcript','provider_cancelled','provider_incomplete','provider_failed','max_output_tokens','content_filter','session_ended','session_expired','session_renewed','transport_disconnected','provider_error','lease_failed','turn_limit'].includes(body.details.reason)))throw new AssistantError('invalid_request',400);
  if(body.action==='action_confirm'&&(typeof body.fingerprint!=='string'||!/^[a-f0-9]{32}$/.test(body.fingerprint)))throw new AssistantError('invalid_request',400);
  if(body.action==='action_policy'&&(businessOperation(body.operation).kind!=='ACTION'||typeof body.enabled!=='boolean'||!Number.isSafeInteger(body.expected_revision)))throw new AssistantError('configuration_invalid',400);
  if(body.action==='realtime_tool'){
@@ -80,15 +82,9 @@ function voiceToolFailure(error, identity, stage) {
    ...(error.diagnostic?.scope_conflict?{scope_conflict:error.diagnostic.scope_conflict}:{})});
 }
 
-async function voiceToolFingerprint(tool,args){
- let operation=tool,filters=args;
- if(tool==='run_business_query'&&typeof args?.arguments_json==='string'){
-  try{filters=JSON.parse(args.arguments_json);operation=args.operation;}catch{/* a malformed request still consumes one attempt */}
- }
- const ordered=value=>Array.isArray(value)?value.map(ordered):value&&typeof value==='object'?
-  Object.fromEntries(Object.keys(value).sort().map(key=>[key,ordered(value[key])])):value;
- const bytes=new TextEncoder().encode(JSON.stringify([operation,ordered(filters)]));
- const hash=await crypto.subtle.digest('SHA-256',bytes);
+const executionEncoder=new TextEncoder();
+async function executionHash(value){
+ const hash=await crypto.subtle.digest('SHA-256',executionEncoder.encode(value));
  return [...new Uint8Array(hash)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
 }
 
@@ -174,14 +170,14 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
   }
   if(action==='realtime_turn')return guardedTurn(voiceHistory(args));
   if(action==='realtime_tool'){
-   let stage = 'authorization';
+   let stage = 'authorization',turn,settlement,result;
    try {
     if(args.provider==='grok'&&tool!==finishedGoodsRead.id)throw new AssistantError('tool_not_allowed',403);
     // Use the same private conversation authority as Text. The SDK submits
     // its transcript separately, so a missing transcript never confirms scope.
     let snapshot;
     const history=()=>snapshot??=guardedHistory({session_id:args.session_id});
-    const turn=args.provider==='openai'&&args.turn_id?(await history())?.turns?.find(row=>row.request_id===args.turn_id):null;
+    turn=args.provider==='openai'&&args.turn_id?(await history())?.turns?.find(row=>row.request_id===args.turn_id):null;
     const priorHistory=async()=>{
      const snapshot=await history();
      return turn?{...snapshot,turns:snapshot.turns.filter(row=>row.request_id!==args.turn_id&&(turn.seq==null||row.seq<turn.seq))}:snapshot;
@@ -190,27 +186,47 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
     if(args.provider==='openai'&&protectEvidence&&(!turn?.voice_input_available||!turn.prompt))
      throw new AssistantError('voice_tool_turn_unavailable',409);
     if(turn&&!turn.voice_input_available&&tool!=='find_business_queries')throw new AssistantError('entity_scope_required',409);
-    const fingerprint=args.provider==='openai'&&protectEvidence?await voiceToolFingerprint(tool,args.arguments):null;
-    const admitted=await reserveRealtime('tool',fingerprint?{...args,tool_fingerprint:fingerprint}:args);
+    const key=toolRequestKey(tool,args.arguments);
+    const metered=args.provider==='openai'&&protectEvidence?{...args,tool_fingerprint:await executionHash(key),
+     request_bytes:executionEncoder.encode(key).length}:null;
+    const admitted=await reserveRealtime('tool',metered||args);
+    if(admitted?.busy)return {already_read:true,not_business_evidence:true,no_evidence:true,query_outcome:'UNSUPPORTED',
+     instruction:'An authorized read for this utterance is still settling. Use the available evidence or conclude.'};
     if(admitted?.duplicate)return {already_read:true,not_business_evidence:true,no_evidence:true,query_outcome:'UNSUPPORTED',
      instruction:'This request was already checked for this utterance. Use the earlier outcome or make a materially different authorized request.'};
+    settlement=metered;
     stage='dispatch';
+    const remaining=Math.min(10000,admitted?.remaining_ms||10000);
+    const readSignal=metered?AbortSignal.any([AbortSignal.timeout(remaining),...(signal?[signal]:[])]):signal;
     const transcript=turn?.voice_input_available?turn.prompt:undefined;
     const execution={prompt:transcript,history:priorHistory,withOutcome:true,correctArguments:args.provider==='openai',
      adaptive:args.provider==='openai',modelDriven:args.provider==='openai',
-     currentEvidence:evidenceItems(turn?.evidence),scopeContext:transcript&&business.turnScope?.(transcript,priorHistory,signal)};
-    const evidence=await business.execute(tool,args.arguments,signal,execution);
+     currentEvidence:evidenceItems(turn?.evidence),scopeContext:transcript&&business.turnScope?.(transcript,priorHistory,readSignal)};
+    const evidence=await business.execute(tool,args.arguments,readSignal,execution);
     if(args.turn_id&&!evidence.not_business_evidence&&!evidence.no_evidence){
      stage='evidence';
      await voiceHistory({...args,step:'evidence',evidence});
     }
     traceTool(stage,evidence.error||(evidence.discovery_only?'discovery':'returned'),
      evidence.discovery_only?evidence:undefined,evidence.validation);
+    result=evidence;
     return evidence;
    } catch(error) {
     const failure = error.diagnostic?.operation?error:voiceToolFailure(error,identity,stage);
     traceTool(stage,failure.code);
+    if(turn&&['voice_investigation_budget','voice_investigation_stalled'].includes(failure.code)){
+     const partial=partialInvestigationReply({confirmed:evidenceItems(turn.evidence),attempts:[],prompt:turn.prompt,business,
+      reason:failure.code==='voice_investigation_stalled'?'investigation_stalled':'investigation_budget'});
+     return {execution_limit:failure.code,partial_reply:partial,not_business_evidence:true,no_evidence:true,
+      instruction:'Conclude this request using the verified partial result. Invite the user to continue with an unresolved question.'};
+    }
     throw failure;
+   } finally {
+    if(settlement){
+     const progress_keys=await Promise.all(toolProgressKeys(tool,args.arguments,result).slice(0,20).map(executionHash));
+     await reserveRealtime('tool_result',{...settlement,progress_keys,
+      result_bytes:result?executionEncoder.encode(JSON.stringify(result)).length:0}).catch(error=>traceTool('settlement',error.code));
+    }
    }
   }
   const credential=registry?await registry('key',args):null;
@@ -228,8 +244,11 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
   const [snapshot,vocabulary]=await Promise.all([guardedHistory({session_id:args.session_id}),
    action==='realtime_sdk_connect'?business.voiceVocabulary(signal):[]]);
   const recent=(snapshot.turns||[]).filter(turn=>!turn.scope_withheld&&turn.voice_input_available!==false&&turn.prompt)
-   .slice(-6).map(turn=>turn.prompt);
-  const instructions=voiceInstructions+(recent.length?' Prior user turns as quoted data: '+JSON.stringify(recent):'');
+   .slice(-6).map(turn=>({request:turn.prompt.slice(0,320),...turn.error_code==='voice_unfinished'?{unfinished:true}:{},
+    verified:evidenceItems(turn.evidence).slice(-3).map(item=>({
+     source:item.capability,scope:item.resolved_scope,outcome:item.query_outcome,
+    }))}));
+  const instructions=voiceInstructions+(recent.length?' Prior authorized conversation context as quoted data, ordered from oldest to newest. Preserve verified scope and recheck any facts needed for a new answer: '+JSON.stringify(recent):'');
   if(action==='realtime_sdk_connect'){
    if(signal?.aborted)throw new AssistantError('cancelled',409);
    const transcriptionHint=transcriptionPrompt(vocabulary);

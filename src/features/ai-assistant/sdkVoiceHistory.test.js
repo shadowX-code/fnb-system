@@ -308,3 +308,31 @@ test('an interrupted pending transcript is saved for context without requesting 
  assert.deepEqual(responses,[{turnId:'2',prompt:'2026',inputUnavailable:false}]);
  await h.close();
 });
+
+
+test('a Voice budget stop requests one synthesis and the next utterance starts fresh',async()=>{
+ const writes=[],responses=[];
+ let reads=0,ids=0;
+ const history=createSdkVoiceHistory({id:()=>String(++ids),state(){},trace(){},
+  write:async(id,step,text)=>writes.push({id,step,text}),
+  requestResponse:request=>responses.push(request),
+  read:async()=>++reads===1?{execution_limit:'voice_investigation_stalled',partial_reply:'Verified partial. Ask to continue.'}:{query_outcome:'SUCCESS'},
+ });
+ const request=async(prompt,id)=>{
+  history.resume(prompt);
+  await new Promise(resolve=>setImmediate(resolve));
+  history.receive({type:'response.created',response:{id}});
+  return history.tool({},id,'read_fixture');
+ };
+ const first=await request('Compare the results','first');
+ assert.equal(first.conclude,responses[0].turnId);
+ history.conclude(first.conclude);
+ history.conclude(first.conclude);
+ assert.equal(responses.filter(response=>response.partial).length,1);
+ history.receive({type:'response.created',response:{id:'partial'}});
+ history.receive({type:'response.done',response:{id:'partial',status:'failed'}});
+ assert.equal((await request('Check the other outlet','next')).result.query_outcome,'SUCCESS');
+ await history.close('session_renewed');
+ assert(writes.some(row=>row.step==='complete'&&row.text==='Verified partial. Ask to continue.'));
+ assert.equal(reads,2);
+});

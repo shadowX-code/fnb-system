@@ -10,7 +10,7 @@ import {contextInstructions,explicitRecallQuery} from './conversationContext.js'
 import {memoryContext,recentContext} from './context.js';
 import {AssistantError} from '../_shared/assistantError.js';
 import {businessToolIdentity} from './business.js';
-import {createQueryRecovery} from '../_shared/assistant/queryRecovery.js';
+import {createQueryRecovery,toolProgressKeys,toolRequestKey} from '../_shared/assistant/queryRecovery.js';
 import {asksForAnalysis,asksForMeasure,discoveryScopeQuestion,unverifiedReadReply,businessFailureReply,failureOutcome,outcomeFor,outletContinuation,pageRequest,previousBusinessResult,businessReplyLanguage,sourceLimitation,sourcedResultSummary} from './businessQuery.js';
 export {AssistantError} from '../_shared/assistantError.js';
 // Reuses FeedX's server-only Responses transport contract; no domain endpoint or SDK.
@@ -141,6 +141,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
  let workflowFailure=null;
  const recovery=createQueryRecovery();
  const confirmed=[],attempts=[];
+ const progress=new Set();
+ let lastProgress=started, stalls=0;
  let inputTokens=0,outputTokens=0,providerCalls=0,requestBytes=0;
  let stopReason=null,limitCause=null;
  let finalOnly=false;
@@ -238,7 +240,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    (availablePopulation.length?' Select distinct feasible domains before ranking. For broad evidence use summary with no grouping or guessed filters. Use sources for the requested subjects before supporting detail. State which sources limit coverage.':'')+
    (continuation?' Resume the outstanding goal. Prioritize unresolved checks. Verify any earlier fact again before citing it.':'')+
    (confirmed.length?' Follow the largest verified contribution. Change source or scope only for a remaining gap. Stop when covered. Do not repeat a total as an unfiltered list.':'')+
-   (allowTools?' Decisions left: '+(limits.steps-attempts.length)+'.':' Conclude now. Qualify unfinished checks.');
+   (allowTools?' Continue only for a useful unresolved check.':' Conclude now. Qualify unfinished checks.');
   return {model:claim.model,instructions:guidance,input:[current,{role:'user',content:JSON.stringify(state)},...lean?[]:latest],
    max_output_tokens:remaining,store:false,text:investigationOutput,
    ...allowTools?{tools:choices,tool_choice:remainingTargets.length||!exchanges.length?'required':'auto',parallel_tool_calls:false}:{}};
@@ -252,7 +254,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
   const pending=pendingSteps();
   const requireNamed=allowTools&&scopeContext&&empirical&&!recall&&!workflow&&!attemptedRead&&promptTools.length;
   const needsAnalysisRead=analytical&&promptTools.length&&!attemptedRead;
-  const choice=needsGuide?{type:'function',name:guide.name}:required?{type:'function',name:plan.tool.name}:pending.length===1?{type:'function',name:pending[0].operation}:
+  const choice=!allowTools?'none':needsGuide?{type:'function',name:guide.name}:required?{type:'function',name:plan.tool.name}:pending.length===1?{type:'function',name:pending[0].operation}:
    requireNamed&&promptTools.length===1?{type:'function',name:promptTools[0].name}:pending.length||needsAnalysisRead||requireNamed?'required':goal?'none':'auto';
   const coverage=goal?.map((step,i)=>({part:i+1,operation:step.tool?step.operation:undefined,outcome:step.tool?steps.get(step.operation)?.outcome||'pending':'unavailable'}));
   const offered=requireNamed&&!goal&&!plan?tools.filter(tool=>promptTools.some(named=>named.name===tool.name)):tools;
@@ -290,7 +292,8 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    if(confirmed.length&&(reserve||overflow(body))){
     diagnostics.synthesis_reserved=true;
     finalOnly=true;
-    body=adaptivePayload(remaining,false,true);
+    const finalWithLastResult=adaptivePayload(remaining,false);
+    body=overflow(finalWithLastResult)?adaptivePayload(remaining,false,true):finalWithLastResult;
    }
    limitCause=overflow(body);
    if(limitCause)throw new AssistantError('investigation_budget',409);
@@ -350,18 +353,25 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    return {reply:presentationText(sourceLimitation(evidence,claim.prompt)||business.format(plan.operation,evidence,planned?.wording||claim.prompt)||businessFailureReply(outcomeFor(evidence),claim.prompt),claim.prompt),
     input_tokens:0,output_tokens:0,latency_ms:Date.now()-started};
   }
-  const seenCalls=new Set();let evidenceBytes=0;
-  const maxSteps=investigation?limits.steps:4;
-  for(let attempt=0;attempt<=maxSteps;attempt++){
+  const seenCalls=new Set(), checkedRequests=new Set();let evidenceBytes=0;
+  const transportBytes=investigation?investigationLimits.cumulativeBytes:investigationLimits.inputBytes*5;
+  while(true){
    const remaining=max-(outputTokens??0);
-   let allowTools=attempt<maxSteps&&(!investigation||remaining>investigationLimits.minimumFinalTokens&&
-    investigation.record().read_attempts<limits.reads&&
-    !(attempts.at(-1)?.status==='reused'&&attempts.filter(a=>a.status==='reused').length>=2)&&
-    !(attempts.length>=2&&attempts.slice(-2).every(a=>a.operation==='find_business_queries'&&['unavailable','reused'].includes(a.status))&&!confirmed.length&&!catalog.size));
-   if(investigation&&!allowTools)stopReason='investigation_limit';
-   if(investigation&&remaining<100)throw new AssistantError('investigation_limit',409);
-   const body=boundedPayload(Math.max(32,remaining),allowTools);
+   const now=Date.now();
+   // Productive turns can work up to the existing deadline and leave time for synthesis.
+   const timeLimit=Math.min(started+29000,Math.max(started+limits.workMs,lastProgress+9000));
+   const canContinue=now<timeLimit&&stalls<3&&remaining>investigationLimits.minimumFinalTokens;
+   let allowTools=!attempts.length||canContinue;
+   if(!allowTools)stopReason=stalls>=3?'investigation_stalled':'investigation_limit';
+   if(attempts.length&&remaining<100)throw new AssistantError('investigation_limit',409);
+   let body=boundedPayload(Math.max(32,remaining),allowTools);
+   if(allowTools&&!investigation&&requestBytes+bytes(body)>transportBytes-10500){
+    allowTools=false;
+    stopReason='investigation_budget';
+    body=boundedPayload(Math.max(32,remaining),false);
+   }
    if(finalOnly){allowTools=false;stopReason='investigation_limit';}
+   if(requestBytes+bytes(body)>transportBytes)throw new AssistantError('investigation_budget',409);
    requestBytes+=bytes(body);
    providerCalls++;
    const response=await transport('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify(body),signal:controller.signal,redirect:'error'});
@@ -398,6 +408,9 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
      if(args===undefined)throw new AssistantError('tool_arguments_invalid',400);
      if(tool==='run_business_query'&&!discovered.has(args?.operation))throw new AssistantError('tool_not_allowed',403);
      if(measured&&!discovery&&tool!==guide?.name&&businessToolIdentity(tool,args).operation!==measured.operation)throw new AssistantError('tool_not_allowed',403);
+     const requestKey=toolRequestKey(tool,args);
+     repeated||=checkedRequests.has(requestKey);
+     checkedRequests.add(requestKey);
      const prior=repeated?null:recovery.before(tool,args);
      if(repeated)evidence={already_read:true,not_business_evidence:true,no_evidence:true,query_outcome:'UNSUPPORTED',
       instruction:'This exact request already ran. Use earlier results, choose a different authorized question, or stop.'};
@@ -428,6 +441,10 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     }
     lastOutcome=evidence.query_outcome||outcomeFor(evidence);
     const status=evidenceStatus(evidence);
+    const newProgress=toolProgressKeys(tool,args,evidence).filter(key=>!progress.has(key));
+    for(const key of newProgress)progress.add(key);
+    if(newProgress.length){lastProgress=Date.now();stalls=0;}
+    else stalls++;
     const evidenceId=confirmed.includes(evidence)?confirmed.indexOf(evidence)+1:null;
     attempts.push({operation:businessToolIdentity(tool,args).operation||tool,
      status,outcome:lastOutcome,code:evidence.error,validation:evidence.validation,
@@ -604,7 +621,6 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    await metadata(reason||(unlinked?'unlinked_evidence':review?.gap?'incomplete_coverage':null));
    return {reply,input_tokens:inputTokens,output_tokens:outputTokens,latency_ms:Date.now()-started};
   }
-  throw new AssistantError('provider_reply_incomplete',502);
  }catch(error){
   if(signal?.aborted)throw error instanceof AssistantError?error:new AssistantError('cancelled',409);
   if(['cancelled','turn_no_longer_active','configuration_changed','assistant_request_failed','session_unavailable'].includes(error?.code))throw error;
@@ -613,10 +629,10 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    const fallback=prioritize(partial(failure.code));
    const reply=investigation&&(depth==='report'||continuation)?reportConclusion(fallback,confirmed,business,claim.prompt).reply:fallback;
    await metadata(failure.code);
-   const boundedStop=investigation&&['investigation_budget','investigation_limit','context_limit'].includes(failure.code);
+   const boundedStop=investigation&&['investigation_budget','investigation_limit','investigation_stalled','context_limit'].includes(failure.code);
    return {reply,input_tokens:boundedStop?inputTokens:null,output_tokens:boundedStop?outputTokens:null,latency_ms:Date.now()-started};
   }
-  if(investigation&&['investigation_budget','investigation_limit','context_limit'].includes(failure.code)){
+  if(claim.kind==='turn'&&['investigation_budget','investigation_limit','investigation_stalled','context_limit'].includes(failure.code)){
    await metadata(failure.code);
    return {reply:partial(failure.code),input_tokens:inputTokens,output_tokens:outputTokens,latency_ms:Date.now()-started};
   }

@@ -18,7 +18,7 @@ test('task effort changes without changing access or silently converting a quart
  assert.equal(analysisStrategy('Siasat prestasi cawangan'),'standard');
  assert.equal(objectiveText('Live certification Q3. Investigate January 2026.'),'Investigate January 2026.');
  assert.equal(objectiveText('Investigate Q3 2026.'),'Investigate Q3 2026.');
- assert.ok(Object.values(depthLimits).every(t=>t.steps<=7&&t.reads<=5&&t.output<=1150));
+ assert.ok(Object.values(depthLimits).every(t=>t.workMs<=29000&&t.output<=1150));
  const scope=createInvestigationScope('Compare the company’s recent business performance',{now:new Date('2026-01-01T00:00:00Z'),
   caller:{from:()=>({select(){return this},order(){return this},limit(){return this},abortSignal:()=>({data:[]})})}});
  await assert.rejects(scope.bind(assistantQuery('read_operational_financials'),{year:2020,month:1,measure:'financials'},undefined,{adaptive:true}),{code:'scope_conflict'});

@@ -23,7 +23,7 @@ export function investigationDiscovery(result,{compact=false}={}){
   ...(!operations.length?{instruction:'No match. Choose an exact authorized resource identifier for discovery, or clarify. No records checked.'}:{})};
 }
 
-export const investigationLimits={steps:7,reads:5,outputTokens:1150,turnTokens:19000,inputBytes:24000,cumulativeBytes:69000,minimumFinalTokens:280};
+export const investigationLimits={outputTokens:1150,turnTokens:19000,inputBytes:24000,cumulativeBytes:69000,minimumFinalTokens:280};
 
 const stepFields={objective:{...text,description:'Brief goal, under 90 characters.'},
  question:{...text,description:'One short check, under 100 characters.'},purpose,based_on:list(id)};
@@ -124,10 +124,7 @@ export function createAdaptiveInvestigation(secret,depth='standard'){
    }catch{}
    const request=args.operation+'|'+normalized;
    const repeated=requests.has(request);
-   if(!repeated){
-    if(readAttempts>=investigationLimits.reads)throw new AssistantError('investigation_limit',409);
-    readAttempts++;
-   }
+   if(!repeated)readAttempts++;
    requests.add(request);
    return {tool:'run_business_query',args:params,repeated,decision};
   },

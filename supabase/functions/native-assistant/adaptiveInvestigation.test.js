@@ -162,7 +162,7 @@ test('discovery and repeated reads stop without another source call; measured bu
  assert.equal(out.receipts.length,1,JSON.stringify(out.snapshots.at(-1)));
  assert.equal(out.calls.filter(pair=>Array.isArray(pair)&&pair[0]==='reporting_monthly_scope_financials').length,1);
  assert.equal(out.snapshots.at(-1).reason,'investigation_budget');
- assert.match(out.result.reply,/execution limit/);
+ assert.match(out.result.reply,/execution budget/);
  assert.equal(out.result.input_tokens,18950);
 });
 

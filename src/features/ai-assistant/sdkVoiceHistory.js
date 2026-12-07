@@ -37,7 +37,7 @@ function attemptedOperation(tool, args) {
 }
 
 // Observe SDK events without taking ownership of transport, playback or response creation.
-export function createSdkVoiceHistory({ write, read, state, trace, activity = () => {}, requestResponse, includePrompt = false, inputDeadlineMs = 8000, id = () => crypto.randomUUID() }) {
+export function createSdkVoiceHistory({ write, read, state, trace, activity = () => {}, requestResponse, includePrompt = false, inputDeadlineMs = 8000, tokenBudget = 96000, id = () => crypto.randomUUID() }) {
  const inputs = new Map();
  const responses = new Map();
  let current, writes = Promise.resolve();
@@ -68,7 +68,7 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
    finish(current, 'interrupted', '', 'provider_cancelled');
   if (type === 'input_audio_buffer.committed' && item_id && !inputs.has(item_id)) {
    if(requestResponse && current && !current.responseRequested)finish(current, 'interrupted', '', 'provider_cancelled');
-   current = { id: id(), number: inputs.size + 1, recovery:createQueryRecovery({modelDriven:true}) };
+   current = { id: id(), number: inputs.size + 1, tokens:0, repeated:0, recovery:createQueryRecovery({modelDriven:true}) };
    current.inputReady = new Promise(resolve => { current.settleInput = resolve; });
    inputs.set(item_id, current);
    activity({ turn_id: current.id, phase: 'processing' });
@@ -120,6 +120,8 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
   const owner = responses.get(response?.id);
   const turn = owner?.turn;
   if (!turn || turn.finished || turn.response !== owner) return;
+  const used=response.usage?.total_tokens;
+  if(Number.isSafeInteger(used)&&used>0)turn.tokens+=used;
   if (response.status === 'completed' && (owner.tool || response.output?.some(item => item.type === 'function_call'))) {
    trace('tool_response_done', turn.number, owner.number, response.status);
    return;
@@ -132,13 +134,14 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
    return;
   }
   if (response.status !== 'completed') {
+   if(turn.partial){finish(turn,'complete',turn.partial,'provider_completed',owner);return;}
    const incomplete = response.status === 'incomplete';
    const reason = ['max_output_tokens', 'content_filter'].includes(response.status_details?.reason)
     ? response.status_details.reason : incomplete ? 'provider_incomplete' : 'provider_failed';
    finish(turn, incomplete ? 'unfinished' : 'failed', text, reason, owner);
    return;
   }
-  finish(turn, text ? 'complete' : 'unavailable', text, text ? 'provider_completed' : 'missing_assistant_transcript', owner);
+  finish(turn, text || turn.partial ? 'complete' : 'unavailable', text || turn.partial, text ? 'provider_completed' : 'missing_assistant_transcript', owner);
  }
 
  return {
@@ -147,7 +150,7 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
    const owner = responses.get(responseId);
    const turn = owner?.turn;
    const ownsTurn = () => turn && turn === current && turn.response === owner && !turn.finished;
-   if (!ownsTurn() || turn.toolPending || owner.tool) return { stale: true };
+   if (!ownsTurn() || turn.concluding || turn.toolPending || owner.tool) return { stale: true };
    owner.tool = true;
    turn.toolPending = true;
    state('executing');
@@ -164,9 +167,17 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
     await writes;
     if (!ownsTurn()) return { stale: true };
     activity({ ...tool, phase: 'executing' });
-    const result = turn.recovery.before(operation,args) || await read(turn.id, args, operation);
+    const cached=turn.recovery.before(operation,args);
+    turn.repeated=cached?turn.repeated+1:0;
+    const result=turn.tokens>=tokenBudget||turn.repeated>=3?{execution_limit:'provider_or_no_progress',
+     instruction:'Conclude using verified evidence only. Explain which checks remain and offer to continue them.'}:
+     cached||await read(turn.id,args,operation);
     if (!ownsTurn()) return { stale: true };
     turn.recovery.after(operation,args,result);
+    if(result.execution_limit){
+     turn.partial=result.partial_reply;
+     return {result,conclude:turn.id};
+    }
     activity({ ...tool, label: result.operation_label, phase: result.error || result.no_evidence ? 'failed' : 'complete' });
     trace('business_tool_finished', turn.number, owner.number, result.error || (result.discovery_only ? 'discovery' : 'returned'));
     return { result, ...includePrompt&&turn.prompt?{prompt:turn.prompt}:{} };
@@ -197,10 +208,23 @@ export function createSdkVoiceHistory({ write, read, state, trace, activity = ()
     if (ownsTurn()) state('thinking');
    }
   },
+  conclude(turnId){
+   if(current?.id!==turnId||current.finished||current.concluding)return;
+   current.concluding=true;
+   requestResponse({turnId,partial:true});
+  },
+  pending(){return current&&!current.finished?{prompt:current.prompt,concluding:current.concluding,resumed:current.resumed}:null;},
+  resume(prompt){
+   const item_id=id();
+   receive({type:'input_audio_buffer.committed',item_id});
+   current.resumed=true;
+   receive({type:'conversation.item.input_audio_transcription.completed',item_id,transcript:prompt});
+  },
   close(reason = 'session_ended') {
    for (const turn of inputs.values()) {
     turn.settleInput();
-    finish(turn, 'unfinished', turn.response?.transcript, reason, turn.response);
+    if(turn.partial)finish(turn,'complete',turn.partial,'provider_completed',turn.response);
+    else finish(turn, 'unfinished', turn.response?.transcript, reason, turn.response);
    }
    return writes;
   },
