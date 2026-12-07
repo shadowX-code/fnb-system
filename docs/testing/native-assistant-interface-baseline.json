@@ -488,7 +488,7 @@
     "supabase/functions/_shared/assistant/collectionRead.js": "c1cf05718605c0c3757ef2e2058e68496542b5779de22df43fc7ea22eee502e8",
     "supabase/functions/_shared/assistant/directoryRead.js": "ab8182eda98580b248fa331ada90679784007d59459394293bb9b9e7c0e07a06",
     "supabase/functions/_shared/assistant/entityResolution.js": "643286be5e025f707de86a02137b631de2b535c07675e5b050980d253714fedb",
-    "supabase/functions/_shared/assistant/evidence.js": "d151ee1dc138084dd6f6c4bdf3d0550bd26b3df420fa03367d863b9566a2d0a7",
+    "supabase/functions/_shared/assistant/evidence.js": "49e3fbea74452f29e822e92e228176ef362ab25851c6601bd0d96dc431e1a5a1",
     "supabase/functions/_shared/assistant/knowledge.js": "7d255addcc31e3488df4dce34ffe4cbacf49cbcc9ba548b4c5f2d33601599ead",
     "supabase/functions/_shared/assistant/moduleInterface.js": "cd5673a9f31a0dc37b78a020b0bdb5793c45d28b87da58aceb8975322570b9bf",
     "supabase/functions/_shared/assistant/operationalGuidance.json": "b81d3eda3589cbc78db4e0129c0507e00c42ccf1abeb20cd744bc2585120d563",

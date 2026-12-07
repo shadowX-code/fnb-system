@@ -44,7 +44,7 @@ export function verifyReadEvidence(contract,operation,evidence,args) {
    const available=evidence.ranking?.ranked_count??evidence.total_matching;
    requireEvidence(count(available)&&available<=evidence.total_matching);
    const end=Math.max(0,available-(page-1)*size);
-   const summary=args.mode==='summary';
+   const summary=args.mode==='summary'||args.mode==='count';
    requireEvidence(evidence.rows.length===(summary?0:Math.min(size,end)));
    if(typeof evidence.truncated==='boolean') requireEvidence(evidence.truncated===(!summary&&end>size));
   }

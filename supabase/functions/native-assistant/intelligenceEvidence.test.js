@@ -21,6 +21,14 @@ test('user-visible evidence must agree with its source identity, unit, actual pa
  }
 });
 
+test('validates a nonempty register count without requiring list rows',()=>{
+ const owner=assistantQuery('read_factory_job_summary');
+ const scope=owner.validate({mode:'count',status:'In Progress'});
+ const count={...e,capability:owner.id,source:owner.moduleInterface.source,version:owner.version,
+  requested_scope:scope,page:1,total_matching:3,rows:[],returned:0};
+ assert.equal(verifyReadEvidence(owner.moduleInterface,owner.id,count,scope),count);
+ assert.throws(()=>verifyReadEvidence(owner.moduleInterface,owner.id,{...count,rows:[{status:'in_progress'}],returned:1},scope),{code:'business_read_unavailable'});
+});
 const outlet={id:'first',name:'Corner'};
 const owner=assistantQuery('read_operating_expenses');
 const expense=(month,amount)=>({source:owner.moduleInterface.source,version:owner.version,capability:owner.id,
