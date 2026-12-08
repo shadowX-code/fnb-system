@@ -10,9 +10,9 @@ const schema=properties=>({type:'object',properties,required:Object.keys(propert
 const tool=(name,description,properties)=>({type:'function',name,description,strict:true,parameters:schema(properties)});
 
 export const gatewayTools=[
- tool('discover_datasets','Browse authorized FeedX datasets. Search a short business subject or leave search null. Optional workspace: finance, restaurant, marketing, people, crew, factory, platform or other. Inspect a selected dataset before querying it.',{search:optional,workspace:optional,page:{type:'integer'}}),
- tool('describe_dataset','Describe one authorized dataset, its canonical fields, measures, workflow meaning, relationships, scope and exact query options.',{dataset:text}),
- tool('query_dataset','Read one described dataset. query_json has optional scope (organization, brand, outlet by display name or code; null means authorized population where supported), filters (declared parameters), where (array of {field,op,value}), sort ({field,direction}), group_by (declared dimensions), aggregate ({function,measure}), and limit. Scope and filters are separate. Query multiple periods or named entities with separate calls unless the source describes a native comparison.',{dataset:text,query_json:text}),
+ tool('discover_datasets','Browse authorized FeedX datasets. Search a short business subject or leave search null. Optional workspace: finance, restaurant, marketing, people, crew, factory, platform or other. Use the returned dataset key for describe_dataset or query_dataset. If the response includes a description for that dataset, use its filters directly.',{search:optional,workspace:optional,page:{type:'integer'}}),
+ tool('describe_dataset','Use the discovery result’s exact dataset key or its unique displayed name. Describe its canonical fields, measures, workflow meaning, relationships, scope and exact query options.',{dataset:text}),
+ tool('query_dataset','Use the exact dataset key returned by discovery or description. query_json has optional scope (organization, brand, outlet by display name or code; null means authorized population where supported), filters (declared parameters), where (array of {field,op,value}), sort ({field,direction}), group_by (declared dimensions), aggregate ({function,measure}), and limit. Scope and filters are separate. Query multiple periods or named entities with separate calls unless the source describes a native comparison.',{dataset:text,query_json:text}),
 ];
 
 export const isGatewayTool=name=>gatewayTools.some(tool=>tool.name===name);
@@ -24,6 +24,7 @@ const string=(v,max)=>typeof v==='string'&&v.trim().length>0&&v.length<=max;
 const nullable=(v,max)=>v===null||string(v,max);
 const scopedKeys=['organization','brand','outlet'];
 const fieldsFor=op=>businessSemanticEntry(op).declared_fields||[];
+const datasetKey=value=>entityKey(value).replace(/^read /u,'');
 const workspaceFor=op=>{
  const section=op.moduleInterface.source?.split('/')[1];
  if(['sales-purchase','inventory','operations','overview'].includes(section))return 'restaurant';
@@ -159,6 +160,22 @@ export function createDataGateway({operations,business,currentCapabilities,query
  const byId=new Map(reads.map(op=>[op.id,op]));
  const workspaces=[...new Set(reads.map(workspaceFor))].sort();
 
+ function describe(op,allowed){
+  const entry=businessSemanticEntry(op);
+  const profile=resourceProfile(op);
+  const filters=publicFilters(op,queryTool);
+  const managedScope=scopedKeys.filter(key=>Object.hasOwn(op.tool.parameters.properties,key+'_id'));
+  const relationships=semanticTopics(op).map(topic=>({name:topic.title||topic.key,definition:topic.definition,grain:topic.grain,
+   time_basis:topic.time_basis,limitations:topic.limitations,dependencies:(topic.dependencies||[]).flatMap(dep=>
+    allowed.has(dep.operation)?[{dataset:dep.operation,role:dep.role,join:dep.join,mode:dep.mode}]:[])}));
+  return {dataset:op.id,label:op.label,description:entry.description,source:entry.source,scope:entry.scope,
+   authority:entry.authority,managed_scope:managedScope,filters,fields:entry.declared_fields,
+   semantics:{entities:entry.semantics?.entities,time:entry.semantics?.time,metrics:entry.semantics?.metrics&&Object.fromEntries(Object.entries(entry.semantics.metrics).map(([key,{analysis,...value}])=>[key,value]))},
+   relationships,group_by:profile?.axes||[],period_comparison:profile?.period||null,calendar_scopes:profile?.calendar_scopes,
+   aggregate_measures:op.gatewayMeasures||{},row_operations:'where, sort and custom measures require every matching source row on an authorized complete page. Group-only uses the source’s bounded population window. Native filters and modes are preferred for large populations.',
+   limits:entry.pagination,unsupported:entry.query?.unsupported};
+ }
+ const names=op=>[op.id,op.label,...op.resourceNames||[]].map(datasetKey);
  return {tools:gatewayTools,async execute(name,raw,signal,options){
   const input=decode(name,raw);
   if(!input)return bad(name==='query_dataset'?'query_json':'dataset');
@@ -177,38 +194,30 @@ export function createDataGateway({operations,business,currentCapabilities,query
     return {op,score};
    }).filter(row=>row.score>0).sort((a,b)=>b.score-a.score||a.op.label.localeCompare(b.op.label));
    const start=(input.page-1)*10;
-   const operations=scored.slice(start,start+10).map(({op})=>({operation:op.id,label:op.label,workspace:workspaceFor(op),
+   const operations=scored.slice(start,start+10).map(({op})=>({dataset:op.id,operation:op.id,label:op.label,workspace:workspaceFor(op),
     scope:op.scope,source:op.moduleInterface.source,kind:'READ'}));
+   const unique=input.page===1&&scored.length&&(scored.length===1||search&&names(scored[0].op).includes(datasetKey(search))&&
+    !scored.slice(1).some(({op})=>names(op).includes(datasetKey(search))))?scored[0].op:null;
    return meta({operations,total_operations:scored.length,page:input.page,has_more:scored.length>start+10,
+    ...unique?{description:describe(unique,allowed)}:{},
     workspaces:workspaces.filter(section=>reads.some(op=>workspaceFor(op)===section&&allowed.has(op.id))),
     query_outcome:operations.length?'SUCCESS':'NO_MATCH',
-    instruction:operations.length?'Describe a matching dataset. This is metadata, with no records checked.':'No dataset matched. Try its business subject or browse an authorized workspace.'});
+    instruction:operations.length?'Copy a returned dataset key into describe_dataset or query_dataset. If the description is included you already have its filters. No records checked.':'No dataset matched. Try its business subject or browse an authorized workspace.'});
   }
 
-  const op=byId.get(input.dataset);
-  if(!op)return failure('dataset_not_found','NO_MATCH','Choose an authorized dataset from discovery.');
+  const exact=byId.get(input.dataset);
+  const matches=exact?[]:reads.filter(op=>allowed.has(op.id)&&names(op).includes(datasetKey(input.dataset)));
+  const op=exact||matches.length===1&&matches[0];
+  if(!op)return failure(matches.length>1?'entity_ambiguous':'dataset_not_found',matches.length>1?'AMBIGUOUS':'NO_MATCH',
+   'Run discover_datasets and copy the exact dataset key it returned. Do not invent an identifier.');
   if(!allowed.has(op.id)){
    const denied=caps.find(c=>c.id===op.id)?.availability!=='disabled';
    return failure(denied?'business_read_denied':'capability_disconnected','UNAUTHORIZED','No records were checked. Do not substitute a different dataset for this result.');
   }
-  const entry=businessSemanticEntry(op);
   const filters=publicFilters(op,queryTool);
   const profile=resourceProfile(op);
-  if(name==='describe_dataset'){
-   const parameters=Object.fromEntries(Object.entries(filters).map(([key,{type,nullable,enum:choices,description,minimum,maximum}])=>
-    [key,{type,...nullable?{nullable}:{},...choices?{choices}:{},...description?{description}:{},...minimum!==undefined?{minimum}:{},...maximum!==undefined?{maximum}:{}}]));
-   const managedScope=scopedKeys.filter(key=>Object.hasOwn(op.tool.parameters.properties,key+'_id'));
-   const relationships=semanticTopics(op).map(topic=>({name:topic.title||topic.key,definition:topic.definition,grain:topic.grain,
-    time_basis:topic.time_basis,limitations:topic.limitations,dependencies:(topic.dependencies||[]).flatMap(dep=>
-     allowed.has(dep.operation)?[{dataset:dep.operation,role:dep.role,join:dep.join,mode:dep.mode}]:[])}));
-   return meta({operations:[{operation:op.id,kind:'READ',label:op.label}],total_operations:1,query_outcome:'SUCCESS',
-    dataset:op.id,label:op.label,description:entry.description,source:entry.source,scope:entry.scope,
-    authority:entry.authority,managed_scope:managedScope,filters:parameters,fields:entry.declared_fields,
-    semantics:{entities:entry.semantics?.entities,time:entry.semantics?.time,metrics:entry.semantics?.metrics&&Object.fromEntries(Object.entries(entry.semantics.metrics).map(([key,{analysis,...value}])=>[key,value]))},
-    relationships,group_by:profile?.axes||[],period_comparison:profile?.period||null,calendar_scopes:profile?.calendar_scopes,
-    aggregate_measures:op.gatewayMeasures||{},row_operations:'where/sort/measure require every matching source row on an authorized complete page. Narrow scope first when coverage is incomplete. Group-only uses the source\'s supported bounded population window. Native filters and modes are preferred for large populations.',
-    limits:entry.pagination,unsupported:entry.query?.unsupported});
-  }
+  if(name==='describe_dataset')return meta({operations:[{dataset:op.id,operation:op.id,kind:'READ',label:op.label}],
+   total_operations:1,query_outcome:'SUCCESS',...describe(op,allowed)});
 
   const query=input.query;
   if(query.scope!==undefined&&(!own(query.scope,scopedKeys)||Object.values(query.scope).some(v=>!nullable(v,120))))return bad('scope');

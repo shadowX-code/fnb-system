@@ -28,9 +28,10 @@ function fixture({rowsApi=evidence}={}){
 test('gateway discovers and describes only currently authorized resources and rechecks before execution',async()=>{
  const {gateway,reads,revoke}=fixture();
  const discovery=await gateway.execute('discover_datasets',{workspace:null,search:'sales',page:1});
- assert.deepEqual(discovery.operations.map(r=>r.operation),[salesInputRead.id]);
+ assert.deepEqual(discovery.operations.map(r=>r.dataset),[salesInputRead.id]);
+ assert.equal(discovery.description.dataset,salesInputRead.id);
  assert.equal((await gateway.execute('describe_dataset',{dataset:reportRead.id})).error,'business_read_denied');
- const description=await gateway.execute('describe_dataset',{dataset:salesInputRead.id});
+ const description=await gateway.execute('describe_dataset',{dataset:salesInputRead.label});
  assert(description.aggregate_measures.signed_sales_amount);
  assert(!description.filters.outlet_id);
  revoke();
