@@ -45,7 +45,7 @@ const workspaceFor=op=>{
  return {hr:'people',system:'platform'}[section]||section||'other';
 };
 const failure=(code,outcome,instruction)=>({error:code,query_outcome:outcome,no_evidence:true,not_business_evidence:true,instruction});
-const bad=field=>({...failure('tool_arguments_invalid','UNSUPPORTED','No records were checked. Correct this argument using the dataset description.'),validation:{field,reason:'unsupported_value'}});
+const bad=(field,expected)=>({...failure('tool_arguments_invalid','UNSUPPORTED','No records were checked. Retry with the allowed fields and values shown in validation.expected.'),validation:{field,reason:'unsupported_value',...expected?{expected}:{}}});
 const meta=(value)=>({discovery_only:true,not_business_evidence:true,...value});
 const sourceKeys=Object.keys(queryParameters);
 const operators=['eq','neq','lt','lte','gt','gte','in'];
@@ -63,7 +63,8 @@ function decode(name,args){
  if(filters!=null&&(!Array.isArray(filters)||filters.length>20||
   filters.some(filter=>!own(filter,['field','value'])||!string(filter.field,80)||!Object.hasOwn(filter,'value'))||
   new Set(filters.map(filter=>filter.field)).size!==filters.length))return null;
- const query=Object.fromEntries(Object.entries(structured).filter(([,value])=>value!=null));
+ const query=Object.fromEntries(Object.entries(structured).filter(([,value])=>value!=null&&!(Array.isArray(value)&&!value.length)));
+ if(object(query.scope))query.scope=Object.fromEntries(Object.entries(query.scope).filter(([,value])=>value!=null));
  if(filters)query.filters=Object.fromEntries(filters.map(({field,value})=>[field,value]));
  return {dataset,query};
 }
@@ -121,7 +122,7 @@ async function scopedArgs(op,query,caller,signal){
  const scope=query.scope||{};
  const args={...query.filters},resolved={};
  for(const key of scopedKeys){
-  if(Object.hasOwn(scope,key)&&!Object.hasOwn(fields,key+'_id'))return {error:bad('scope.'+key)};
+  if(Object.hasOwn(scope,key)&&!Object.hasOwn(fields,key+'_id'))return {error:bad('scope.'+key,scopedKeys.filter(k=>Object.hasOwn(fields,k+'_id')))};
  }
  if(fields.outlet_id){
   if(scope.outlet){
@@ -207,7 +208,9 @@ export function createDataGateway({operations,business,currentCapabilities,query
    const candidates=reads.filter(op=>allowed.has(op.id)&&(!input.workspace||workspaceFor(op)===input.workspace));
    const scored=candidates.map(op=>{
     const primary=entityKey([op.label,...op.resourceNames||[],op.id,op.module_id].join(' '));
-    const body=entityKey([primary,...op.discoveryPhrases||[],...op.discoveryTerms||[],...semanticTopics(op).flatMap(t=>t.terms||[])].join(' '));
+    const entry=businessSemanticEntry(op);
+    const metrics=Object.entries(entry.semantics?.metrics||{}).flatMap(([key,metric])=>[key,metric.definition]);
+    const body=entityKey([primary,...op.discoveryPhrases||[],...op.discoveryTerms||[],...metrics,...semanticTopics(op).flatMap(t=>t.terms||[])].join(' '));
     const score=!words.length?1:words.reduce((sum,word)=>sum+(((' '+primary+' ').includes(' '+word+' '))?3:body.includes(word)?1:0),0)+
      (primary.includes(search)?5:0);
     return {op,score};
@@ -240,21 +243,21 @@ export function createDataGateway({operations,business,currentCapabilities,query
 
   const query=input.query;
   if(query.scope!==undefined&&(!own(query.scope,scopedKeys)||Object.values(query.scope).some(v=>!nullable(v,120))))return bad('scope');
-  if(query.filters!==undefined&&!own(query.filters,Object.keys(filters)))return bad('filters');
+  if(query.filters!==undefined&&!own(query.filters,Object.keys(filters)))return bad('filters',Object.keys(filters));
   const fields=fieldsFor(op);
   const where=query.where??[];
   if(!Array.isArray(where)||where.length>8||where.some(condition=>!own(condition,['field','op','value'])||
    !fields.includes(condition.field)||!operators.includes(condition.op)||(condition.op==='in'?
     !Array.isArray(condition.value)||!condition.value.length||condition.value.length>16||condition.value.some(v=>!scalar(v)):
-    !scalar(condition.value)&&condition.value!==null)))return bad('where');
-  if(query.sort!==undefined&&(!own(query.sort,['field','direction'])||!fields.includes(query.sort.field)||!['asc','desc'].includes(query.sort.direction)))return bad('sort');
+    !scalar(condition.value)&&condition.value!==null)))return bad('where',{fields,operators,canonical_filters:Object.keys(filters)});
+  if(query.sort!==undefined&&(!own(query.sort,['field','direction'])||!fields.includes(query.sort.field)||!['asc','desc'].includes(query.sort.direction)))return bad('sort',{fields,directions:['asc','desc']});
   if(query.aggregate!==undefined&&(!own(query.aggregate,['function','measure'])||
    !['count','sum','avg','min','max'].includes(query.aggregate.function)||
    (query.aggregate.function==='count'?query.aggregate.measure!=null:
-    typeof query.aggregate.measure!=='string'||!Object.hasOwn(op.gatewayMeasures||{},query.aggregate.measure))))return bad('aggregate');
+    typeof query.aggregate.measure!=='string'||!Object.hasOwn(op.gatewayMeasures||{},query.aggregate.measure))))return bad('aggregate',{count:{measure:null},measures:Object.keys(op.gatewayMeasures||{}),instruction:'Use filters for the canonical measure or set aggregate to null.'});
   if(query.group_by!==undefined&&(!Array.isArray(query.group_by)||query.group_by.length<1||query.group_by.length>2||
-   new Set(query.group_by).size!==query.group_by.length||query.group_by.some(field=>!profile?.axes.includes(field))))return bad('group_by');
-  if(query.limit!==undefined&&(!Number.isSafeInteger(query.limit)||query.limit<1||query.limit>20))return bad('limit');
+   new Set(query.group_by).size!==query.group_by.length||query.group_by.some(field=>!profile?.axes.includes(field))))return bad('group_by',profile?.axes||[]);
+  if(query.limit!==undefined&&(!Number.isSafeInteger(query.limit)||query.limit<1||query.limit>20))return bad('limit',{min:1,max:20});
   const rowOps=Boolean(where.length||query.sort||query.aggregate);
   const resolved=await scopedArgs(op,query,caller,signal);
   if(resolved.error)return resolved.error;

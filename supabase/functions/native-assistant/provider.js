@@ -543,7 +543,7 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
     const wrongBasis=business.requiresQualification?.(confirmed,reply);
     if(unsafeAmount||wrongBasis||stopReason&&confirmed.length)reply=partial(reason||'unlinked_evidence');
     else if(!confirmed.length&&outcome==='UNAUTHORIZED')reply=businessFailureReply(outcome,claim.prompt,denied);
-    else if(!confirmed.length&&!attemptedRead&&exchanges.length)reply=unverifiedReadReply(claim.prompt);
+    else if(!confirmed.length&&exchanges.length)reply=attemptedRead&&denied?partial(reason||'source_unavailable'):unverifiedReadReply(claim.prompt);
     const cited=citedExcerpts(reply,confirmed,claim.prompt);
     await metadata(reason);
     return {reply:cited.includes(key)?reply:cited,input_tokens:inputTokens,output_tokens:outputTokens,latency_ms:Date.now()-started};

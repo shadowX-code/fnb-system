@@ -45,7 +45,7 @@ test('gateway bounds dimensions, uses canonical singleton scope, and preserves t
  assert.equal((await invoke(gateway,salesInputRead.id,{filters:{outlet_id:outlet.id}})).error,'tool_arguments_invalid');
  assert.equal((await invoke(gateway,salesInputRead.id,{where:[{field:'private_notes',op:'eq',value:'a'}]})).error,'tool_arguments_invalid');
  assert.equal(reads(),0);
- const result=await invoke(gateway,salesInputRead.id,{filters:{month:'2026-01-01'},
+ const result=await invoke(gateway,salesInputRead.id,{scope:{brand:null,organization:null,outlet:null},filters:{month:'2026-01-01'},
   where:[{field:'amount',op:'gte',value:0}],sort:{field:'amount',direction:'desc'},
   group_by:['channel_name'],aggregate:{function:'sum',measure:'signed_sales_amount'},limit:1});
  assert.equal(reads(),1);
