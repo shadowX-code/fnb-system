@@ -10,6 +10,8 @@ const labels='supplier:suppliers(name,category),category:purchase_categories(nam
 export const purchaseInputRead=readContract({
  id:'read_purchase_records',module_id:'purchase-input',version:3,label:'Restaurant monthly purchase entries and supplier totals',
  permission:'purchase_input.view',source:'/restaurant/purchases/input',scope:'Entered purchase rows for one authorized Restaurant outlet and calendar month.',
+ gatewayRequiresOutlet:true,
+ gatewayMeasures:{entry_amount:{field:'amount',unit:'MYR',definition:'Signed recorded amount on one matching purchase entry.'}},
  discoveryTerms:['recorded purchases','supplier ranking','leading supplier','top supplier'],
  discoveryPhrases:['purchase input','purchase entries','recorded purchase amounts','采购录入','采购金额','rekod pembelian','本月供应商采购额','本月供應商採購額','pembelian pembekal bulan ini'],
  boundArguments(a,prompt){

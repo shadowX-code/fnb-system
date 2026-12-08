@@ -8,7 +8,7 @@ const origins=new Set(['https://fnb-system-staging.vercel.app','http://localhost
 const safeCodes=new Set(['admin_required','settings_view_required','settings_edit_required','configuration_changed','configuration_invalid','connection_test_required','session_unavailable','session_limit','thread_capacity','title_invalid','memory_invalid','request_conflict','request_rate_limit','daily_request_limit','assistant_busy','conversation_limit','daily_token_budget','feedx_monthly_budget_exhausted','feedx_voice_minutes_exhausted','turn_unavailable','turn_no_longer_active','assistant_disabled','scope_required','voice_disabled','voice_test_required','voice_request_limit','voice_turn_tool_limit','voice_investigation_budget','voice_investigation_stalled','business_result_limit','voice_tool_turn_unavailable','realtime_not_authorized','voice_session_active','voice_session_expired','voice_capacity','voice_daily_limit','voice_approval_required','realtime_call_binding_failed']);
 Deno.serve(async request=>{
  const origin=request.headers.get('origin')||'';
- const headers={'Access-Control-Allow-Origin':origins.has(origin)?origin:'https://fnb-system-staging.vercel.app','Access-Control-Allow-Headers':'authorization,apikey,content-type,x-client-info,x-openai-agents-sdk','Access-Control-Allow-Methods':'POST,OPTIONS','Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Expose-Headers':'Location',Vary:'Origin'};
+ const headers={'Access-Control-Allow-Origin':origins.has(origin)?origin:'https://fnb-system-staging.vercel.app','Access-Control-Allow-Headers':'authorization,apikey,content-type,x-client-info,x-openai-agents-sdk,x-feedx-data-path','Access-Control-Allow-Methods':'POST,OPTIONS','Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Expose-Headers':'Location',Vary:'Origin'};
  const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers});
  if(Deno.env.get('SUPABASE_URL')!==STAGING)return json({error:'staging_only'},403);
  if(origin&&!origins.has(origin))return json({error:'origin_denied'},403);
@@ -32,6 +32,8 @@ Deno.serve(async request=>{
  const {data,error}=await caller.auth.getUser();
  if(error||!data.user)return json({error:'authentication_required'},401);
  const access=await businessAccess(caller);
+ const dataPath=request.headers.get('x-feedx-data-path');
+ if(dataPath&&dataPath!=='gateway'&&dataPath!=='legacy')return json({error:'invalid_request'},400);
  async function rpc(action:string,payload:unknown){
   const {data:result,error:failure}=await service.rpc('native_assistant_service',{p_actor:data.user!.id,p_action:action,p_payload:payload});
   if(failure){const code=safeCodes.has(failure.message)?failure.message:'assistant_request_failed';throw new AssistantError(code,failure.code==='42501'?403:failure.code==='40001'?409:failure.code==='54000'?429:failure.code==='55000'?409:400);}return result;
@@ -59,6 +61,6 @@ Deno.serve(async request=>{
   async function issueVoiceTicket(args:Record<string,unknown>,config:Record<string,unknown>){const token=newTicket();const {data:lease,error}=await service.rpc('native_assistant_voice_lease',{p_actor:data.user!.id,p_action:'ticket',p_payload:{...args,hash:await hashTicket(token),config:{...config,voice:args.voice}}});if(error)throw new AssistantError('voice_session_active',409);return {client_secret:token,webrtc_url:STAGING+'/functions/v1/native-assistant?voice=webrtc',maximum_seconds:lease.maximum_seconds};}
   const endVoice=(args:{session_id:string;request_id:string;provider:string})=>endVoiceLease(data.user!.id,args,{end:()=>reserveRealtime('end',args),connection});
   const traceVoice = (event:string, fields:Record<string,unknown>) => console.info(JSON.stringify({event,...fields}));
-  return json(await dispatch(body,{endVoice,issueVoiceTicket,voiceUsage,rpc,reserveRealtime,registry,voiceHistory,traceVoice,get:(name:string)=>Deno.env.get(name),signal:request.signal,access,caller,protectEvidence:true,adaptiveInvestigation:true}));
+  return json(await dispatch(body,{endVoice,issueVoiceTicket,voiceUsage,rpc,reserveRealtime,registry,voiceHistory,traceVoice,get:(name:string)=>Deno.env.get(name),signal:request.signal,access,caller,protectEvidence:true,adaptiveInvestigation:true,dataGateway:dataPath==='gateway'}));
  }catch(cause){return json({error:cause instanceof AssistantError?cause.code:'assistant_unavailable',...(cause instanceof AssistantError&&cause.diagnostic?{diagnostic:cause.diagnostic}:{})},cause instanceof AssistantError?cause.status:503);}
 });

@@ -25,6 +25,7 @@ import {reportRead} from '../_shared/finance/reportRead.js';
 import {leaveRead} from '../_shared/crew/leaveRead.js';
 import {employmentRead} from '../_shared/people/employmentRead.js';
 import {cleaningRead} from '../_shared/factory/cleaningRead.js';
+import {createDataGateway,gatewayAmounts,isGatewayTool} from './dataGateway.js';
 import {AssistantError} from '../_shared/assistantError.js';
 import {finishedGoodsRead} from '../_shared/factory/finishedGoodsRead.js';
 import {asksWorkflow,workflowKnowledge} from '../_shared/assistant/workflowGuidance.js';
@@ -47,9 +48,10 @@ export function validateBusinessArguments(id,args){
 export function capabilityConnected(config,id){return config.capability_connections?.[id]===true;}
 export function businessOperation(id){const operation=operations.find(item=>item.id===id);if(!operation)throw new AssistantError('tool_not_allowed',403);return operation;}
 export function businessToolIdentity(tool, args) {
- const id = tool === 'run_business_query' ? args?.operation : tool;
+ const id = tool === 'run_business_query' ? args?.operation : isGatewayTool(tool)?args?.dataset:tool;
  const operation = queryOperations.find(item => item.id === id);
  if (operation) return { operation: operation.id, operation_label: operation.label };
+ if(isGatewayTool(tool))return {operation:tool,operation_label:'FeedX dataset gateway'};
  if (tool === 'find_business_queries') return { operation: tool, operation_label: 'FeedX query discovery' };
  return {};
 }
@@ -58,6 +60,7 @@ export function businessToolArgumentShape(tool, args) {
  const parameters = queryOperations.find(item => item.id === id)?.tool.parameters
   || queryDiscoveryTools.find(item => item.name === id)?.parameters;
  if (!parameters) return {};
+ if(isGatewayTool(tool))return {};
  let inner = args;
  if (tool === 'run_business_query') {
   try { inner = queryEnvelopeArguments(tool, args).args; } catch { return {}; }
@@ -290,7 +293,8 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   if(!checks.length||operationalAnalysis(evidences,assistantQuery)?.comparisons.length)return null;
   return [...facts,...checks].join('\n');
  }
- return {
+ const currentCapabilities=async()=>businessCapabilities(loadConfig?await loadConfig():config||{},access||{});
+ const dispatcher={
   capabilities,
   guidance_sources:guideAvailable(config||{},access||{})?[{id:systemGuidance.id,module_id:systemGuidance.module_id,...systemGuidance.knowledge,availability:'live_source',retrieval:'current_release'}]:[],
   tools:(()=>{const offered=queryOperations.filter(operation=>indexed.find(item=>item.id===operation.id)?.availability==='connected');return offered.length>8?queryDiscoveryTools:offered.map(queryTool);})(),
@@ -402,7 +406,11 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    const connected=permittedSources(businessCapabilities(current,access||{}));
    return discoverSemanticTopics(queryOperations,connected,prompt.slice(0,240),{includeSources:false});
   },
-  validAnswerAmounts:(reply,evidences,options)=>verifiedAnswerAmounts(reply,evidences,assistantQuery,options),
+  validAnswerAmounts:(reply,evidences,options)=>verifiedAnswerAmounts(reply,evidences,id=>{
+   const owner=assistantQuery(id);
+   return owner.gatewayMeasures&&evidences.some(item=>item.capability===id&&item.gateway_view)?
+    {...owner,answerAmounts:item=>[...(owner.answerAmounts?.(item)||[]),...gatewayAmounts(item)]}:owner;
+  },options),
   planGoal,
   planTurn,
   turnScope:evidenceAccess?(prompt,history,signal)=>createInvestigationScope(prompt,{history,caller,signal}):undefined,
@@ -447,7 +455,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
    const ranked=matches.length===1?matches[0]:[...matches.map(rows=>rows[0]).filter(Boolean),...matches.flat()];
    return [...new Set([...(asksWorkflow(prompt)&&guideAvailable(config||{},access||{})?[systemGuidance.id]:[]),...ranked.map(item=>item.operation)])].slice(0,2).map(id=>queryTool(assistantQuery(id)));
   },
- async execute(id,args,signal,{correctArguments=false,excluded,prompt,history,withOutcome=false,turnPlan,currentEvidence=[],scopeContext,adaptive=false,modelDriven=false}={}){
+ async execute(id,args,signal,{correctArguments=false,excluded,prompt,history,withOutcome=false,turnPlan,currentEvidence=[],scopeContext,adaptive=false,modelDriven=false,gateway=false,gatewayScope}={}){
    if(!adaptive&&pageRequest(prompt)){
     turnPlan=turnPlan??await planTurn(prompt,history,signal);
     if(turnPlan?.pagination_reply)return {query_outcome:turnPlan.query_outcome,answer_hint:turnPlan.pagination_reply,no_evidence:true,not_business_evidence:true};
@@ -504,14 +512,14 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
     if(!capabilityConnected(current,id))throw new AssistantError('capability_disconnected',403);
     if(!operation.authorized(access||{}))throw new AssistantError(operation.deniedCode,403);
    }
-   if(operation.kind==='READ'&&typeof prompt==='string'&&operation.scopeTextArguments){
+   if(!gateway&&operation.kind==='READ'&&typeof prompt==='string'&&operation.scopeTextArguments){
     const proposed=operation.scopeTextArguments(args,prompt,plan?.intent);
     if(args?.measure!=null&&proposed?.measure!==args.measure&&proposed?.measure!=null)
      scopeConflict('measure',{measure:proposed.measure});
     if(!modelDriven)args=proposed;
    }
    const domain=domainOf(operation);
-   let resolvedScope,groupBy;
+   let resolvedScope=gatewayScope,groupBy;
    try{
     if(args===undefined)invalidArgument('invalid_json');
     if(operation.kind==='READ'&&args&&typeof args==='object'&&!Array.isArray(args)){
@@ -542,7 +550,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
       args=scoped.args;
       resolvedScope=scoped.resolved;
      }
-     if(properties.outlet_id&&!plan?.page&&!plan?.followUp&&(!scopeContext||plan?.resumeArguments)){
+     if(!gateway&&properties.outlet_id&&!plan?.page&&!plan?.followUp&&(!scopeContext||plan?.resumeArguments)){
       if(args.outlet_name!=null&&(typeof args.outlet_name!=='string'||!args.outlet_name.trim()||args.outlet_name.length>120))
        invalidArgument('unsupported_value','outlet_name');
       // Only an independently identified single-domain turn can bind a name from the whole utterance.
@@ -601,7 +609,7 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
     // An owner may require its canonical population summary. Do not
     // turn a population review back into a page or drop the verified total.
     if(groupBy&&args.mode==='summary'&&operation.populationArguments)groupBy=null;
-    const limitation=typeof prompt==='string'&&operation.unsupportedEvidence?.find(topic=>matchSemanticTopic(prompt,topic.terms));
+    const limitation=!gateway&&typeof prompt==='string'&&operation.unsupportedEvidence?.find(topic=>matchSemanticTopic(prompt,topic.terms));
     if(limitation&&!currentEvidence.some(item=>item.capability===id&&item.coverage?.reason===limitation.reason))args={...args,...limitation.arguments};
     const normalized=operation.validate(args);
     if(groupBy&&(normalized.mode!=='list'||normalized.page!==1))invalidArgument('invalid_combination','group_by');
@@ -709,6 +717,8 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   format(id,evidence,prompt,options){return assistantQuery(id).format?.(evidence,prompt,options)||null;},
   completeTextPage(evidence,plan){return plan?.textPage?finishedGoodsRead.completeTextPage(evidence,plan.textPage):null;},
  };
+ dispatcher.gateway=createDataGateway({operations,business:dispatcher,currentCapabilities,queryTool,caller});
+ return dispatcher;
 }
 
 export async function businessAccess(caller){

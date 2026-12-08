@@ -4,7 +4,7 @@ import {exactName} from './entityResolution.js';
 // A domain supplies the fixed table or table-valued RPC, fields, date and name-column mapping.
 // The count and pages use exactly the same scoped query. No submitted value
 // can choose the source table, requested columns or PostgREST operator.
-export function recordPageRead({id,module_id,label,resourceNames,permission,source,scope,table,rpc,rpcArguments,fields,filters={},filterValues={},summaryFromPage=false,groupLimitation,dateField,dateWindow=false,order=[{key:'id'}],calendarMonth=false,outletScope=false,description,analysisRelationships,boundArguments,formatEvidence,answerAmounts,project=data=>data}){
+export function recordPageRead({id,module_id,label,resourceNames,permission,source,scope,table,rpc,rpcArguments,fields,filters={},filterValues={},gatewayMeasures,summaryFromPage=false,groupLimitation,dateField,dateWindow=false,order=[{key:'id'}],calendarMonth=false,outletScope=false,description,analysisRelationships,boundArguments,formatEvidence,answerAmounts,project=data=>data}){
  const optionalName={type:'string',nullable:true,maxLength:120};
  const properties=Object.fromEntries(Object.keys(filters).map(key=>[key,{
   ...optionalName,...filterValues[key]?{enum:filterValues[key]}:{},
@@ -12,7 +12,7 @@ export function recordPageRead({id,module_id,label,resourceNames,permission,sour
  }]));
  if(dateField)Object.assign(properties,{from:{...date,nullable:true},to:{...date,nullable:true}});
  const defaults=Object.fromEntries(Object.keys(properties).map(key=>[key,null]));
- return readContract({id,module_id,label,resourceNames,source,scope,permission,outletScope,groupWindow:500,groupLimitation,version:2,boundArguments,formatEvidence,answerAmounts,
+ return readContract({id,module_id,label,resourceNames,source,scope,permission,outletScope,gatewayMeasures,groupWindow:500,groupLimitation,version:2,boundArguments,formatEvidence,answerAmounts,
   description:'Count or list '+label+'. '+description,
   properties:{page,mode:{type:'string',enum:['list','summary'],description:summaryFromPage?'Summary gives the matching count and the declared measures when all matching records fit the safe query window. Use list for recorded values and other row attributes.':'summary gives the count of matching entries. Use list for recorded values and other row attributes.'},...(outletScope?{outlet_id:uuid}:{}),...(calendarMonth?{month}:{}),...(dateWindow?{from:date,to:date}:{}),...properties},
   normalizeArguments:args=>args&&typeof args==='object'&&!Array.isArray(args)?{mode:'list',page:1,...defaults,...args}:args,
