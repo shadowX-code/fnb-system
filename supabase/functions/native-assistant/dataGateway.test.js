@@ -10,7 +10,8 @@ const outlet={id:'96b39786-ae76-499c-a93a-9ba2374acbd3',name:'Example Branch',co
 const rows=[{status:'open',channel_name:'Counter',amount:40},{status:'open',channel_name:'Delivery',amount:-10},{status:'closed',channel_name:'Counter',amount:120}];
 const evidence={capability:salesInputRead.id,source:salesInputRead.source,version:salesInputRead.version,
  query_outcome:'SUCCESS',total_matching:3,aggregate_complete:true,rows,truncated:false,requested_scope:{mode:'list'}};
-const invoke=(gateway,dataset,query)=>gateway.execute('query_dataset',{dataset,query_json:JSON.stringify(query)});
+const invoke=(gateway,dataset,{filters,...query})=>gateway.execute('query_dataset',{dataset,...query,
+ ...(filters?{filters:Object.entries(filters).map(([field,value])=>({field,value}))}:{})});
 function fixture({rowsApi=evidence}={}){
  let connected=true,reads=0;
  const caller={from:()=>({select(){return this;},order(){return this;},limit(){return this;},abortSignal:async()=>({data:[outlet]})})};

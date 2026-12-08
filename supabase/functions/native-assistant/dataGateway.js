@@ -8,11 +8,25 @@ const text={type:'string'};
 const optional={type:['string','null']};
 const schema=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
 const tool=(name,description,properties)=>({type:'function',name,description,strict:true,parameters:schema(properties)});
+const array=items=>({type:['array','null'],items});
+const maybeObject=properties=>({...schema(properties),type:['object','null']});
+const value={anyOf:[{type:['string','number','boolean','null']},{type:'array',items:{type:['string','number','boolean']}}]};
+const queryParameters={
+ dataset:text,
+ scope:maybeObject({organization:optional,brand:optional,outlet:optional}),
+ filters:array(schema({field:text,value})),
+ where:array(schema({field:text,op:{type:'string',enum:['eq','neq','lt','lte','gt','gte','in']},value})),
+ sort:maybeObject({field:text,direction:{type:'string',enum:['asc','desc']}}),
+ group_by:array(text),
+ aggregate:maybeObject({function:{type:'string',enum:['count','sum','avg','min','max']},measure:optional}),
+ limit:{type:['integer','null']},
+};
+
 
 export const gatewayTools=[
  tool('discover_datasets','Browse authorized FeedX datasets. Search a short business subject or leave search null. Optional workspace: finance, restaurant, marketing, people, crew, factory, platform or other. Use the returned dataset key for describe_dataset or query_dataset. If the response includes a description for that dataset, use its filters directly.',{search:optional,workspace:optional,page:{type:'integer'}}),
  tool('describe_dataset','Use the discovery result’s exact dataset key or its unique displayed name. Describe its canonical fields, measures, workflow meaning, relationships, scope and exact query options.',{dataset:text}),
- tool('query_dataset','Use the exact dataset key returned by discovery or description. query_json has optional scope (organization, brand, outlet by display name or code; null means authorized population where supported), filters (declared parameters), where (array of {field,op,value}), sort ({field,direction}), group_by (declared dimensions), aggregate ({function,measure}), and limit. Scope and filters are separate. Query multiple periods or named entities with separate calls unless the source describes a native comparison.',{dataset:text,query_json:text}),
+ tool('query_dataset','Use a dataset key returned by discovery or description. Pass scope by display name/code and filters as named values from the description. Set unused fields to null. Where/sort and custom aggregates require complete authorized rows. Use separate queries for named entities or periods unless the source describes a native comparison.',queryParameters),
 ];
 
 export const isGatewayTool=name=>gatewayTools.some(tool=>tool.name===name);
@@ -33,7 +47,7 @@ const workspaceFor=op=>{
 const failure=(code,outcome,instruction)=>({error:code,query_outcome:outcome,no_evidence:true,not_business_evidence:true,instruction});
 const bad=field=>({...failure('tool_arguments_invalid','UNSUPPORTED','No records were checked. Correct this argument using the dataset description.'),validation:{field,reason:'unsupported_value'}});
 const meta=(value)=>({discovery_only:true,not_business_evidence:true,...value});
-const sourceKeys=['scope','filters','where','sort','group_by','aggregate','limit'];
+const sourceKeys=Object.keys(queryParameters);
 const operators=['eq','neq','lt','lte','gt','gte','in'];
 const scalar=v=>v!==null&&['string','number','boolean'].includes(typeof v);
 const comparable=(a,b)=>scalar(a)&&scalar(b)&&typeof a===typeof b;
@@ -44,11 +58,14 @@ function decode(name,args){
  if(name==='discover_datasets')return own(args,['search','workspace','page'])&&nullable(args.search,120)&&nullable(args.workspace,40)&&
   Number.isSafeInteger(args.page)&&args.page>=1&&args.page<=20?args:null;
  if(name==='describe_dataset')return own(args,['dataset'])&&string(args.dataset,100)?args:null;
- if(name!=='query_dataset'||!own(args,['dataset','query_json'])||!string(args.dataset,100)||typeof args.query_json!=='string'||args.query_json.length>4000)return null;
- try{
-  const query=JSON.parse(args.query_json);
-  return own(query,sourceKeys)?{dataset:args.dataset,query}:null;
- }catch{return null;}
+ if(name!=='query_dataset'||!own(args,sourceKeys)||!string(args.dataset,100)||JSON.stringify(args).length>4000)return null;
+ const {dataset,filters,...structured}=args;
+ if(filters!=null&&(!Array.isArray(filters)||filters.length>20||
+  filters.some(filter=>!own(filter,['field','value'])||!string(filter.field,80)||!Object.hasOwn(filter,'value'))||
+  new Set(filters.map(filter=>filter.field)).size!==filters.length))return null;
+ const query=Object.fromEntries(Object.entries(structured).filter(([,value])=>value!=null));
+ if(filters)query.filters=Object.fromEntries(filters.map(({field,value})=>[field,value]));
+ return {dataset,query};
 }
 
 function match(row,conditions){
@@ -164,21 +181,23 @@ export function createDataGateway({operations,business,currentCapabilities,query
   const entry=businessSemanticEntry(op);
   const profile=resourceProfile(op);
   const filters=publicFilters(op,queryTool);
+  const defaults=op.normalizeArguments?.({})||{};
+  const required_filters=Object.keys(filters).filter(key=>!Object.hasOwn(defaults,key));
   const managedScope=scopedKeys.filter(key=>Object.hasOwn(op.tool.parameters.properties,key+'_id'));
   const relationships=semanticTopics(op).map(topic=>({name:topic.title||topic.key,definition:topic.definition,grain:topic.grain,
    time_basis:topic.time_basis,limitations:topic.limitations,dependencies:(topic.dependencies||[]).flatMap(dep=>
     allowed.has(dep.operation)?[{dataset:dep.operation,role:dep.role,join:dep.join,mode:dep.mode}]:[])}));
   return {dataset:op.id,label:op.label,description:entry.description,source:entry.source,scope:entry.scope,
-   authority:entry.authority,managed_scope:managedScope,filters,fields:entry.declared_fields,
+   authority:entry.authority,managed_scope:managedScope,filters,required_filters,fields:entry.declared_fields,
    semantics:{entities:entry.semantics?.entities,time:entry.semantics?.time,metrics:entry.semantics?.metrics&&Object.fromEntries(Object.entries(entry.semantics.metrics).map(([key,{analysis,...value}])=>[key,value]))},
    relationships,group_by:profile?.axes||[],period_comparison:profile?.period||null,calendar_scopes:profile?.calendar_scopes,
    aggregate_measures:op.gatewayMeasures||{},row_operations:'where, sort and custom measures require every matching source row on an authorized complete page. Group-only uses the source’s bounded population window. Native filters and modes are preferred for large populations.',
    limits:entry.pagination,unsupported:entry.query?.unsupported};
  }
- const names=op=>[op.id,op.label,...op.resourceNames||[]].map(datasetKey);
+ const names=op=>[op.id,op.label,op.moduleInterface.source,...op.resourceNames||[]].map(datasetKey);
  return {tools:gatewayTools,async execute(name,raw,signal,options){
   const input=decode(name,raw);
-  if(!input)return bad(name==='query_dataset'?'query_json':'dataset');
+  if(!input)return bad(name==='query_dataset'?'query':'dataset');
   const caps=await currentCapabilities();
   const allowed=new Set(caps.filter(c=>c.availability==='connected'&&c.knowledge?.availability!=='denied').map(c=>c.id));
   if(name==='discover_datasets'){
@@ -202,7 +221,7 @@ export function createDataGateway({operations,business,currentCapabilities,query
     ...unique?{description:describe(unique,allowed)}:{},
     workspaces:workspaces.filter(section=>reads.some(op=>workspaceFor(op)===section&&allowed.has(op.id))),
     query_outcome:operations.length?'SUCCESS':'NO_MATCH',
-    instruction:operations.length?'Copy a returned dataset key into describe_dataset or query_dataset. If the description is included you already have its filters. No records checked.':'No dataset matched. Try its business subject or browse an authorized workspace.'});
+    instruction:operations.length?'Copy a returned dataset key into describe_dataset or query_dataset. If the description is included you already have its filters. No records checked.':'No dataset matched. Use a short subject without entity names or dates, or clear search and browse an authorized workspace.'});
   }
 
   const exact=byId.get(input.dataset);
@@ -267,6 +286,10 @@ export function gatewayModelResult(result){
   return evidence;
  }
  const {rows,returned_count,returned,access_scope_proof,...evidence}=result;
+ if(result.gateway_query){
+  for(const field of ['total_matching','total_count','aggregate_complete','summary','recorded_total','recorded_sales_total','entry_count'])
+   delete evidence[field];
+ }
  return evidence;
 }
 
