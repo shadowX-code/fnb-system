@@ -1276,6 +1276,6 @@
     "supabase/migrations/20261207094045_assistant_usage_governance.sql": "d100ddbeb061943af3910a22cf5effa357f069f8ff81060517201bce78cc3af7",
     "supabase/migrations/20261207114119_payroll_operator_deductions_unpaid_leave.sql": "949be51457801062baba46edb0e97204c741fc0de47a69d0747e0597a4152053",
     "supabase/migrations/20261207144616_factory_mesti_calibration_workflow.sql": "00e80fe488d02eaa6fc5d74494bdab4cf4062957e5e73df9f455abfdf42ac202",
-    "supabase/migrations/20261210144139_restaurant_purchase_comparison_read.sql": "357d65463988162fcf001fac69b81350a057351b300bf386c93884584098eab0"
+    "supabase/migrations/20261210151718_restaurant_purchase_comparison_read.sql": "357d65463988162fcf001fac69b81350a057351b300bf386c93884584098eab0"
   }
 }
