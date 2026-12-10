@@ -6,7 +6,14 @@ import { assistantCall } from './nativeAssistantService.js';
 
 vi.mock('./assistantEnvironment.js',()=>({ASSISTANT_STAGING_ALLOWED:true}));
 vi.mock('./nativeAssistantService.js',()=>({assistantCall:vi.fn()}));
-vi.mock('../../services/purchaseRecordService.js',()=>({purchaseRecordService:{getPurchaseRecordsForYear:async()=>[]}}));
+vi.mock('../../services/purchaseComparisonService.js',()=>({
+  readPurchaseComparison:async()=>({
+    year:2025, years:[2025], outletId:'outlet-id',
+    months:[2024,2025].flatMap(year=>Array.from({length:12},(_,i)=>({
+      year, month:i+1, netSales:year===2025&&i===4?100:null, totalPurchase:null, purchases:[],
+    }))),
+  }),
+}));
 vi.mock('../../services/salesRecordService.js',()=>({salesRecordService:{getSalesRecordsForYear:async()=>[]}}));
 vi.mock('../../services/auditLogService.js',()=>({auditLogService:{}}));
 const store={outlets:[{id:'outlet-id',name:'River Café',status:'active'}],salesRecords:[],purchaseRecords:[],

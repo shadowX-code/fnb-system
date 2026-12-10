@@ -275,7 +275,7 @@
     "docs/domains/payroll.md": "71e7042073d305922da7d469b1579efe171666d08486c226bb940ebdf07d6b53",
     "docs/domains/people-identity-rbac.md": "0ec0f37682402ad915bb84c94fa2892fa3001527018375d5fbf79ed15d1015de",
     "docs/domains/recruitment.md": "2b6c757b8b5b65f99e88dded07612ef84cf6cbba1262519fd26be692f778fc2b",
-    "docs/domains/restaurant-finance-and-purchasing.md": "1ebd8675bb1ba20bf36b3a55299a31f050994d44be4c94a8497152a47ce8e6d5",
+    "docs/domains/restaurant-finance-and-purchasing.md": "459377a0b638206990509a3cfde3b692fd1405f525347c7571c707a442edf5e1",
     "qa/staging/nativeAssistantCertification.mjs": "2422142963e09f829cec02826261d5bf51dc5a525f4289dcf00111caf5d70fa6",
     "qa/staging/nativeAssistantFinanceCostCertification.mjs": "4fc177ab66c750a2f51c1ee926ee83709c96703f866772ce9ea33481ed842622",
     "qa/staging/nativeAssistantOperationalCases.mjs": "a9670919965f5db25ccd8c6374b814ba207c50892e8c04aae5034feda95fe505",
@@ -433,7 +433,7 @@
     "src/features/sales-purchase/pages/OutletManagementPage.jsx": "a54d6e2b51e9ea0b1c967da41604e8d1175816c86dc961021b2f9adf890e0a68",
     "src/features/sales-purchase/pages/OutletPnlPage.jsx": "371fd50f6ac78829e7144e8027a015f23c503b3e2c66cf09571ae18ca07cff16",
     "src/features/sales-purchase/pages/ProductAnalyticsPage.jsx": "938e28f32499835ea5f3e932a0ba5bf06d0f3a1c8de36367e933ca7b2bb5b66b",
-    "src/features/sales-purchase/pages/PurchaseComparisonPage.jsx": "a304888b20f237b1ee8dbf8a2667888d239d43e0003432a7f3931976f64f750a",
+    "src/features/sales-purchase/pages/PurchaseComparisonPage.jsx": "0b4c51c4c8db56c2fb5cea71388035fef66e3d5b27950365755ba8d5f493b520",
     "src/features/sales-purchase/pages/PurchaseInputPage.jsx": "5cb43a0aaa7cae8cd02dc9bfd6cb4bae8be66359b515cdd52d4057cbce2d9c49",
     "src/features/sales-purchase/pages/SPDashboardPage.jsx": "c4259f9271cc73fea8f21dcfa81d001c8b240efaff0c248f8fcbb1459385395c",
     "src/features/sales-purchase/pages/SalesComparisonPage.jsx": "a88bbb8b1dfb5e7890c1fa65ebb2870e1e24dd59b77446301f031bc60d1c76ac",
@@ -476,6 +476,7 @@
     "src/services/payrollService.js": "ba4b47531eeb2c1753fea39b8b7750046c77ed5247c68ec4d40818a382fc7f7c",
     "src/services/productAnalyticsService.js": "dc82c3ca4387a606bc3b663395066faddae9633bcd4ca6bef3e8138bbcad4c51",
     "src/services/purchaseCategoryService.js": "048bac73af214e9a4c8bd933aa2485d90e9486b699af2442b8d4777188ae34c6",
+    "src/services/purchaseComparisonService.js": "962b53bc22f8b9cd60aa5836dec2daa892a64d80e34d1cf2ca61a2b6da23618d",
     "src/services/purchaseRecordService.js": "e10f786837a8e30185b1adb2374618f6a7d17d0daf7e8b5abe8253605feb6128",
     "src/services/reportingService.js": "551dadbd8f3b412710f6bdbe2cb60eafc0bbe1e3e61179afa65d9b46903ab2ac",
     "src/services/roleService.js": "531456e075f034a59094366692d3abb04fb48a42b5b965778ef0b522d6e38323",
@@ -1274,6 +1275,7 @@
     "supabase/migrations/20261206153524_assistant_coverage_evidence.sql": "fb0a524d0cd52a69fd6f99ad3b75c148440feeb736cd6a9a8d021004901af91d",
     "supabase/migrations/20261207094045_assistant_usage_governance.sql": "d100ddbeb061943af3910a22cf5effa357f069f8ff81060517201bce78cc3af7",
     "supabase/migrations/20261207114119_payroll_operator_deductions_unpaid_leave.sql": "949be51457801062baba46edb0e97204c741fc0de47a69d0747e0597a4152053",
-    "supabase/migrations/20261207144616_factory_mesti_calibration_workflow.sql": "00e80fe488d02eaa6fc5d74494bdab4cf4062957e5e73df9f455abfdf42ac202"
+    "supabase/migrations/20261207144616_factory_mesti_calibration_workflow.sql": "00e80fe488d02eaa6fc5d74494bdab4cf4062957e5e73df9f455abfdf42ac202",
+    "supabase/migrations/20261210144139_restaurant_purchase_comparison_read.sql": "357d65463988162fcf001fac69b81350a057351b300bf386c93884584098eab0"
   }
 }
