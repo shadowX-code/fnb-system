@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { AdminChartFloatingTooltip, AdminChartTooltipContent } from "../../../components/ui/AdminChart.jsx";
 import Badge from "../../../components/ui/Badge.jsx";
 import Card from "../../../components/ui/Card.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
@@ -65,19 +66,44 @@ function axis(values, padding, invert = false) {
   };
 }
 
+function tooltipPoint(key, element) {
+  const { left, width, top, bottom } = element.getBoundingClientRect();
+  return { key, anchor: { x: left + width / 2, top, bottom } };
+}
+
 export function ProductPerformanceMatrix({ products }) {
   const [category, setCategory] = useState("");
-  const [focusedKey, setFocusedKey] = useState("");
+  const [pinnedKey, setPinnedKey] = useState("");
+  const [hoverPoint, setHoverPoint] = useState(null);
+  const [focusPoint, setFocusPoint] = useState(null);
   const headingId = useId();
+  const tooltipId = useId();
   const categories = [...new Set(products.map(({ category }) => category))].sort();
   const categoryValue = categories.includes(category) ? category : "";
   const visible = categoryValue ? products.filter((row) => row.category === categoryValue) : products;
   const plotted = visible.slice(0, 100);
-  const focused = plotted.find(({ key }) => key === focusedKey);
+  const pinned = plotted.find(({ key }) => key === pinnedKey);
+  const preview = focusPoint ?? hoverPoint;
+  const previewProduct = plotted.find(({ key }) => key === preview?.key);
+  const tooltipOpen = Boolean(previewProduct);
   const thresholds = productMatrixThresholds(products);
-  const focusedBand = focused ? productMatrixBand(focused, thresholds) : null;
+  const pinnedBand = pinned ? productMatrixBand(pinned, thresholds) : null;
   const x = axis(products.map(({ quantity }) => quantity), 5);
   const y = axis(products.map(({ nett_sales }) => nett_sales), 7, true);
+
+  useEffect(() => {
+    if (!tooltipOpen) return undefined;
+    const dismiss = () => { setHoverPoint(null); setFocusPoint(null); };
+    const onKeyDown = (event) => { if (event.key === "Escape") dismiss(); };
+    window.addEventListener("scroll", dismiss, true);
+    window.addEventListener("resize", dismiss);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("scroll", dismiss, true);
+      window.removeEventListener("resize", dismiss);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [tooltipOpen]);
 
   return (
     <Card title="Product Performance Matrix" description="Units sold and net sales for the selected month.">
@@ -86,7 +112,7 @@ export function ProductPerformanceMatrix({ products }) {
           <SelectField label="Matrix category" value={categoryValue} searchable options={[
             { value: "", label: "All categories" },
             ...categories.map((value) => ({ value, label: value })),
-          ]} onChange={(value) => { setCategory(value); setFocusedKey(""); }} className="w-full max-w-xs" />
+          ]} onChange={(value) => { setCategory(value); setPinnedKey(""); setHoverPoint(null); setFocusPoint(null); }} className="w-full max-w-xs" />
           <p className="type-caption max-w-md text-text-secondary" id={headingId}>
             Average thresholds: {thresholds.units.toLocaleString(undefined, { maximumFractionDigits: 2 })} units and {reportCurrency.format(thresholds.sales)} net sales.
             {visible.length > plotted.length ? " Showing the first 100 by net sales." : ""}
@@ -101,30 +127,47 @@ export function ProductPerformanceMatrix({ products }) {
               <div data-matrix-threshold="sales" className="pointer-events-none absolute inset-x-0 border-t border-dashed border-text-muted" style={{ top: y(thresholds.sales) }} />
               {plotted.map((product) => {
                 const band = productMatrixBand(product, thresholds);
-                const selected = product.key === focusedKey;
+                const selected = product.key === pinnedKey;
                 return (
                   <button key={product.key} type="button" aria-label={"Inspect " + product.product} aria-pressed={selected}
                     className={"absolute h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary " + (selected ? "z-10" : "")}
-                    style={{ left: x(product.quantity), top: y(product.nett_sales) }} onClick={() => setFocusedKey(product.key)}
-                    title={product.product + " · " + product.quantity.toLocaleString() + " units · " + reportCurrency.format(product.nett_sales)}>
+                    aria-describedby={previewProduct?.key === product.key ? tooltipId : undefined}
+                    style={{ left: x(product.quantity), top: y(product.nett_sales) }}
+                    onPointerEnter={(event) => {
+                      if (event.pointerType !== "touch") setHoverPoint(tooltipPoint(product.key, event.currentTarget));
+                    }}
+                    onPointerLeave={() => setHoverPoint(null)}
+                    onFocus={(event) => {
+                      if (event.currentTarget.matches(":focus-visible")) setFocusPoint(tooltipPoint(product.key, event.currentTarget));
+                    }}
+                    onBlur={() => setFocusPoint(null)}
+                    onClick={() => setPinnedKey(product.key)}>
                     <span aria-hidden="true" className={"mx-auto block rounded-full ring-2 ring-white " + pointColors[band.tone] + (selected ? " h-4 w-4" : " h-3 w-3")} />
                   </button>
                 );
               })}
+              {previewProduct ? (
+                <AdminChartFloatingTooltip id={tooltipId} anchor={preview.anchor}>
+                  <AdminChartTooltipContent title={previewProduct.product} rows={[
+                    { label: "Units sold", value: previewProduct.quantity.toLocaleString() },
+                    { label: "Net sales", value: reportCurrency.format(previewProduct.nett_sales) },
+                  ]} note={productMatrixBand(previewProduct, thresholds).label} />
+                </AdminChartFloatingTooltip>
+              ) : null}
             </div>
             <p className="mt-1 text-right type-caption font-medium text-text-secondary">Units sold →</p>
           </div>
           <div className="min-w-0 space-y-2 rounded-lg border border-border p-3 text-sm">
-            <SelectField label="Inspect matrix product" value={focused?.key ?? ""} searchable options={[
+            <SelectField label="Inspect matrix product" value={pinned?.key ?? ""} searchable options={[
               { value: "", label: "Select a product" },
               ...plotted.map(({ key, product }) => ({ value: key, label: product })),
-            ]} onChange={setFocusedKey} />
-            {focused ? <>
-              <p className="break-words font-semibold">{focused.product}</p>
-              <Badge tone={focusedBand.tone}>{focusedBand.label}</Badge>
-              <p>{focused.quantity.toLocaleString()} units sold</p>
-              <p>{reportCurrency.format(focused.nett_sales)} net sales</p>
-              {focused.quantity > 0 ? <p>{reportCurrency.format(focused.nett_sales / focused.quantity)} net sales per unit</p> : null}
+            ]} onChange={setPinnedKey} />
+            {pinned ? <>
+              <p className="break-words font-semibold">{pinned.product}</p>
+              <Badge tone={pinnedBand.tone}>{pinnedBand.label}</Badge>
+              <p>{pinned.quantity.toLocaleString()} units sold</p>
+              <p>{reportCurrency.format(pinned.nett_sales)} net sales</p>
+              {pinned.quantity > 0 ? <p>{reportCurrency.format(pinned.nett_sales / pinned.quantity)} net sales per unit</p> : null}
             </> : <p className="type-caption text-text-secondary">Select a product to see its recorded units and net sales.</p>}
           </div>
         </div>
