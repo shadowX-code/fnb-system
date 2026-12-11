@@ -111,9 +111,9 @@ export const marketingService = {
     throwSupabaseError('marketing.upload', error);
     return rpc('marketing_finalize_asset', { p_asset: asset.id });
   },
-  async assetUrl(asset) {
+  async assetUrl(asset, {thumbnail=false}={}) {
     if (['retiring','retired'].includes(asset.state)) throw new Error('Publishing snapshot no longer stored. Source and approval evidence remain available.');
-    const { data, error } = await supabase.storage.from('marketing-media').createSignedUrl(asset.object_path, 300);
+    const { data, error } = await supabase.storage.from('marketing-media').createSignedUrl(asset.object_path, 300, thumbnail?{transform:{width:360,height:240,resize:'contain',quality:70}}:undefined);
     throwSupabaseError('marketing.asset_url', error);
     return data.signedUrl;
   },

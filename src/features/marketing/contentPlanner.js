@@ -60,6 +60,7 @@ export function recentCompleted(task,today=todayKey()){
 }
 export function revisionInstructions(task){
  if(task.status!=='revision_needed')return null;
+ if(typeof task.revision_instructions==='string')return task.revision_instructions.trim();
  const latest=[...(task.history||[])].filter(h=>Number.isInteger(h.revision)&&h.revision<=task.revision&&['request_revision','transition','approve'].includes(h.action)).sort((a,b)=>b.revision-a.revision)[0];
  return latest?.action==='request_revision'&&typeof latest.feedback==='string'?latest.feedback.trim():'';
 }
@@ -67,4 +68,13 @@ export function monthDays(month){
  const start=weekOf(month),end=shiftMonth(month,1);let last=shiftDate(end,-1);
  last=shiftDate(last,6-((new Date(last+'T12:00:00Z').getUTCDay()+6)%7));
  const days=[];for(let day=start;day<=last;day=shiftDate(day,1))days.push(day);return days;
+}
+
+export function checklistProgress(task){
+ const steps=task.checklist||[];
+ return {total:task.checklist_total??steps.length,done:task.checklist_done??steps.filter(step=>step.done).length};
+}
+
+export function plannerAttachments(task){
+ return (task.asset_ids||[]).map(id=>(task.assets||[]).find(asset=>asset.id===id)).filter(Boolean);
 }

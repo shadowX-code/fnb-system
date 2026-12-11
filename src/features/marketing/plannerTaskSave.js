@@ -19,9 +19,9 @@ export async function savePlannerTask(service,{task,intent,attempt,readBrand,isC
  const send=operation=>service.command({...operation,requestId:operation.requestId||attempt.id});
  try{return await send(attempt.rebased||initial)}catch(error){
   if(!revisionRejected(error))throw error;
-  const fresh=await service.read(intent.org,intent.payload.month,readBrand||'');
+  const fresh=await service.task(intent.org,intent.payload.month,readBrand||'',task.id);
   if(!isCurrent())throw error;
-  const current=fresh.tasks.find(t=>t.id===task.id&&t.brand_id===task.brand_id&&t.organization_id===task.organization_id);
+  const current=fresh?.brand_id===task.brand_id&&fresh.organization_id===task.organization_id?fresh:null;
   const after=current&&taskPayload(current);
   const conflicts=Object.keys(changes).filter(key=>!equal(after?.[key],before[key])&&!equal(after?.[key],changes[key]));
   if(attempt.rebased||!current||current.status!==task.status||current.linked_content_id!==task.linked_content_id||current.planning_month!==task.planning_month||conflicts.length){
@@ -31,9 +31,9 @@ export async function savePlannerTask(service,{task,intent,attempt,readBrand,isC
   attempt.rebased={...initial,revision:current.revision,requestId:crypto.randomUUID()};
   try{return await send(attempt.rebased)}catch(retryError){
    if(!revisionRejected(retryError))throw retryError;
-   const latest=await service.read(intent.org,intent.payload.month,readBrand||'');
+   const latest=await service.task(intent.org,intent.payload.month,readBrand||'',task.id);
    if(!isCurrent())throw retryError;
-   throw changedTask(latest.tasks.find(t=>t.id===task.id&&t.brand_id===task.brand_id&&t.organization_id===task.organization_id));
+   throw changedTask(latest?.brand_id===task.brand_id&&latest.organization_id===task.organization_id?latest:null);
   }
  }
 }

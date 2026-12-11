@@ -271,7 +271,7 @@
     "docs/domains/finance.md": "79c436c7125d99b0c8ab3afc89b201d8eb1c71ffc27bd964fcc4bd67b940c61b",
     "docs/domains/guest-ai.md": "d436aafcf4b6be0da888e3652ef548e6cd871e02108997b2515c8bc0ba48b717",
     "docs/domains/inventory-and-assets.md": "42c9f1c0944ff484c14eef0055a0376618ba0aa565e23688a7c4e89e53335185",
-    "docs/domains/marketing.md": "16cc3bee2a2902331dadde83ae5e4aa9649686b68495a6843fbe485e7580cb13",
+    "docs/domains/marketing.md": "90c509e211373393db8f4326499fbafb8b8ca558a521fac935303763120ba179",
     "docs/domains/payroll.md": "71e7042073d305922da7d469b1579efe171666d08486c226bb940ebdf07d6b53",
     "docs/domains/people-identity-rbac.md": "0ec0f37682402ad915bb84c94fa2892fa3001527018375d5fbf79ed15d1015de",
     "docs/domains/recruitment.md": "2b6c757b8b5b65f99e88dded07612ef84cf6cbba1262519fd26be692f778fc2b",
@@ -373,7 +373,7 @@
     "src/features/integrations/ExternalAgentsPage.jsx": "f1559ed6dd11413732436c97b9680d5aacf09daba6ed7ac62be1bde0781710a6",
     "src/features/integrations/PaymentIntegrationsPage.jsx": "41a7ec3e7c5e8cf8a7687ed74df9b99bad23dc82133d66dda7a241a335535223",
     "src/features/marketing/AIFlowsPage.jsx": "98d93b3ce04446170692b7c817f35ba84fb2da3cd48a28892c45f310bcae558b",
-    "src/features/marketing/ContentPlannerPage.jsx": "90115b2a445c01563a4236ef60bb047698736638d191bd2f991a7e782184443f",
+    "src/features/marketing/ContentPlannerPage.jsx": "1307708220969a49c9ca876038b6e9513c2c07f7838da6e3f11caa11969ca072",
     "src/features/marketing/CreatorsPage.jsx": "ed9b70d8b65574ac24a9009687fd6abd8e902211cff33a4294363357e0dc10be",
     "src/features/marketing/MarketingAdsPage.jsx": "49bc6309a292af80b1bdfe6e750c3b784d027145b27def418d6493c57bd6c3f8",
     "src/features/marketing/MarketingFAQPage.jsx": "a0b662d434db38492acd59b241bb375d39029d35d9bee3f30c3815268a0eaddc",
@@ -386,9 +386,9 @@
     "src/features/marketing/adsService.js": "d9e4d8dbf8886f5f96e10486f4cd9fa71f1cd5f2b273443623f36658ec145fbf",
     "src/features/marketing/creatorService.js": "25e0f196b80ceb7e87c72f04115d5e7e9582db88701da36b54835a448b12a8ae",
     "src/features/marketing/inboxService.js": "fe1a7364322b36deab8a89ff09ce0a42dbe136b75c6422ec2f281627afc36b80",
-    "src/features/marketing/marketingService.js": "1f0e3456404db27514ae91e60193a94c8fc864d40ec56b6a8199a38fe0e53abd",
+    "src/features/marketing/marketingService.js": "bc5819a03abfa5243147f646161777b80ec0d13388c40e50ca73936d055ecb57",
     "src/features/marketing/outreachService.js": "a38f5520dc93495b68f2edd6884f1f3ebddee88c1649ce33b6a60e10a524922b",
-    "src/features/marketing/plannerService.js": "1ddd040f2e7d19a1133757b45eced0332c18c799b9fd2b445ecd78d9ec51d062",
+    "src/features/marketing/plannerService.js": "3fa9869a4a224f4b5c6080341e3c4d3812ec13aeab823766778c4bbaa56436be",
     "src/features/operations-network/OperationsNetworkPage.jsx": "6d54f9a837c47d03154efd6f486b346ef02bd5a01d116c7cc3800272ce93e07b",
     "src/features/operations-network/networkModel.js": "c85f9e19f9e925c330622565e7b7dcc58536da08b9c9b0bf043eb06b0069973d",
     "src/features/recruitment/RecruitmentPage.jsx": "2096bbf244a32a653dbf50355a42dd4b79806c1b5a3ba674cc97be597a911c58",
@@ -1279,6 +1279,7 @@
     "supabase/migrations/20261207114119_payroll_operator_deductions_unpaid_leave.sql": "949be51457801062baba46edb0e97204c741fc0de47a69d0747e0597a4152053",
     "supabase/migrations/20261207144616_factory_mesti_calibration_workflow.sql": "00e80fe488d02eaa6fc5d74494bdab4cf4062957e5e73df9f455abfdf42ac202",
     "supabase/migrations/20261210151718_restaurant_purchase_comparison_read.sql": "357d65463988162fcf001fac69b81350a057351b300bf386c93884584098eab0",
-    "supabase/migrations/20261211065616_product_analytics_phase_one_authority.sql": "fc4c973f14013df415f3ba4b8dcc9de2ff1f56d20a3731090fdc4663262faa23"
+    "supabase/migrations/20261211065616_product_analytics_phase_one_authority.sql": "fc4c973f14013df415f3ba4b8dcc9de2ff1f56d20a3731090fdc4663262faa23",
+    "supabase/migrations/20261211084955_marketing_planner_scoped_reads.sql": "2721eba101a43d55f8b90dca575c576d2a98494866f238797a4181be6b4723c2"
   }
 }
