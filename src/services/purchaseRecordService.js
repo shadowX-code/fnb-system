@@ -1,3 +1,4 @@
+import { readCompleteInventoryRows as readCompleteRows } from "./inventoryCompleteRead.js";
 import { supabase } from "../lib/supabase";
 import { auditLogService } from "./auditLogService";
 import { throwSupabaseError } from "./supabaseError";
@@ -42,15 +43,8 @@ function mapPurchaseRecord(record) {
 export const purchaseRecordService = {
   async listPurchaseRecords() {
     logPurchaseRecordQuery("select:list_all", "dashboard.view OR purchase_input.view OR purchase_comparison.view");
-    const { data, error } = await supabase
-      .from("purchase_records")
-      .select(purchaseRecordSelect)
-      .order("year", { ascending: true })
-      .order("month", { ascending: true })
-      .order("amount", { ascending: false });
-
-    throwSupabaseError("purchase_records.list_all", error);
-    return (data ?? []).map(mapPurchaseRecord);
+    const { data } = await readCompleteRows("purchase_records", { select: purchaseRecordSelect, order: "year" });
+    return data.map(mapPurchaseRecord);
   },
 
   async getPurchaseRecords(outletId, year, month) {

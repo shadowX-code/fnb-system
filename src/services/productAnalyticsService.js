@@ -32,10 +32,20 @@ function lifecycleRequestId(value) {
 }
 
 export const productAnalyticsService = {
-  async listCompleteReports({ outletIds = [] } = {}) {
+  async listCompleteReports({ outletIds = [], periods } = {}) {
     if (!outletIds.length) return [];
-    const result = await readCompleteInventoryRows("product_sales_reports", {select: reportFields, in: {outlet_id: outletIds}, order: "uploaded_at", ascending: false});
-    return result.data.map(mapReport);
+    const filters = { outlet_id: outletIds };
+    if (periods?.length) {
+      filters.report_month = [...new Set(periods.map(({ month }) => month))];
+      filters.report_year = [...new Set(periods.map(({ year }) => year))];
+    }
+    const result = await readCompleteInventoryRows("product_sales_reports", {
+      select: reportFields, in: filters, order: "uploaded_at", ascending: false,
+    });
+    const reports = result.data.map(mapReport);
+    return periods?.length
+      ? reports.filter((row) => periods.some(({ year, month }) => row.report_year === year && row.report_month === month))
+      : reports;
   },
   async listCompleteItemsByReportIds(reportIds = []) {
     if (!reportIds.length) return [];

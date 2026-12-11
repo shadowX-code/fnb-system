@@ -231,4 +231,6 @@ Outlet source-editor links own `outletId` and `section` query state, resolve onl
 
 `DataTable` provides opt-in server-controlled sorting through column `onSort`/`sortDirection`, semantic `aria-sort` and native keyboard buttons; it never reorders supplied rows. Shared `ColumnSettings` uses the canonical `FloatingLayer` for viewport-aware placement, scrolling, keyboard dismissal/focus return, required columns, selected counts and reset. Consumers own user preference storage and data queries.
 
+Standard Admin selections use the canonical `SelectField` or a shared Selector wrapper. Use the shared date and month pickers for calendar values. Browser-native dropdowns are unsuitable for standard Admin controls.
+
 Shared `FloatingLayer` keeps popovers inside their modal accessibility tree and observes content-size changes so search, inline editing and validation remain anchored and viewport-bounded. Modal Escape handling leaves nested floating controls to dismiss first.

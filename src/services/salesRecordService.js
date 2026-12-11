@@ -1,3 +1,4 @@
+import { readCompleteInventoryRows as readCompleteRows } from "./inventoryCompleteRead.js";
 import { supabase } from "../lib/supabase";
 import { auditLogService } from "./auditLogService";
 import { throwSupabaseError } from "./supabaseError";
@@ -10,15 +11,8 @@ function logSalesRecordQuery(operation, permission, context = {}) {
 export const salesRecordService = {
   async listSalesRecords() {
     logSalesRecordQuery("select:list_all", "dashboard.view OR sales_input.view OR sales_comparison.view");
-    const { data, error } = await supabase
-      .from("sales_records")
-      .select("id,outlet_id,year,month,channel_id,channel_name,amount,remark,created_at,updated_at")
-      .order("year", { ascending: true })
-      .order("month", { ascending: true })
-      .order("channel_name", { ascending: true });
-
-    throwSupabaseError("sales_records.list_all", error);
-    return data ?? [];
+    const { data } = await readCompleteRows("sales_records", { select: "id,outlet_id,year,month,channel_id,channel_name,amount,remark,created_at,updated_at", order: "year" });
+    return data;
   },
 
   async getSalesRecords(outletId, year, month) {
