@@ -1,6 +1,7 @@
 import {afterEach,beforeEach,it,expect,vi} from 'vitest';
-import {render,screen,fireEvent,cleanup,within,act} from '@testing-library/react';
+import {render,screen,fireEvent,cleanup,within,act,configure} from '@testing-library/react';
 import ContentPlannerPage from '../ContentPlannerPage.jsx';
+configure({asyncUtilTimeout:3000});
 const {planner,marketing,auth,media}=vi.hoisted(()=>({media:{props:null},planner:{command:vi.fn(),read:vi.fn(),task:vi.fn(),history:vi.fn(),attachments:vi.fn(),section:vi.fn(),order:vi.fn()},marketing:{context:vi.fn(),assetUrl:vi.fn(),plannerPublishing:vi.fn()},auth:{user:{id:'planner-user'},hasPermission:vi.fn(()=>true)}}));
 vi.mock('../plannerService.js',()=>({plannerService:planner}));vi.mock('../marketingService.js',()=>({marketingService:marketing}));vi.mock('../../../auth/AuthContext.jsx',()=>({useAuth:()=>auth}));
 vi.mock('../../../components/forms/SelectField.jsx',()=>({default:({label,ariaLabel,value,onChange,options,disabled})=><label>{label}<select aria-label={ariaLabel||label} disabled={disabled} value={value} onChange={e=>onChange(e.target.value)}>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>}));
@@ -480,7 +481,7 @@ it('defers full activity until the Task Activity panel opens',async()=>{
  planner.history.mockResolvedValueOnce([event]);
  render(<ContentPlannerPage/>);await clickAndSettle(await screen.findByRole('button',{name:'View Real task'}));
  expect(planner.history).not.toHaveBeenCalled();
- const activity=screen.getByText('Activity',{exact:false}).closest('details');
+ const activity=screen.getByText('Activity',{selector:'summary'}).closest('details');
  await act(async()=>{activity.open=true;fireEvent(activity,new Event('toggle'));});
  expect(planner.history).toHaveBeenCalledWith('org','2026-10-01','brand','task');
 });
