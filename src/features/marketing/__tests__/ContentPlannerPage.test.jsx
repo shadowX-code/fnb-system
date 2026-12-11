@@ -464,7 +464,7 @@ it('loads one shared thumbnail near the viewport and keeps video originals idle'
   render(<ContentPlannerPage/>);await screen.findByRole('button',{name:'View Real task'});
   expect(marketing.assetUrl).not.toHaveBeenCalled();
   expect(planner.attachments).not.toHaveBeenCalled();
-  expect(observers).toHaveLength(2);
+  await vi.waitFor(()=>expect(observers).toHaveLength(2));
   expect(document.querySelector('video')).toBeNull();
   await act(async()=>{for(const observer of observers)observer.callback([{isIntersecting:true}]);});
   expect(marketing.assetUrl.mock.calls).toEqual([[image,{thumbnail:true}]]);
