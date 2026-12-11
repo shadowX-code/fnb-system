@@ -62,9 +62,14 @@ export function TopCategories({ categories }) {
 
 function matrixAxis(values, threshold, intervals, invert = false) {
   const extent = [...values, threshold];
-  const { min, max, ticks } = adminChartScale(extent, intervals, { includeZero: false });
+  const { ticks } = adminChartScale(extent, intervals, { includeZero: false });
+  const low = Math.min(...extent);
+  const high = Math.max(...extent);
+  const padding = (high - low || Math.max(1, Math.abs(low) * 0.02)) * 0.06;
+  const min = low >= 0 && high > 0 ? Math.max(0, low - padding) : low - padding;
+  const max = high + padding;
   return {
-    ticks,
+    ticks: ticks.filter((tick) => tick >= min && tick <= max),
     position(value) {
       const fraction = (value - min) / (max - min);
       return (invert ? 1 - fraction : fraction) * 100 + "%";
@@ -139,7 +144,8 @@ export function ProductPerformanceMatrix({ products }) {
                 {matrixQuadrants.map(({ tone, units, sales, color }, index) => (
                   <div key={tone} className="@container overflow-hidden"
                     style={{ backgroundColor: "color-mix(in srgb, " + color + " 9%, var(--theme-surface))" }}>
-                    <div className={"hidden flex-col px-1.5 py-1 text-[10px] leading-tight font-medium text-text-secondary @min-[3.5rem]:flex " + (index % 2 === 0 ? "items-start" : "items-end")}>
+                    <div className={"hidden h-full flex-col px-1.5 py-1 text-[10px] leading-tight font-medium text-text-secondary @min-[3.5rem]:flex "
+                      + (index % 2 === 0 ? "items-start" : "items-end") + (index >= 2 ? " justify-end" : "")}>
                       <span>{sales}</span>
                       <span>{units}</span>
                     </div>
@@ -183,7 +189,7 @@ export function ProductPerformanceMatrix({ products }) {
                     }}
                     onBlur={() => setFocusPoint(null)}
                     onClick={() => setPinnedKey(product.key)}>
-                    <span aria-hidden="true" className={"mx-auto block rounded-full ring-1 " + (selected ? "ring-2 ring-text" : "ring-[var(--theme-surface)]")}
+                    <span aria-hidden="true" className={"mx-auto block rounded-full " + (selected ? "ring-2 ring-text" : "ring-1 ring-[var(--theme-surface)]")}
                       style={{ width: diameter, height: diameter, backgroundColor: matrixPointColors[band.tone] }} />
                   </button>
                 );
