@@ -33,6 +33,7 @@ import { productAnalyticsService } from "../../../../services/productAnalyticsSe
 import { safeCsvCell } from "../../../../lib/tabularFile.js";
 import { getNetSales } from "../../utils/analytics.js";
 import { useCompleteProductItems } from "../../hooks/useCompleteProductItems.js";
+import { ProductPerformanceMatrix } from "../../components/ProductAnalyticsSections.jsx";
 import ProductAnalyticsPage from "../ProductAnalyticsPage.jsx";
 import DashboardOverviewPage from "../DashboardOverviewPage.jsx";
 
@@ -79,19 +80,19 @@ describe("Complete Product Analytics consumers", () => {
     expect(db.ranges.every(row => row.reportIds.length === 1 && row.start === 0)).toBe(true);
     expect(outlets.reduce((sum, outlet) => sum + getNetSales(store().salesRecords, outlet.id, 9, 2026), 0)).toBeCloseTo(312741.64, 2);
   });
-  it("renders September totals only after both comparison and yearly complete reads", async () => {
+  it("reads each report once for September totals and the entire selected year", async () => {
     mount(ProductAnalyticsPage);
-    await screen.findByText("Total Net Sales");
+    expect(within(await screen.findByRole("group", { name: "Product analytics KPIs" })).getByText("Net Sales")).toBeTruthy();
     expect(screen.getAllByText(/RM\s*315,595/).length).toBeGreaterThan(0);
-    // Period+comparison and yearly each complete all eight scoped reports.
-    expect(db.ranges.filter(row => row.table === "product_sales_items")).toHaveLength(16);
+    // Both periods and the trend use one complete read of the eight report IDs.
+    expect(db.ranges.filter(row => row.table === "product_sales_items")).toHaveLength(8);
     expect(screen.getByRole("button", { name: /Export/ }).disabled).toBe(false);
   });
   it("keeps October totals and compares the same four September outlets", async () => {
     octoberFixture();
     mount(ProductAnalyticsPage);
     expect(await screen.findByText(/^-8\.8% vs Sep 2026/)).toBeTruthy();
-    expect(screen.getByText("RM 287,797.22")).toBeTruthy();
+    expect(within(screen.getByRole("group", { name: "Product analytics KPIs" })).getByText("RM 287,797.22")).toBeTruthy();
     expect(screen.getByText(/4\/4 outlets matched/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Nov: .*unavailable/i })).toBeTruthy();
   });
@@ -101,7 +102,7 @@ describe("Complete Product Analytics consumers", () => {
     db.reports.find(({ id }) => id === "9-JYMT").status = "failed";
     mount(ProductAnalyticsPage);
     expect(await screen.findByText(/-8\.6% vs Sep 2026.*188,000\.00 vs .*205,713\.40/)).toBeTruthy();
-    expect(screen.getByText("RM 287,797.22")).toBeTruthy();
+    expect(within(screen.getByRole("group", { name: "Product analytics KPIs" })).getByText("RM 287,797.22")).toBeTruthy();
     expect(screen.getByText(/3\/4 outlets matched/)).toBeTruthy();
     expect(db.ranges.some(({ reportIds }) => reportIds?.includes("9-JYMT"))).toBe(false);
   });
@@ -125,6 +126,75 @@ describe("Complete Product Analytics consumers", () => {
     expect(await screen.findByText(/-100\.0% vs Sep 2026.*RM\s*0\.00 vs .*41,072\.85/)).toBeTruthy();
     expect(screen.queryByText(/No completed product sales report/)).toBeNull();
     expect(screen.getByText(/1\/4 outlets matched/)).toBeTruthy();
+  });
+
+  it("adds the prior December only once when comparing January and keeps it off the new year's trend", async () => {
+    vi.setSystemTime(new Date("2027-02-09T04:00:00Z"));
+    addReport(12, "FC", 10);
+    addReport(1, "FC", 15);
+    db.reports.find(({ id }) => id === "1-FC").report_year = 2027;
+    mount(ProductAnalyticsPage);
+    expect(await screen.findByText(/\+50\.0% vs Dec 2026.*15\.00 vs .*10\.00/)).toBeTruthy();
+    const reportReads = db.ranges.flatMap(({ reportIds }) => reportIds ?? []);
+    expect(reportReads.sort()).toEqual(["1-FC", "12-FC"]);
+    expect(screen.getByRole("button", { name: /Dec: October fixture unavailable/ })).toBeTruthy();
+  });
+
+  it("separates explicit POS entries, keeps source category names and makes both ranking bases accessible", async () => {
+    octoberFixture();
+    const report = db.reports.find(({ id }) => id === "10-FC");
+    function addProduct(id, name, category, quantity, net) {
+      db.items.push({ id, report_id: report.id, outlet_id: report.outlet_id, category_name: category, product_name: name, quantity, nett_sales: net });
+    }
+    addProduct("staff", "Staff - Noodle", "员工餐 Staff Meal", 90, 9000);
+    addProduct("fee", "Packaging Fee", "Other", 40, 8000);
+    addProduct("zero", "Complimentary tea", "Drinks", 50, 0);
+    addProduct("qty", "Volume seller", "Drinks - Counter", 80, 80);
+    addProduct("ordinary", "White Coffee", "Drinks", 1, 5);
+    addProduct("unmapped-a", "Snack A", "Unmapped Venue A", 1, 4);
+    addProduct("unmapped-b", "Snack B", "Unmapped Venue B", 1, 3);
+    mount(ProductAnalyticsPage);
+    await screen.findByText("Top Products");
+    expect(within(screen.getByRole("group", { name: "Product analytics KPIs" })).getByText("Units Sold")).toBeTruthy();
+    expect(screen.getByText("Ranked by net sales.")).toBeTruthy();
+    expect(screen.queryByText(/last sold|low margin|delist/i)).toBeNull();
+    expect(screen.getByText(/Other categories \(2\)/)).toBeTruthy();
+    const categories = screen.getByRole("heading", { name: "Top Categories" }).closest("section");
+    expect(within(categories).getByText("Unmapped Venue A")).toBeTruthy();
+    expect(within(categories).getByText("Unmapped Venue B")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Rank products by" }));
+    fireEvent.click(screen.getByRole("option", { name: "Units Sold" }));
+    expect(screen.getByText("Ranked by units sold.")).toBeTruthy();
+    const top = screen.getByRole("heading", { name: "Top Products" }).closest("section");
+    expect(within(top).getAllByRole("row")[1].textContent).toMatch(/Volume seller/);
+    expect(within(top).queryByText(/Packaging Fee|Complimentary tea|Staff - Noodle/)).toBeNull();
+    const review = screen.getByRole("heading", { name: "Items to Review" }).closest("section");
+    const chooseReview = (name) => {
+      fireEvent.click(within(review).getByRole("button", { name: "Review group" }));
+      fireEvent.click(screen.getByRole("option", { name }));
+    };
+    chooseReview("Staff meals");
+    expect(within(review).getByText("Staff - Noodle")).toBeTruthy();
+    chooseReview("Fees and charges");
+    expect(within(review).getByText("Packaging Fee")).toBeTruthy();
+    chooseReview("Zero-revenue sales");
+    expect(within(review).getByText("Complimentary tea")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "View all products" }));
+    expect(within(screen.getByRole("dialog", { name: "Product Performance Table" })).getByText("Staff - Noodle")).toBeTruthy();
+  });
+
+  it("draws both matrix dividers at the plotted thresholds", () => {
+    render(<ProductPerformanceMatrix products={[
+      { key: "large", product: "High", category: "One", quantity: 12, nett_sales: 90 },
+      { key: "center", product: "At average", category: "Two", quantity: 5, nett_sales: 35 },
+      { key: "small", product: "Low", category: "Two", quantity: -2, nett_sales: -20 },
+    ]} />);
+    const plot = screen.getByRole("group", { name: "Product scatter plot" });
+    const point = within(plot).getByRole("button", { name: "Inspect At average" });
+    expect(plot.querySelector('[data-matrix-threshold="units"]').style.left).toBe(point.style.left);
+    expect(plot.querySelector('[data-matrix-threshold="sales"]').style.top).toBe(point.style.top);
+    fireEvent.click(point);
+    expect(screen.getByText("Higher units · Higher net sales")).toBeTruthy();
   });
 
   it("flags invalid numbers and mismatched months before saving while accepting explicit zeros", async () => {
@@ -162,21 +232,21 @@ describe("Complete Product Analytics consumers", () => {
     mount(ProductAnalyticsPage);
     await waitFor(() => expect(db.ranges.some(row => row.table === "product_sales_items")).toBe(true));
     expect(screen.getByText("Loading complete product analytics…")).toBeTruthy();
-    expect(screen.queryByText("Total Net Sales")).toBeNull();
+    expect(screen.queryByText("Net Sales")).toBeNull();
     expect(screen.getByRole("button", { name: /Export/ }).disabled).toBe(true);
     db.mode = "short"; release();
     await screen.findByRole("alert");
-    expect(screen.queryByText("Total Net Sales")).toBeNull();
+    expect(screen.queryByText("Net Sales")).toBeNull();
     expect(screen.getByRole("button", { name: /Export/ }).disabled).toBe(true);
   });
-  it("withholds monthly KPIs when only the yearly read is incomplete", async () => {
+  it("withholds monthly KPIs when an unrelated month in the yearly read is incomplete", async () => {
     db.reports.push({ id: "7-FC", outlet_id: "FC", report_month: 7, report_year: 2026, status: "completed" });
     db.items.push({ id: "7-FC-item", report_id: "7-FC", outlet_id: "FC", nett_sales: 1 });
     db.mode = "year-short";
     mount(ProductAnalyticsPage);
     await screen.findByRole("alert");
-    expect(screen.queryByText("Total Net Sales")).toBeNull();
-    expect(db.ranges.filter(row => row.table === "product_sales_items" && row.reportIds[0] !== "7-FC").length).toBeGreaterThanOrEqual(8);
+    expect(screen.queryByText("Net Sales")).toBeNull();
+    expect(db.ranges.some(({ reportIds }) => reportIds?.includes("7-FC"))).toBe(true);
   });
   it("does not let a late read overwrite a new outlet scope", async () => {
     let release;
