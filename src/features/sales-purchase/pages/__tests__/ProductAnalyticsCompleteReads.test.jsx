@@ -197,6 +197,38 @@ describe("Complete Product Analytics consumers", () => {
     expect(screen.getByText("Higher units · Higher net sales")).toBeTruthy();
   });
 
+  it("fits each category while preserving overall thresholds, values, and bubble size", () => {
+    render(<ProductPerformanceMatrix products={[
+      { key: "meal", product: "Meal", category: "Meals", quantity: 120, nett_sales: 900 },
+      { key: "cake", product: "Cake", category: "Dessert", quantity: 12, nett_sales: 90 },
+      { key: "return", product: "Return", category: "Dessert", quantity: -2, nett_sales: -20 },
+    ]} />);
+    const plot = screen.getByRole("group", { name: "Product scatter plot" });
+    const cake = within(plot).getByRole("button", { name: "Inspect Cake" });
+    const position = cake.style.left;
+    const size = cake.firstElementChild.style.width;
+    const mealSize = within(plot).getByRole("button", { name: "Inspect Meal" }).firstElementChild.style.width;
+    expect(parseFloat(size)).toBeLessThan(parseFloat(mealSize));
+
+    fireEvent.click(screen.getByRole("button", { name: "Matrix category" }));
+    fireEvent.click(screen.getByRole("option", { name: "Dessert" }));
+    expect(within(plot).queryByRole("button", { name: "Inspect Meal" })).toBeNull();
+    expect(cake.style.left).not.toBe(position);
+    expect(cake.firstElementChild.style.width).toBe(size);
+    expect(screen.getByText("Avg 43.33 units")).toBeTruthy();
+    expect(within(plot).getByText(/Avg RM\s*323\.33/)).toBeTruthy();
+    for (const divider of plot.querySelectorAll("[data-matrix-threshold]")) {
+      const position = parseFloat(divider.style.left || divider.style.top);
+      expect(position).toBeGreaterThan(0);
+      expect(position).toBeLessThan(100);
+    }
+
+    fireEvent.click(cake);
+    expect(screen.getByText("Lower units · Lower net sales")).toBeTruthy();
+    expect(screen.getByText("12 units sold")).toBeTruthy();
+    expect(screen.getByText(/RM\s*90\.00 net sales$/)).toBeTruthy();
+  });
+
   it("keeps the matrix preview separate from the pinned inspector", () => {
     render(<ProductPerformanceMatrix products={[
       { key: "a", product: "First meal", category: "Meals", quantity: 12, nett_sales: 90 },
