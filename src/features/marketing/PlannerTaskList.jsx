@@ -7,14 +7,14 @@ import ActionMenu from '../../components/ui/ActionMenu.jsx';
 import FloatingLayer from '../../components/ui/FloatingLayer.jsx';
 import SelectField from '../../components/forms/SelectField.jsx';
 import DatePickerField from '../../components/forms/DatePickerField.jsx';
-import MarketingMediaPreview from './MarketingMediaPreview.jsx';
-import {taskPriorities,listStatusMoves,plannerListGroups,taskDueState,taskStatuses} from './contentPlanner.js';
+import PlannerThumbnail from './PlannerThumbnail.jsx';
+import {checklistProgress,taskPriorities,listStatusMoves,plannerListGroups,taskDueState,taskStatuses} from './contentPlanner.js';
 
 const statusName=value=>taskStatuses.find(s=>s.value===value)?.label||value;
 const dueLabel=value=>value?new Intl.DateTimeFormat('en-MY',{day:'numeric',month:'short',timeZone:'Asia/Kuala_Lumpur'}).format(new Date(value+'T00:00:00+08:00')):'Not set';
 const optionalColumns=[{key:'checklist',label:'Checklist'},{key:'publish',label:'Planned Publish Date'},{key:'type',label:'Content Type'}];
 function Status({task}){return <Badge semantic tone={task.status==='completed'?'success':task.status==='revision_needed'?'danger':task.status==='in_review'?'warning':task.status==='in_progress'?'info':'neutral'}>{statusName(task.status)}</Badge>}
-function Checklist({task}){const steps=task.checklist||[];return steps.length?<span className="planner-list-checklist" title="Checklist progress" aria-label={`${steps.filter(s=>s.done).length} of ${steps.length} checklist steps complete`}><ListChecks size={13}/>{steps.filter(s=>s.done).length}/{steps.length}</span>:<span className="planner-list-muted">—</span>}
+function Checklist({task}){const {total,done}=checklistProgress(task);return total?<span className="planner-list-checklist" title="Checklist progress" aria-label={done+' of '+total+' checklist steps complete'}><ListChecks size={13}/>{done}/{total}</span>:<span className="planner-list-muted">—</span>}
 
 function InlineValue({task,field,label,value,children,options,onChange,state,disabled,date=false}){
  const [open,setOpen]=useState(false),[draft,setDraft]=useState(value),anchor=useRef(null),control=useRef(null),id=useId();
@@ -55,7 +55,7 @@ export function PlannerListColumns({value=[],onChange}){
  return <ActionMenu open={open} onOpenChange={setOpen} ariaLabel="Planner columns" width={236} trigger={({toggle,open})=><button className="btn-secondary" aria-expanded={open} aria-haspopup="menu" onClick={toggle}><SlidersHorizontal size={14}/>Columns</button>}><fieldset className="planner-list-columns"><legend>Additional columns</legend>{optionalColumns.map(column=><label key={column.key}><input type="checkbox" checked={value.includes(column.key)} onChange={e=>onChange(e.target.checked?[...value,column.key]:value.filter(key=>key!==column.key))}/>{column.label}</label>)}</fieldset></ActionMenu>
 }
 
-export default function PlannerTaskList({rows,prefs,members=[],orderLimitExceeded=false,can,busy,fieldState={},reorderable,onChange,onStatus,onOpen,onMedia,onReorder}){
+export default function PlannerTaskList({rows,prefs,media,members=[],orderLimitExceeded=false,can,busy,fieldState={},reorderable,onChange,onStatus,onOpen,onMedia,onReorder}){
  const [dropTarget,setDropTarget]=useState(''),drag=useRef(null),dragCleanup=useRef(()=>{});
  const extras=prefs.listColumns||[],groups=plannerListGroups(rows,prefs.groupBy);
  useEffect(()=>{dragCleanup.current();drag.current=null;setDropTarget('')},[prefs.groupBy,prefs.sort,rows,reorderable]);
@@ -77,11 +77,11 @@ export default function PlannerTaskList({rows,prefs,members=[],orderLimitExceede
  const property=(task,field,label,content,options,date=false)=> <InlineValue task={task} field={field} label={label} value={task[field]||''} options={options} date={date} state={fieldState[task.id]} disabled={busy||!can('edit')} onChange={value=>onChange(task,field,value)}>{content}</InlineValue>;
  const columns=[
   {key:'task',header:'Task',className:'planner-list-task-cell',render:task=>{
-   const assets=(task.asset_ids||[]).map(id=>(task.assets||[]).find(a=>a.id===id)).filter(Boolean);
+   const hasMedia=task.cover||task.assets?.length;
    return <div className="planner-list-task">
     {reorderable?<button className="planner-list-drag" aria-label={`Reorder ${task.title}. Use Arrow Up or Arrow Down to move within this page.`} disabled={busy||fieldState[task.id]?.saving} onPointerDown={e=>startOrder(e,task)} onKeyDown={e=>{const i=rows.findIndex(t=>t.id===task.id),dest=rows[i+(e.key==='ArrowUp'?-1:1)];if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();if(dest)onReorder(task.id,dest.id,e.key==='ArrowDown')}}}><GripVertical size={15}/></button>:null}
-    <span className="planner-list-thumbnail">{assets.length?<MarketingMediaPreview compact asset={assets[0]} assets={assets}/>:<button type="button" className="planner-list-no-media" aria-label={`Open ${task.title}`} onClick={()=>onOpen(task)}><ImageIcon size={17}/></button>}</span>
-    <div className="planner-list-task-copy"><button className="planner-list-title" onClick={()=>onOpen(task)}><strong>{task.title}</strong></button><div className="planner-list-task-meta">{task.carried_forward?<Badge tone="info">Carried Forward</Badge>:null}{!extras.includes('type')?<ContentTypeBadge value={task.content_type}/>:null}{!extras.includes('checklist')&&(task.checklist||[]).length?<Checklist task={task}/>:null}{task.blocked?<span className="planner-list-blocked" title={task.blocker_reason||'Blocked'}>Blocked</span>:null}</div></div>
+    <span className="planner-list-thumbnail">{hasMedia?<PlannerThumbnail task={task} media={media}/>:<button type="button" className="planner-list-no-media" aria-label={`Open ${task.title}`} onClick={()=>onOpen(task)}><ImageIcon size={17}/></button>}</span>
+    <div className="planner-list-task-copy"><button className="planner-list-title" onClick={()=>onOpen(task)}><strong>{task.title}</strong></button><div className="planner-list-task-meta">{task.carried_forward?<Badge tone="info">Carried Forward</Badge>:null}{!extras.includes('type')?<ContentTypeBadge value={task.content_type}/>:null}{!extras.includes('checklist')&&checklistProgress(task).total?<Checklist task={task}/>:null}{task.blocked?<span className="planner-list-blocked" title={task.blocker_reason||'Blocked'}>Blocked</span>:null}</div></div>
    </div>
   }},
   {key:'brand',header:'Brand',width:154,className:'planner-list-brand-cell',render:task=><span className="planner-list-brand" title={task.brand_name}>{task.brand_name}</span>},
