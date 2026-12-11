@@ -1,4 +1,4 @@
-import { cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({ reports: [], items: [], ranges: [], mode: "complete", pending: null }));
@@ -30,6 +30,7 @@ vi.mock("../../../../services/assetTrackingService.js", () => ({ assetTrackingSe
 vi.mock("../../../../services/dutyRosterService.js", () => ({ dutyRosterService: { listDutyRosters: async () => [] } }));
 vi.mock("../../../../services/employeeService.js", () => ({ employeeService: { listEmployees: async () => [] } }));
 import { productAnalyticsService } from "../../../../services/productAnalyticsService.js";
+import { safeCsvCell } from "../../../../lib/tabularFile.js";
 import { getNetSales } from "../../utils/analytics.js";
 import { useCompleteProductItems } from "../../hooks/useCompleteProductItems.js";
 import ProductAnalyticsPage from "../ProductAnalyticsPage.jsx";
@@ -50,6 +51,15 @@ function seedFixture() {
     const cents = month === 9 ? septemberCents[index] : count * 100000;
     for (let row = 0; row < count; row++) db.items.push({ id: `${id}-${String(row).padStart(3, "0")}`, report_id: id, outlet_id: outlet.id, category_name: "Fixture", product_name: month === 9 ? "September fixture" : "August fixture", quantity: 1, nett_sales: (Math.floor(cents / count) + (row < cents % count ? 1 : 0)) / 100 });
   });
+}
+function addReport(month, outlet, sales, { status = "completed", quantity = 1 } = {}) {
+  const id = month + "-" + outlet;
+  db.reports.push({ id, outlet_id: outlet, report_month: month, report_year: 2026, status, uploaded_at: "2026-11-01T00:00:00Z" });
+  db.items.push({ id: id + "-item", report_id: id, outlet_id: outlet, category_name: "Fixture", product_name: "October fixture", quantity, nett_sales: sales });
+}
+function octoberFixture() {
+  vi.setSystemTime(new Date("2026-11-09T04:00:00Z"));
+  [40000, 90000, 58000, 99797.22].forEach((amount, index) => addReport(10, outlets[index].id, amount));
 }
 const auth = { profile: { role_outlet_access_type: "all" }, hasPermission: () => true };
 function store() { return { outlets, salesRecords: outlets.map((outlet, i) => ({ outlet_id: outlet.id, month: 9, year: 2026, amount: financialCents[i] / 100 })), salesChannels: [], purchaseRecords: [], suppliers: [], outletTaxConfigs: [], specialMonths: [] }; }
@@ -77,6 +87,75 @@ describe("Complete Product Analytics consumers", () => {
     expect(db.ranges.filter(row => row.table === "product_sales_items")).toHaveLength(16);
     expect(screen.getByRole("button", { name: /Export/ }).disabled).toBe(false);
   });
+  it("keeps October totals and compares the same four September outlets", async () => {
+    octoberFixture();
+    mount(ProductAnalyticsPage);
+    expect(await screen.findByText(/^-8\.8% vs Sep 2026/)).toBeTruthy();
+    expect(screen.getByText("RM 287,797.22")).toBeTruthy();
+    expect(screen.getByText(/4\/4 outlets matched/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Nov: .*unavailable/i })).toBeTruthy();
+  });
+
+  it("uses matched outlets for changes and retains the full current-period amount", async () => {
+    octoberFixture();
+    db.reports.find(({ id }) => id === "9-JYMT").status = "failed";
+    mount(ProductAnalyticsPage);
+    expect(await screen.findByText(/-8\.6% vs Sep 2026.*188,000\.00 vs .*205,713\.40/)).toBeTruthy();
+    expect(screen.getByText("RM 287,797.22")).toBeTruthy();
+    expect(screen.getByText(/3\/4 outlets matched/)).toBeTruthy();
+    expect(db.ranges.some(({ reportIds }) => reportIds?.includes("9-JYMT"))).toBe(false);
+  });
+
+  it("shows a recorded zero distinctly and omits a percentage comparison with no completed current report", async () => {
+    vi.setSystemTime(new Date("2026-12-09T04:00:00Z"));
+    addReport(10, "FC", 0, { quantity: 0 });
+    addReport(11, "FC", 300, { status: "failed" });
+    mount(ProductAnalyticsPage);
+    expect(await screen.findByText(/No completed product sales report for this period/)).toBeTruthy();
+    expect(screen.getAllByText("Comparison unavailable")).toHaveLength(2);
+    expect(screen.queryByText("-100.0%")).toBeNull();
+    expect(screen.getByRole("button", { name: /Oct: October fixture RM\s*0\.00/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Nov: October fixture unavailable/ })).toBeTruthy();
+  });
+
+  it("keeps a legitimate decline to a recorded zero with a positive matched baseline", async () => {
+    vi.setSystemTime(new Date("2026-11-09T04:00:00Z"));
+    addReport(10, "FC", 0, { quantity: 0 });
+    mount(ProductAnalyticsPage);
+    expect(await screen.findByText(/-100\.0% vs Sep 2026.*RM\s*0\.00 vs .*41,072\.85/)).toBeTruthy();
+    expect(screen.queryByText(/No completed product sales report/)).toBeNull();
+    expect(screen.getByText(/1\/4 outlets matched/)).toBeTruthy();
+  });
+
+  it("flags invalid numbers and mismatched months before saving while accepting explicit zeros", async () => {
+    const page = mount(ProductAnalyticsPage);
+    fireEvent.click(screen.getByRole("button", { name: "Upload Report" }));
+    const modal = screen.getByRole("dialog");
+    const fileInput = page.container.ownerDocument.querySelector('input[type=file]');
+    function loadCsv(row) {
+      const file = new File([], "fixture.csv");
+      Object.defineProperty(file, "text", { value: async () => "Date,01/09/2026 - 30/09/2026\nProduct Name,Quantity,Net Sales\n" + row });
+      fireEvent.change(fileInput, { target: { files: [file] } });
+    }
+    loadCsv("Fixture,,0");
+    expect(await within(modal).findByText(/valid Quantity/)).toBeTruthy();
+    loadCsv("Fixture,0,not a number");
+    expect(await within(modal).findByText(/valid Net Sales/)).toBeTruthy();
+    loadCsv("Fixture,0,0");
+    expect(await within(modal).findByText(/1 product rows ready/)).toBeTruthy();
+    expect(within(modal).getByText(/falls outside the selected month/)).toBeTruthy();
+    expect(within(modal).getByRole("button", { name: "Upload Report" }).disabled).toBe(true);
+    fireEvent.click(within(modal).getByRole("button", { name: "Month" }));
+    fireEvent.click(screen.getByRole("option", { name: "Sep" }));
+    expect(within(modal).getByRole("button", { name: "Upload Report" }).disabled).toBe(false);
+  });
+
+  it("protects formula-like export text without altering signed numbers", () => {
+    expect(safeCsvCell("  =1+2")).toBe('"\'  =1+2"');
+    expect(safeCsvCell('+Dish "special"')).toBe('"\'+Dish ""special"""');
+    expect(safeCsvCell(-5.25)).toBe('"-5.25"');
+  });
+
   it("withholds product KPIs and export while loading, then on a short page", async () => {
     let release;
     db.mode = "pending"; db.pending = new Promise(resolve => { release = resolve; });
