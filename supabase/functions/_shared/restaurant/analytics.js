@@ -86,6 +86,18 @@ export function percentageChange(current, previous) {
   return ((current - previous) / previous) * 100;
 }
 
+export function recordedPercentageChange(current, baseline) {
+  return Number.isFinite(current) && Number.isFinite(baseline) && baseline > 0
+    ? percentageChange(current, baseline)
+    : null;
+}
+
+export function purchaseRatio(netSales, purchases) {
+  return Number.isFinite(netSales) && netSales > 0 && Number.isFinite(purchases)
+    ? (purchases / netSales) * 100
+    : null;
+}
+
 export function getSalesRecords(records, outletId, month, year) {
   return records.filter(
     (record) =>
@@ -120,28 +132,30 @@ export function getPurchaseTotal(records, outletId, month, year) {
   );
 }
 
-export function getMonthlyPurchaseEfficiency({ salesRecords, salesChannels = [], purchaseRecords, outletId, month, year }) {
-  const netSales = getNetSales(salesRecords, outletId, month, year, salesChannels);
-  const totalPurchase = getPurchaseTotal(purchaseRecords, outletId, month, year);
-  const cogsMargin = netSales ? (totalPurchase / netSales) * 100 : null;
-  const grossProfitEstimate = netSales - totalPurchase;
-  const previous = getPreviousPeriod(month, year);
-  const previousNetSales = getNetSales(salesRecords, outletId, previous.month, previous.year, salesChannels);
-  const previousPurchase = getPurchaseTotal(purchaseRecords, outletId, previous.month, previous.year);
-  const salesChange = percentageChange(netSales, previousNetSales);
-  const purchaseChange = percentageChange(totalPurchase, previousPurchase);
-
+export function recordedMonthlyFinance({ salesRecords, salesChannels = [], purchaseRecords, outletId, month, year }) {
+  const sales = getSalesRecords(salesRecords, outletId, month, year);
+  const purchases = getSalesRecords(purchaseRecords, outletId, month, year);
+  const netSales = sales.length ? getNetSales(sales, outletId, month, year, salesChannels) : null;
+  const totalPurchase = purchases.length ? sumAmount(purchases) : null;
   return {
-    month,
-    year,
     netSales,
     totalPurchase,
-    cogsMargin,
-    grossProfitEstimate,
-    previousNetSales,
-    previousPurchase,
-    salesChange,
-    purchaseChange,
+    cogsMargin: purchaseRatio(netSales, totalPurchase),
+    grossProfitEstimate: netSales !== null && totalPurchase !== null ? netSales - totalPurchase : null,
+  };
+}
+
+export function getMonthlyPurchaseEfficiency(input) {
+  const { month, year } = input;
+  const current = recordedMonthlyFinance(input);
+  const previous = recordedMonthlyFinance({ ...input, ...getPreviousPeriod(month, year) });
+  return {
+    month, year,
+    ...current,
+    previousNetSales: previous.netSales,
+    previousPurchase: previous.totalPurchase,
+    salesChange: recordedPercentageChange(current.netSales, previous.netSales),
+    purchaseChange: recordedPercentageChange(current.totalPurchase, previous.totalPurchase),
   };
 }
 
@@ -168,128 +182,50 @@ export function getSupplierPurchaseAmount(records, outletId, supplierId, month, 
   );
 }
 
-export function getRecentSupplierAverage(records, outletId, supplierId, month, year, periods = 3) {
-  const values = [];
-  let cursorMonth = Number(month);
-  let cursorYear = Number(year);
-
-  for (let index = 0; index < periods; index += 1) {
-    const previous = getPreviousPeriod(cursorMonth, cursorYear);
-    values.push(getSupplierPurchaseAmount(records, outletId, supplierId, previous.month, previous.year));
-    cursorMonth = previous.month;
-    cursorYear = previous.year;
-  }
-
-  const populated = values.filter((value) => value > 0);
-  return populated.length ? populated.reduce((total, value) => total + value, 0) / populated.length : 0;
+function recordedSupplierPurchase(records, outletId, supplierId, { month, year }) {
+  const entries = getSalesRecords(records, outletId, month, year).filter(({ supplier_id }) => supplier_id === supplierId);
+  return entries.length ? sumAmount(entries) : null;
 }
 
-export function getPurchaseRowAnalysis({
-  row,
-  purchaseRecords,
-  salesRecords,
-  salesChannels = [],
-  outletId,
-  month,
-  year,
-}) {
-  const amountIsMissing = row.amount === "" || row.amount === null || row.amount === undefined;
-  const currentAmount = Number(row.amount) || 0;
-  const previous = getPreviousPeriod(month, year);
-  const previousAmount = getSupplierPurchaseAmount(purchaseRecords, outletId, row.supplier_id, previous.month, previous.year);
-  const threeMonthAverage = getRecentSupplierAverage(purchaseRecords, outletId, row.supplier_id, month, year);
-  const changePercent = percentageChange(currentAmount, previousAmount);
-  const averageChangePercent = percentageChange(currentAmount, threeMonthAverage);
-  const currentSales = getNetSales(salesRecords, outletId, month, year, salesChannels);
-  const previousSales = getNetSales(salesRecords, outletId, previous.month, previous.year, salesChannels);
-  const salesChange = percentageChange(currentSales, previousSales);
+export function getPurchaseRowAnalysis({ row, purchaseRecords, salesRecords, salesChannels = [], outletId, month, year, salesChange }) {
+  const currentAmount = row.amount === "" || row.amount == null ? null : Number(row.amount);
+  let previous = { month, year };
+  const amounts = Array.from({ length: 3 }, () => {
+    previous = getPreviousPeriod(previous.month, previous.year);
+    return recordedSupplierPurchase(purchaseRecords, outletId, row.supplier_id, previous);
+  });
+  const previousAmount = amounts[0];
+  const threeMonthAverage = amounts.every(Number.isFinite) ? amounts.reduce((sum, value) => sum + value, 0) / amounts.length : null;
+  const changePercent = recordedPercentageChange(currentAmount, previousAmount);
+  const averageChangePercent = recordedPercentageChange(currentAmount, threeMonthAverage);
+  const salesDelta = salesChange === undefined
+    ? getMonthlyPurchaseEfficiency({ salesRecords, salesChannels, purchaseRecords, outletId, month, year }).salesChange
+    : salesChange;
+  const evidence = { previousAmount, threeMonthAverage, changePercent, averageChangePercent };
 
-  if (amountIsMissing) {
+  if (currentAmount === null) return { ...evidence, status: "Missing", severity: "missing", reason: "Amount is blank" };
+  if (changePercent > 50) {
+    const highRisk = salesDelta !== null && salesDelta < 5;
     return {
-      previousAmount,
-      threeMonthAverage,
-      changePercent: 0,
-      averageChangePercent: 0,
-      status: "Missing",
-      severity: "missing",
-      reason: "Amount is blank",
-    };
-  }
-
-  if (!previousAmount && currentAmount > 0) {
-    return {
-      previousAmount,
-      threeMonthAverage,
-      changePercent,
-      averageChangePercent,
-      status: "New",
-      severity: "info",
-      reason: "No previous month purchase",
-    };
-  }
-
-  if (previousAmount && changePercent > 50 && salesChange < 5) {
-    return {
-      previousAmount,
-      threeMonthAverage,
-      changePercent,
-      averageChangePercent,
-      status: "High Risk",
-      severity: "danger",
+      ...evidence, status: highRisk ? "High Risk" : "Warning", severity: highRisk ? "danger" : "warning",
       reason: "More than 50% above previous month",
     };
   }
-
-  if (previousAmount && changePercent > 50) {
+  if (changePercent > 30 || (salesDelta !== null && salesDelta <= 0 && changePercent > 20) || averageChangePercent > 25) {
     return {
-      previousAmount,
-      threeMonthAverage,
-      changePercent,
-      averageChangePercent,
-      status: "Warning",
-      severity: "warning",
-      reason: "Supplier spike is partly backed by sales growth",
+      ...evidence, status: "Warning", severity: "warning",
+      reason: changePercent > 20 ? "Above previous month" : "Above 3-month average",
     };
   }
-
-  if (salesChange <= 0 && changePercent > 20) {
-    return {
-      previousAmount,
-      threeMonthAverage,
-      changePercent,
-      averageChangePercent,
-      status: "Warning",
-      severity: "warning",
-      reason: "Purchase rose while sales did not grow",
-    };
+  if (changePercent === null && averageChangePercent === null) {
+    return { ...evidence, status: "Unavailable", severity: "info", reason: "No positive recorded comparison baseline" };
   }
-
-  if ((previousAmount && changePercent > 30) || (threeMonthAverage && averageChangePercent > 25)) {
-    return {
-      previousAmount,
-      threeMonthAverage,
-      changePercent,
-      averageChangePercent,
-      status: "Warning",
-      severity: "warning",
-      reason: previousAmount && changePercent > 30 ? "More than 30% above previous month" : "Above 3-month average",
-    };
-  }
-
-  return {
-    previousAmount,
-    threeMonthAverage,
-    changePercent,
-    averageChangePercent,
-    status: currentAmount > 0 ? "Normal" : "Missing",
-    severity: currentAmount > 0 ? "success" : "missing",
-    reason: currentAmount > 0 ? "Within normal range" : "Amount is zero",
-  };
+  return { ...evidence, status: "Normal", severity: "success", reason: "Within normal range" };
 }
 
 export function buildMonthlySummary({ salesRecords, salesChannels = [], purchaseRecords, outletId, year }) {
   return months.map(({ value }) => {
-    const { grossSales, adjustmentTotal, totalDeduction, netSales } = getSalesBreakdown(salesRecords, salesChannels, outletId, value, year);
+    const { grossSales, adjustmentTotal, totalDeduction } = getSalesBreakdown(salesRecords, salesChannels, outletId, value, year);
     const efficiency = getMonthlyPurchaseEfficiency({
       salesRecords,
       salesChannels,
@@ -304,10 +240,10 @@ export function buildMonthlySummary({ salesRecords, salesChannels = [], purchase
       grossSales,
       adjustmentTotal,
       totalDeduction,
-      netSales,
+      netSales: efficiency.netSales,
       totalPurchase: efficiency.totalPurchase,
-      cogsMargin: efficiency.cogsMargin ?? 0,
-      profitMargin: efficiency.cogsMargin === null ? 0 : 100 - efficiency.cogsMargin,
+      cogsMargin: efficiency.cogsMargin,
+      profitMargin: efficiency.cogsMargin === null ? null : 100 - efficiency.cogsMargin,
       grossProfitEstimate: efficiency.grossProfitEstimate,
       salesChange: efficiency.salesChange,
       purchaseChange: efficiency.purchaseChange,
@@ -329,36 +265,10 @@ function clampConfidence(value) {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
-function getSalesAmountByChannelName(records, channels, outletId, month, year, names) {
-  const channelIds = channels.filter((channel) => names.includes(channel.name)).map((channel) => channel.id);
-  return sumAmount(records.filter((record) => record.outlet_id === outletId && record.month === month && record.year === year && channelIds.includes(record.channel_id)));
-}
-
-function getSstRatio(records, channels, outletId, month, year) {
-  const breakdown = getSalesBreakdown(records, channels, outletId, month, year);
-  const sst = getSalesAmountByChannelName(records, channels, outletId, month, year, ["SST Deduction", "SST", "SST (-)"]);
-  return breakdown.grossSales ? Math.abs(sst) / breakdown.grossSales : 0;
-}
-
-function getRecentSstRatioAverage(records, channels, outletId, month, year) {
-  const values = [];
-  let cursorMonth = month;
-  let cursorYear = year;
-  for (let index = 0; index < 3; index += 1) {
-    const previous = getPreviousPeriod(cursorMonth, cursorYear);
-    values.push(getSstRatio(records, channels, outletId, previous.month, previous.year));
-    cursorMonth = previous.month;
-    cursorYear = previous.year;
-  }
-  const populated = values.filter((value) => value > 0);
-  return populated.length ? populated.reduce((total, value) => total + value, 0) / populated.length : 0;
-}
-
-function getCategoryPurchaseTotal(records, suppliers, supplierId, outletId, month, year) {
-  const categoryId = suppliers.find((supplier) => supplier.id === supplierId)?.default_category_id;
-  if (!categoryId) return 0;
-  const supplierIds = suppliers.filter((supplier) => supplier.default_category_id === categoryId).map((supplier) => supplier.id);
-  return sumAmount(records.filter((record) => record.outlet_id === outletId && record.month === month && record.year === year && supplierIds.includes(record.supplier_id)));
+export function getSalesAmountByChannelName(records, channels, outletId, month, year, names) {
+  const channelIds = new Set(channels.filter((channel) => names.includes(channel.name)).map((channel) => channel.id));
+  const matches = getSalesRecords(records, outletId, month, year).filter((record) => channelIds.has(record.channel_id));
+  return matches.length ? sumAmount(matches) : null;
 }
 
 function createAlert({
@@ -404,7 +314,7 @@ function createAlert({
   };
 }
 
-function sortAlerts(alerts) {
+export function sortAlerts(alerts) {
   return [...alerts].sort((a, b) => {
     const priorityDiff = (priorityRank[b.priority] ?? 0) - (priorityRank[a.priority] ?? 0);
     if (priorityDiff) return priorityDiff;
@@ -434,45 +344,45 @@ export function buildAlerts({
   salesRecords,
   salesChannels = [],
   purchaseRecords,
-  suppliers,
+  suppliers = [],
   specialMonths = [],
 }) {
-  const currentPurchases = purchaseRecords.filter(
-    (record) => record.outlet_id === outletId && record.month === month && record.year === year,
-  );
-  const currentSales = getNetSales(salesRecords, outletId, month, year, salesChannels);
+  const currentPurchases = getSalesRecords(purchaseRecords, outletId, month, year);
   const currentBreakdown = getSalesBreakdown(salesRecords, salesChannels, outletId, month, year);
   const sstConfig = getOutletTaxConfig(outletTaxConfigs, outletId, month, year, "SST");
-  const currentPurchaseTotal = sumAmount(currentPurchases);
+  const { netSales: currentSales, previousNetSales: previousSales, previousPurchase: previousPurchaseTotal,
+    totalPurchase: currentPurchaseTotal, salesChange, purchaseChange, cogsMargin } =
+    getMonthlyPurchaseEfficiency({ salesRecords, salesChannels, purchaseRecords, outletId, month, year });
   const previous = getPreviousPeriod(month, year);
-  const previousSales = getNetSales(salesRecords, outletId, previous.month, previous.year, salesChannels);
-  const previousPurchaseTotal = getPurchaseTotal(purchaseRecords, outletId, previous.month, previous.year);
-  const salesChange = percentageChange(currentSales, previousSales);
-  const purchaseChange = percentageChange(currentPurchaseTotal, previousPurchaseTotal);
   const specialMonth = specialMonths.find((item) => item.outlet_id === outletId && item.month === month && item.year === year);
   const alerts = [];
+  const bySupplier = new Map();
+  const supplierIndex = new Map(suppliers.map((supplier) => [supplier.id, supplier]));
+  for (const record of currentPurchases) {
+    if (!record.supplier_id) continue;
+    const group = bySupplier.get(record.supplier_id) ?? { ...record, amount: 0, categories: new Set() };
+    group.amount += Number(record.amount);
+    const category = record.category_id ?? supplierIndex.get(record.supplier_id)?.default_category_id;
+    if (category) group.categories.add(category);
+    bySupplier.set(record.supplier_id, group);
+  }
 
-  currentPurchases.forEach((record) => {
-    const supplier = suppliers.find((item) => item.id === record.supplier_id);
-    const supplierName = supplier?.name ?? "Supplier";
-    const analysis = getPurchaseRowAnalysis({
-      row: record,
-      purchaseRecords,
-      salesRecords,
-      salesChannels,
-      outletId,
-      month,
-      year,
-    });
-    const categoryCurrent = getCategoryPurchaseTotal(purchaseRecords, suppliers, record.supplier_id, outletId, month, year);
-    const categoryPrevious = getCategoryPurchaseTotal(purchaseRecords, suppliers, record.supplier_id, outletId, previous.month, previous.year);
-    const categoryChange = percentageChange(categoryCurrent, categoryPrevious);
-    const spikeAgainstBoth = analysis.previousAmount && analysis.changePercent > 30 && analysis.threeMonthAverage && analysis.averageChangePercent > 25;
+  const previousPurchases = getSalesRecords(purchaseRecords, outletId, previous.month, previous.year);
+  function categoryAmount(rows, categories) {
+    const matches = rows.filter((row) => categories.has(row.category_id ?? supplierIndex.get(row.supplier_id)?.default_category_id));
+    return matches.length ? sumAmount(matches) : null;
+  }
+  for (const record of bySupplier.values()) {
+    const supplier = supplierIndex.get(record.supplier_id);
+    const supplierName = supplier?.name || record.supplier_name || "Supplier";
+    const analysis = getPurchaseRowAnalysis({ row: record, purchaseRecords, salesChange, outletId, month, year });
+    const categoryChange = recordedPercentageChange(categoryAmount(currentPurchases, record.categories), categoryAmount(previousPurchases, record.categories));
+    const spikeAgainstBoth = analysis.changePercent > 30 && analysis.averageChangePercent > 25;
     const salesBacked = salesChange >= 5;
     const categoryBacked = categoryChange >= 15;
 
-    if (spikeAgainstBoth || (analysis.previousAmount && analysis.changePercent > 50)) {
-      const severe = !salesBacked && !categoryBacked && analysis.changePercent > 50;
+    if (spikeAgainstBoth || analysis.changePercent > 50) {
+      const severe = salesChange !== null && !salesBacked && !categoryBacked && analysis.changePercent > 50;
       alerts.push(createAlert({
         id: `alert-supplier-context-${record.id}`,
         alert_type: severe ? "supplier_purchase_high_risk" : "supplier_purchase_context_spike",
@@ -484,21 +394,22 @@ export function buildAlerts({
           ? "Supplier purchase increased, but Net Sales also grew, so this is a lower-priority review."
           : categoryBacked
             ? "Supplier purchase increased while the category also moved up; review pricing and order quantity."
-            : "Supplier purchase increased beyond both recent supplier baselines without matching sales growth.",
+            : salesChange === null ? "Supplier purchase increased. Comparable Net Sales are unavailable."
+              : "Supplier purchase increased without matching sales growth.",
         outlet_id: outletId,
         month,
         year,
         related_supplier_id: record.supplier_id,
         related_category_id: supplier?.default_category_id,
         current_value: Number(record.amount),
-        comparison_value: Math.max(analysis.previousAmount || 0, analysis.threeMonthAverage || 0),
-        percentage_change: Math.max(analysis.changePercent || 0, analysis.averageChangePercent || 0),
+        comparison_value: analysis.previousAmount,
+        percentage_change: analysis.changePercent,
         suggested_action: "Check invoice quantity, unit price, delivery timing, and whether the related category increased across other suppliers.",
       }));
     }
-  });
+  }
 
-  if (purchaseChange > 20 && salesChange < 5) {
+  if (purchaseChange > 20 && salesChange !== null && salesChange < 5) {
     alerts.push(createAlert({
       id: `alert-sales-purchase-${outletId}-${year}-${month}`,
       alert_type: "sales_down_purchase_up",
@@ -517,7 +428,7 @@ export function buildAlerts({
     }));
   }
 
-  if (previousSales && salesChange < -15) {
+  if (salesChange !== null && salesChange < -15) {
     alerts.push(createAlert({
       id: `alert-sales-drop-${outletId}-${year}-${month}`,
       alert_type: "sales_drop",
@@ -538,9 +449,10 @@ export function buildAlerts({
     }));
   }
 
-  if (sstConfig.enabled && currentBreakdown.grossSales) {
+  const recordedSst = getSalesAmountByChannelName(salesRecords, salesChannels, outletId, month, year, ["SST Deduction", "SST", "SST (-)"]);
+  if (sstConfig.enabled && currentBreakdown.grossSales > 0 && recordedSst !== null) {
     const expectedSst = currentBreakdown.grossSales * (Number(sstConfig.rate || 0) / 100);
-    const actualSst = Math.abs(getSalesAmountByChannelName(salesRecords, salesChannels, outletId, month, year, ["SST Deduction", "SST", "SST (-)"]));
+    const actualSst = Math.abs(recordedSst);
     const variancePercent = expectedSst ? (Math.abs(actualSst - expectedSst) / expectedSst) * 100 : 0;
     const signedVariance = expectedSst ? ((actualSst - expectedSst) / expectedSst) * 100 : 0;
     const priority = variancePercent > 30 ? "high" : variancePercent > 15 ? "medium" : "low";
@@ -565,15 +477,14 @@ export function buildAlerts({
     }
   }
 
-  const cogsMargin = currentSales ? (currentPurchaseTotal / currentSales) * 100 : 0;
   const cogsStatus = getCogsStatus(cogsMargin);
   const consecutiveHighCogsMonths = countConsecutiveMonths({
     month,
     year,
     predicate: (cursorMonth, cursorYear) => {
-      const sales = getNetSales(salesRecords, outletId, cursorMonth, cursorYear, salesChannels);
-      const purchase = getPurchaseTotal(purchaseRecords, outletId, cursorMonth, cursorYear);
-      return sales ? (purchase / sales) * 100 > 40 : false;
+      return recordedMonthlyFinance({
+        salesRecords, salesChannels, purchaseRecords, outletId, month: cursorMonth, year: cursorYear,
+      }).cogsMargin > 40;
     },
   });
   if (cogsMargin > 35) {
@@ -584,14 +495,14 @@ export function buildAlerts({
       severity: critical || cogsMargin > 40 ? "danger" : "warning",
       priority: cogsMargin > 45 || consecutiveHighCogsMonths >= 3 ? "critical" : cogsMargin > 40 ? "high" : "medium",
       confidence_score: cogsMargin > 50 ? 95 : cogsMargin > 45 ? 90 : consecutiveHighCogsMonths >= 3 ? 88 : cogsMargin > 40 ? 78 : 62,
-      title: cogsMargin > 50 ? "COGS Margin Urgent Review" : cogsStatus.label === "Watch" ? "COGS Margin Watch" : "COGS Margin High",
+      title: cogsMargin > 50 ? "Purchase Ratio Urgent Review" : cogsStatus.label === "Watch" ? "Purchase Ratio Watch" : "Purchase Ratio High",
       description: cogsMargin > 50
-        ? "COGS margin is above 50%; urgent review is required."
+        ? "Purchase Ratio is above 50%; urgent review is required."
         : cogsMargin > 45
-          ? "COGS margin is above 45%; this is critical unless explained by a planned stock-up."
+          ? "Purchase Ratio is above 45%; this is critical unless explained by a planned stock-up."
           : cogsMargin > 40
-            ? "COGS margin is above the normal control range."
-            : "COGS margin is between 35% and 40%; monitor cost efficiency.",
+            ? "Purchase Ratio is above the normal control range."
+            : "Purchase Ratio is between 35% and 40%; monitor cost efficiency.",
       outlet_id: outletId,
       month,
       year,
@@ -624,10 +535,12 @@ export function buildAlerts({
     }));
   }
 
-  const dineInValues = [2, 1, 0].map((offset) => getSalesAmountByChannelName(salesRecords, salesChannels, outletId, month - offset, year, ["Dine In"]));
-  const deliveryValues = [2, 1, 0].map((offset) => getSalesAmountByChannelName(salesRecords, salesChannels, outletId, month - offset, year, ["GrabFood", "FoodPanda", "ShopeeFood"]));
-  const dineInDeclining = month >= 3 && dineInValues.every((value) => value > 0) && dineInValues[0] > dineInValues[1] && dineInValues[1] > dineInValues[2];
-  const deliveryRising = month >= 3 && deliveryValues.every((value) => value > 0) && deliveryValues[0] < deliveryValues[1] && deliveryValues[1] < deliveryValues[2];
+  const prior = getPreviousPeriod(previous.month, previous.year);
+  const periods = [prior, previous, { month, year }];
+  const dineInValues = periods.map((period) => getSalesAmountByChannelName(salesRecords, salesChannels, outletId, period.month, period.year, ["Dine In"]));
+  const deliveryValues = periods.map((period) => getSalesAmountByChannelName(salesRecords, salesChannels, outletId, period.month, period.year, ["GrabFood", "FoodPanda", "ShopeeFood"]));
+  const dineInDeclining = dineInValues.every(Number.isFinite) && dineInValues[0] > 0 && dineInValues[0] > dineInValues[1] && dineInValues[1] > dineInValues[2];
+  const deliveryRising = deliveryValues.every(Number.isFinite) && deliveryValues[0] < deliveryValues[1] && deliveryValues[1] < deliveryValues[2];
   if (dineInDeclining && deliveryRising) {
     alerts.push(createAlert({
       id: `alert-dine-in-decline-${outletId}-${year}-${month}`,

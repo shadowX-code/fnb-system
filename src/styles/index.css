@@ -2853,48 +2853,6 @@
     border-left-color: #fb7185 !important;
   }
 
-  :root[data-resolved-theme="dark"] .overview-hero {
-    background: linear-gradient(135deg, var(--theme-surface-raised), var(--theme-surface));
-    border-color: var(--theme-border);
-    box-shadow: var(--theme-shadow-card);
-  }
-
-  :root[data-resolved-theme="dark"] .overview-hero-wash {
-    background: linear-gradient(135deg, rgba(248, 250, 252, 0.035), rgba(148, 163, 184, 0.02)) !important;
-  }
-
-  :root[data-resolved-theme="dark"] .overview-grid-texture {
-    opacity: 0.08 !important;
-    background-image:
-      linear-gradient(rgba(203, 213, 225, 0.16) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(203, 213, 225, 0.16) 1px, transparent 1px) !important;
-  }
-
-  :root[data-resolved-theme="dark"] .overview-action-row {
-    background-color: transparent;
-  }
-
-  :root[data-resolved-theme="dark"] .overview-action-row[data-active="true"] {
-    background-color: rgba(120, 53, 15, 0.3);
-  }
-
-  :root[data-resolved-theme="dark"] .overview-action-row:hover {
-    background-color: rgba(34, 197, 94, 0.1);
-  }
-
-  :root[data-resolved-theme="dark"] .overview-mini-tile {
-    background-color: var(--theme-surface-nested) !important;
-  }
-
-  :root[data-resolved-theme="dark"] .overview-mini-icon {
-    background-color: rgba(248, 250, 252, 0.08) !important;
-  }
-
-  :root[data-resolved-theme="dark"] .overview-product-helper {
-    background-color: rgba(248, 250, 252, 0.08) !important;
-    color: var(--theme-muted) !important;
-  }
-
   :root[data-resolved-theme="dark"] .metric-card-primary {
     background: linear-gradient(135deg, rgba(22, 101, 52, 0.34), var(--theme-surface-raised)) !important;
     border-color: rgba(74, 222, 128, 0.32) !important;

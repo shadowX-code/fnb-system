@@ -26,7 +26,7 @@ vi.mock("../../../../lib/supabase.ts", () => ({ supabase: { from(table) {
   };
   return query;
 } } }));
-vi.mock("../../../../services/assetTrackingService.js", () => ({ assetTrackingService: { listAssets: async () => [], listInspections: async () => [], listMaintenanceRecords: async () => [] } }));
+vi.mock("../../../../services/assetTrackingService.js", () => ({ assetTrackingService: { readOperationalEvidence: async () => ({ assets: [], inspections: [], maintenance: [] }) } }));
 vi.mock("../../../../services/dutyRosterService.js", () => ({ dutyRosterService: { listDutyRosters: async () => [] } }));
 vi.mock("../../../../services/employeeService.js", () => ({ employeeService: { listEmployees: async () => [] } }));
 import { productAnalyticsService } from "../../../../services/productAnalyticsService.js";
@@ -54,7 +54,7 @@ function seedFixture() {
 const auth = { profile: { role_outlet_access_type: "all" }, hasPermission: () => true };
 function store() { return { outlets, salesRecords: outlets.map((outlet, i) => ({ outlet_id: outlet.id, month: 9, year: 2026, amount: financialCents[i] / 100 })), salesChannels: [], purchaseRecords: [], suppliers: [], outletTaxConfigs: [], specialMonths: [] }; }
 function mount(Page) { return render(<Page store={store()} auth={auth} ui={{ notify: vi.fn(), navigate: vi.fn() }} />); }
-function signals() { return screen.getByText("Top Product Signals (MTD)").closest(".card"); }
+function signals() { return screen.getByText("Product Signals").closest(".card"); }
 beforeEach(() => { seedFixture(); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-10-09T04:00:00Z")); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 

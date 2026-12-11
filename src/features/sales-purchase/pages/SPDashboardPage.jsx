@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import Card from "../../../components/ui/Card.jsx";
 import MetricCard from "../../../components/ui/MetricCard.jsx";
 import Badge from "../../../components/ui/Badge.jsx";
@@ -15,15 +15,17 @@ import {
   getPreviousPeriod,
   getSupplierPurchaseAmount,
   getSupplierName,
-  percentageChange,
+  recordedPercentageChange,
+  recordedMonthlyFinance,
   sumAmount,
   toCurrency,
   toPercent,
 } from "../utils/analytics.js";
+import { dashboardInputState } from "../utils/dashboardReadModel.js";
 import { navigateAdminRoute } from "../../../app/routeOwnership.js";
 
 function formatAlertValue(alert, value) {
-  if (["cogs_margin_critical", "cogs_margin_high", "cogs_margin_watch", "sst_unusual", "delivery_platform_dependency_high"].includes(alert.alert_type)) {
+  if (["cogs_margin_critical", "cogs_margin_high", "cogs_margin_watch", "delivery_platform_dependency_high"].includes(alert.alert_type)) {
     return toPercent(Number(value));
   }
   return toCurrency(value);
@@ -53,30 +55,28 @@ function ChartSkeleton({ title, description }) {
   );
 }
 
-export default function SPDashboardPage({ store, auth }) {
+export default function SPDashboardPage({ store, auth, masterDataStatus }) {
   const filters = usePeriodFilters(store);
   const [selectedAlert, setSelectedAlert] = useState(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const didMount = useRef(false);
-  useEffect(() => {
-    if (!didMount.current) {
-      didMount.current = true;
-      return undefined;
-    }
-    setIsLoading(true);
-    const timer = window.setTimeout(() => setIsLoading(false), 280);
-    return () => window.clearTimeout(timer);
-  }, [filters.month, filters.outletId, filters.year]);
+  const salesState = dashboardInputState(masterDataStatus, "salesRecords", "salesChannels");
+  const purchaseState = dashboardInputState(masterDataStatus, "purchaseRecords");
+  const isLoading = salesState === "loading" || purchaseState === "loading";
+  const salesRecords = salesState === "ready" ? store.salesRecords : [];
+  const purchaseRecords = purchaseState === "ready" ? store.purchaseRecords : [];
+  const outletId = filters.outletId;
+  const previous = getPreviousPeriod(filters.month, filters.year);
+  const showAmount = (value) => value == null ? "—" : toCurrency(value);
+  const showPercent = (value) => value == null ? "—" : toPercent(value);
   const monthly = useMemo(
     () =>
       buildMonthlySummary({
-        salesRecords: store.salesRecords,
+        salesRecords,
         salesChannels: store.salesChannels,
-        purchaseRecords: store.purchaseRecords,
+        purchaseRecords,
         outletId: filters.outletId,
         year: filters.year,
       }),
-    [store, filters.outletId, filters.year],
+    [salesRecords, purchaseRecords, store.salesChannels, filters.outletId, filters.year],
   );
   const trendMonths = useMemo(
     () =>
@@ -84,10 +84,6 @@ export default function SPDashboardPage({ store, auth }) {
         const savedMonth = monthly.find((item) => item.month === month.value);
         return {
           month: month.value,
-          netSales: 0,
-          totalPurchase: 0,
-          cogsMargin: 0,
-          profitMargin: 0,
           ...savedMonth,
           label: month.label.toUpperCase(),
           displayLabel: `${month.label} ${filters.year}`,
@@ -99,49 +95,38 @@ export default function SPDashboardPage({ store, auth }) {
     () =>
       trendMonths.map((item) => ({
         month: item.label,
-        netSales: Number(item.netSales || 0),
-        totalPurchase: Number(item.totalPurchase || 0),
+        netSales: item.netSales,
+        totalPurchase: item.totalPurchase,
       })),
     [trendMonths],
   );
-  const current = monthly.find((item) => item.month === filters.month) ?? {
-    month: filters.month,
-    netSales: 0,
-    totalPurchase: 0,
-    cogsMargin: 0,
-    profitMargin: 0,
-  };
+  const current = monthly.find((item) => item.month === filters.month) ?? {};
   const currentMonthIndex = Math.max(0, filters.month - 1);
-  const previousTrendMonth = trendMonths[currentMonthIndex - 1];
-  const peakSalesMonth = trendMonths.reduce(
-    (best, item) => (Number(item.netSales || 0) > Number(best.netSales || 0) ? item : best),
-    trendMonths[0] ?? { netSales: 0, label: "JAN", displayLabel: `Jan ${filters.year}` },
-  );
-  const salesTrendInsight = peakSalesMonth.netSales
+  const priorRatio = recordedMonthlyFinance({ salesRecords, purchaseRecords, salesChannels: store.salesChannels, outletId, ...previous }).cogsMargin;
+  const peakSalesMonth = trendMonths.filter(({ netSales }) => netSales != null).sort((a, b) => b.netSales - a.netSales)[0];
+  const salesTrendInsight = peakSalesMonth
     ? `Net sales peaked in ${peakSalesMonth.displayLabel} at ${toCurrency(peakSalesMonth.netSales)}.`
-    : "Not enough saved monthly records yet to identify a sales peak.";
-  const cogsDelta = previousTrendMonth ? Number(current.cogsMargin || 0) - Number(previousTrendMonth.cogsMargin || 0) : null;
+    : "No saved monthly sales to identify a peak.";
+  const cogsDelta = current.cogsMargin != null && priorRatio !== null ? current.cogsMargin - priorRatio : null;
   const cogsTrendInsight =
     cogsDelta === null
-      ? "COGS movement will appear after at least two saved months."
+      ? "Purchase Ratio movement will appear after at least two saved months."
       : Math.abs(cogsDelta) < 0.1
-        ? "COGS ratio stayed stable compared with the previous month."
+        ? "Purchase Ratio stayed stable compared with the previous month."
         : cogsDelta < 0
-          ? `COGS ratio improved by ${toPercent(Math.abs(cogsDelta))} compared with the previous month.`
-          : `COGS ratio increased by ${toPercent(cogsDelta)} compared with the previous month.`;
+          ? `Purchase Ratio fell by ${Math.abs(cogsDelta).toFixed(1)} percentage points compared with the previous month.`
+          : `Purchase Ratio rose by ${cogsDelta.toFixed(1)} percentage points compared with the previous month.`;
   const cogsPeak = Math.max(...trendMonths.map((item) => Number(item.cogsMargin || 0)), 0);
   const cogsChartColor = cogsPeak > 40 ? "#ef4444" : cogsPeak > 35 ? "#f59e0b" : "#22c55e";
-  const previous = getPreviousPeriod(filters.month, filters.year);
   const alerts = buildAlerts({
     outletId: filters.outletId,
     month: filters.month,
     year: filters.year,
-    salesRecords: store.salesRecords,
+    salesRecords,
     salesChannels: store.salesChannels,
-    purchaseRecords: store.purchaseRecords,
+    purchaseRecords,
     suppliers: store.suppliers,
     outletTaxConfigs: store.outletTaxConfigs,
-    specialMonths: store.specialMonths,
   });
   const priorityAlerts = alerts.filter((alert) => ["critical", "high"].includes(alert.priority));
   const supplierTotals = store.suppliers
@@ -149,7 +134,7 @@ export default function SPDashboardPage({ store, auth }) {
       ...supplier,
       categoryName: getCategoryName(store.purchaseCategories, supplier.default_category_id),
       total: sumAmount(
-        store.purchaseRecords.filter(
+        purchaseRecords.filter(
           (record) =>
             record.outlet_id === filters.outletId &&
               record.month === filters.month &&
@@ -157,12 +142,12 @@ export default function SPDashboardPage({ store, auth }) {
             record.supplier_id === supplier.id,
         ),
       ),
-      previousTotal: getSupplierPurchaseAmount(store.purchaseRecords, filters.outletId, supplier.id, previous.month, previous.year),
+      previousTotal: getSupplierPurchaseAmount(purchaseRecords, filters.outletId, supplier.id, previous.month, previous.year),
     }))
     .filter((supplier) => supplier.total > 0)
     .map((supplier) => {
       const share = current.totalPurchase ? (supplier.total / current.totalPurchase) * 100 : 0;
-      const variance = percentageChange(supplier.total, supplier.previousTotal);
+      const variance = recordedPercentageChange(supplier.total, supplier.previousTotal);
       const status =
         share > 30
           ? { label: "High Dependency", tone: "danger" }
@@ -170,7 +155,7 @@ export default function SPDashboardPage({ store, auth }) {
             ? { label: "Watch", tone: "warning" }
             : share < 5
               ? { label: "Low Activity", tone: "neutral" }
-              : { label: "Normal", tone: "success" };
+              : { label: variance === null ? "No comparison" : "Normal", tone: "neutral" };
       return { ...supplier, share, variance, status };
     })
     .sort((a, b) => b.total - a.total)
@@ -200,7 +185,7 @@ export default function SPDashboardPage({ store, auth }) {
       <PageHeader
         section="Overview"
         title="S&P Dashboard"
-        description="Saved sales, purchase, COGS, margin and alerts overview."
+        description="Saved sales, purchase, Purchase Ratio, margin and alerts overview."
       />
       <PeriodFilterBar
         store={store}
@@ -213,18 +198,11 @@ export default function SPDashboardPage({ store, auth }) {
         <MetricSkeletons />
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-          <MetricCard label="Total Net Sales" value={toCurrency(current.netSales)} helper="vs Apr 2026" trend="+12.41%" status="Healthy" />
-          <MetricCard label="Total Purchase" value={toCurrency(current.totalPurchase)} helper="vs Apr 2026" trend="+8.25%" status="Normal" />
-          <MetricCard
-            label="COGS Margin"
-            value={toPercent(current.cogsMargin)}
-            helper="Purchase / Net Sales"
-            trend={current.cogsMargin > 40 ? "High risk" : "Normal"}
-            tone={current.cogsMargin > 40 ? "danger" : "success"}
-            status={current.cogsMargin > 40 ? "Review" : "In range"}
-          />
-          <MetricCard label="Profit Margin Est." value={toPercent(current.profitMargin)} helper="Before overheads" trend="+1.32%" status="Estimate" />
-          <MetricCard label="Alerts" value={priorityAlerts.length} helper="High / critical only" trend={priorityAlerts.length ? "Review" : "Clear"} tone={priorityAlerts.length ? "warning" : "success"} status={priorityAlerts.length ? "Open" : "Clear"} />
+          <MetricCard label="Total Net Sales" value={showAmount(current.netSales)} helper={current.salesChange == null ? "No recorded comparison" : `${toPercent(current.salesChange)} vs previous month`} />
+          <MetricCard label="Total Purchase" value={showAmount(current.totalPurchase)} helper={current.purchaseChange == null ? "No recorded comparison" : `${toPercent(current.purchaseChange)} vs previous month`} />
+          <MetricCard label="Purchase Ratio" value={showPercent(current.cogsMargin)} helper="Purchase / Net Sales" />
+          <MetricCard label="Profit Margin Est." value={showPercent(current.profitMargin)} helper="Before overheads" />
+          <MetricCard label="Alerts" value={priorityAlerts.length || "—"} helper={priorityAlerts.length ? "High / critical only" : "None identified in available data"} />
         </div>
       )}
 
@@ -232,13 +210,14 @@ export default function SPDashboardPage({ store, auth }) {
         {isLoading ? (
           <>
             <ChartSkeleton title="Sales vs Purchase Trend" description="Full-year monthly movement" />
-            <ChartSkeleton title="COGS Margin Trend" description="Food cost ratio by month" />
+            <ChartSkeleton title="Purchase Ratio Trend" description="Recorded purchases divided by Net Sales" />
           </>
         ) : (
           <>
             <Card title="Sales vs Purchase Trend" description="Full-year monthly movement">
               <div className="px-4 pb-4 pt-3">
                 <TrendChart
+                  preserveGaps
                   type="area"
                   yAxisType="currency"
                   highlightIndex={currentMonthIndex}
@@ -269,17 +248,18 @@ export default function SPDashboardPage({ store, auth }) {
                 </div>
               </div>
             </Card>
-            <Card title="COGS Margin Trend" description="Food cost ratio by month">
+            <Card title="Purchase Ratio Trend" description="Recorded purchases divided by Net Sales">
               <div className="px-4 pb-4 pt-3">
                 <TrendChart
+                  preserveGaps
                   type="area"
                   labels={trendMonths.map((item) => item.label)}
-                  yLabel="COGS %"
+                  yLabel="Ratio %"
                   yAxisType="percent"
                   highlightIndex={currentMonthIndex}
                   series={[
                     {
-                      name: "COGS Margin",
+                      name: "Purchase Ratio",
                       data: trendMonths.map((item) => item.cogsMargin),
                       stroke: cogsChartColor,
                       fill: cogsChartColor,
@@ -315,7 +295,7 @@ export default function SPDashboardPage({ store, auth }) {
                 className="grid w-full cursor-pointer gap-3 px-4 py-3 text-left text-sm transition hover:bg-primary/5 md:grid-cols-[minmax(0,1fr)_180px_128px] md:items-center"
                 title={`${months[filters.month - 1]?.label} Purchase: ${toCurrency(supplier.total)}
 Previous Month: ${toCurrency(supplier.previousTotal)}
-Variance: ${toPercent(supplier.variance)}
+Variance: ${showPercent(supplier.variance)}
 Share of Purchase: ${toPercent(supplier.share)}`}
                 type="button"
                 onClick={() => openSupplierComparison(supplier)}
@@ -337,7 +317,7 @@ Share of Purchase: ${toPercent(supplier.share)}`}
                 <div className="text-right">
                   <span className="font-bold">{toCurrency(supplier.total)}</span>
                   <span className="ml-1.5 text-xs font-semibold text-text-secondary">• {toPercent(supplier.share)}</span>
-                  <div className={`mt-1 text-xs font-bold ${supplier.variance >= 0 ? "text-emerald-600" : "text-rose-500"}`}>{supplier.variance ? `${supplier.variance >= 0 ? "+" : ""}${toPercent(supplier.variance)}` : "No previous data"}</div>
+                  <div className={`mt-1 text-xs font-bold ${supplier.variance >= 0 ? "text-emerald-600" : "text-rose-500"}`}>{supplier.variance != null ? `${supplier.variance >= 0 ? "+" : ""}${toPercent(supplier.variance)}` : "Comparison unavailable"}</div>
                 </div>
                 <div className="flex justify-end">
                   <Badge tone={supplier.status.tone}>{supplier.status.label}</Badge>

@@ -1,3 +1,4 @@
+import { readCompleteInventoryRows } from "./inventoryCompleteRead.js";
 import { supabase } from "../lib/supabase";
 import { applyAdminAssetCreateContract, validateAssetCreateValues } from "../features/sales-purchase/utils/assetCreationContract.js";
 import { auditLogService } from "./auditLogService";
@@ -395,6 +396,22 @@ export const assetTrackingService = {
       .or(`id.in.(${ids.join(",")}),auth_user_id.in.(${ids.join(",")})`);
     throwSupabaseError("asset_activity_actors.list", error);
     return data ?? [];
+  },
+
+  async readOperationalEvidence(outletIds) {
+    if (!outletIds.length) return { assets: [], inspections: [], maintenance: [] };
+    const scope = { in: { outlet_id: outletIds } };
+    const [assets, inspections, maintenance] = await Promise.all([
+      readCompleteInventoryRows("asset_items", {
+        ...scope,
+        select: "id,outlet_id,status,condition,current_quantity,minimum_quantity,maintenance_override,category:asset_categories(maintenance_enabled)",
+      }),
+      readCompleteInventoryRows("asset_inspections", { ...scope, select: "id,outlet_id,status,inspection_date" }),
+      readCompleteInventoryRows("asset_maintenance_records", {
+        ...scope, select: "id,outlet_id,asset_id,status,date,scheduled_date,next_service_date",
+      }),
+    ]);
+    return { assets: assets.data.map(mapAsset), inspections: inspections.data, maintenance: maintenance.data };
   },
 
   async listAssets(outletId = "") {

@@ -12,7 +12,7 @@ import Modal from "../components/feedback/Modal.jsx";
 import Badge from "../components/ui/Badge.jsx";
 import FloatingLayer from "../components/ui/FloatingLayer.jsx";
 import { EMPLOYEE_ACCESS_STATE, EMPLOYEE_ACCESS_STATE_LABEL } from "../constants/employeeAccessStates.js";
-import { buildAlerts, getPreviousPeriod, getSupplierName, percentageChange, toPercent } from "../features/sales-purchase/utils/analytics.js";
+import { buildAlerts, getPreviousPeriod, getSalesAmountByChannelName, getSupplierName, getSupplierPurchaseAmount, recordedPercentageChange, toPercent } from "../features/sales-purchase/utils/analytics.js";
 import { formatDateTime } from "../lib/dateTime.js";
 import { supabase } from "../lib/supabase";
 import { isDraftInspection, isMaintenanceDueWithin, isMaintenanceOverdue } from "../features/sales-purchase/utils/assetReadModel.js";
@@ -209,33 +209,18 @@ function buildNotificationItems(store, auth, context = {}, readIds = new Set()) 
     purchaseRecords: store.purchaseRecords,
     suppliers: store.suppliers,
     outletTaxConfigs: store.outletTaxConfigs,
-    specialMonths: store.specialMonths,
   });
   const previous = getPreviousPeriod(period.month, period.year);
-  const currentDelivery = store.salesRecords
-    .filter((record) => record.outlet_id === period.outletId && record.month === period.month && record.year === period.year)
-    .filter((record) => {
-      const channel = store.salesChannels.find((item) => item.id === record.channel_id);
-      return ["GrabFood", "FoodPanda", "ShopeeFood"].includes(channel?.name);
-    })
-    .reduce((sum, record) => sum + Number(record.amount || 0), 0);
-  const previousDelivery = store.salesRecords
-    .filter((record) => record.outlet_id === period.outletId && record.month === previous.month && record.year === previous.year)
-    .filter((record) => {
-      const channel = store.salesChannels.find((item) => item.id === record.channel_id);
-      return ["GrabFood", "FoodPanda", "ShopeeFood"].includes(channel?.name);
-    })
-    .reduce((sum, record) => sum + Number(record.amount || 0), 0);
-  const deliveryChange = percentageChange(currentDelivery, previousDelivery);
-  const supplierSpike = store.purchaseRecords
-    .filter((record) => record.outlet_id === period.outletId && record.month === period.month && record.year === period.year)
-    .map((record) => {
-      const previousAmount = store.purchaseRecords
-        .filter((item) => item.outlet_id === period.outletId && item.month === previous.month && item.year === previous.year && item.supplier_id === record.supplier_id)
-        .reduce((sum, item) => sum + Number(item.amount || 0), 0);
-      return { record, change: percentageChange(Number(record.amount || 0), previousAmount) };
-    })
-    .sort((a, b) => b.change - a.change)[0];
+  const deliveryChannels = ["GrabFood", "FoodPanda", "ShopeeFood"];
+  const delivery = ({ month, year }) => getSalesAmountByChannelName(store.salesRecords, store.salesChannels, period.outletId, month, year, deliveryChannels);
+  const deliveryChange = recordedPercentageChange(delivery(period), delivery(previous));
+  const suppliers = new Map(store.purchaseRecords
+    .filter((record) => record.outlet_id === period.outletId && record.month === period.month && record.year === period.year && record.supplier_id)
+    .map((record) => [record.supplier_id, record]));
+  const supplierSpike = [...suppliers.values()].map((record) => {
+    const amount = ({ month, year }) => getSupplierPurchaseAmount(store.purchaseRecords, period.outletId, record.supplier_id, month, year);
+    return { record, change: recordedPercentageChange(amount(period), amount(previous)) };
+  }).filter(({ change }) => change > 30).sort((a, b) => b.change - a.change)[0];
 
   const candidates = [
     ...(context.reviewOwner === auth?.user?.id ? reviewNotifications(context.reviews || []) : []),
@@ -269,7 +254,7 @@ function buildNotificationItems(store, auth, context = {}, readIds = new Set()) 
           permissions: ["purchase_comparison.view", "suppliers.view"],
         }
       : null,
-    deliveryChange < -15
+    deliveryChange !== null && deliveryChange < -15
       ? {
           id: `delivery-sales-slowed-${period.outletId}-${period.year}-${period.month}`,
           type: "sales_drop",

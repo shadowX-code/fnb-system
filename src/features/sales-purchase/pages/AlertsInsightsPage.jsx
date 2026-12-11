@@ -5,19 +5,19 @@ import Modal from "../../../components/feedback/Modal.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
 import PeriodFilterBar from "../components/PeriodFilterBar.jsx";
 import usePeriodFilters from "../hooks/usePeriodFilters.js";
-import { buildAlerts, getSupplierName, monthLabel, toCurrency, toPercent } from "../utils/analytics.js";
+import { buildAlerts, getSupplierName, monthLabel, recordedMonthlyFinance, sortAlerts, toCurrency, toPercent } from "../utils/analytics.js";
 
-const priorityRank = { critical: 4, high: 3, medium: 2, low: 1 };
+import { dashboardInputState } from "../utils/dashboardReadModel.js";
 
 function formatAlertValue(alert, value) {
-  if (["cogs_margin_critical", "cogs_margin_high", "cogs_margin_watch", "sst_unusual", "delivery_platform_dependency_high"].includes(alert.alert_type)) {
+  if (["cogs_margin_critical", "cogs_margin_high", "cogs_margin_watch", "delivery_platform_dependency_high"].includes(alert.alert_type)) {
     return toPercent(Number(value));
   }
   return toCurrency(value);
 }
 
 function alertTypeGroup(alertType = "") {
-  if (alertType.includes("cogs")) return "COGS";
+  if (alertType.includes("cogs")) return "Purchase Ratio";
   if (alertType.includes("supplier")) return "Supplier";
   if (alertType.includes("sales") || alertType.includes("dine")) return "Sales";
   if (alertType.includes("sst")) return "SST";
@@ -70,29 +70,27 @@ function investigationChecklist(alert) {
   return ["Review source records", "Check month-end adjustments", "Confirm whether this was intentional"];
 }
 
-function hasPeriodData(store, filters) {
-  const salesCount = store.salesRecords.filter((record) => record.outlet_id === filters.outletId && record.month === filters.month && record.year === filters.year).length;
-  const purchaseCount = store.purchaseRecords.filter((record) => record.outlet_id === filters.outletId && record.month === filters.month && record.year === filters.year).length;
-  return salesCount > 0 || purchaseCount > 0;
+function EmptyState({ coverage, filtered }) {
+  const message = filtered ? "No alerts match these filters."
+    : coverage === "loading" ? "Loading recorded evidence."
+      : coverage === "error" ? "Some source records could not be verified."
+        : coverage === "partial" ? "No alerts identified. Saved sales or purchases are missing for this period."
+          : "No alerts identified in the available records.";
+  return <div className="rounded-2xl border border-dashed border-border p-8 text-center text-sm text-text-secondary">{message}</div>;
 }
 
-function EmptyState({ hasData }) {
-  return (
-    <div className={`rounded-2xl border border-dashed p-8 text-center text-sm ${hasData ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-border bg-slate-50 text-text-secondary"}`}>
-      <div className="font-bold text-text-primary">{hasData ? "No risk alerts for this period." : "Not enough data to generate insights yet."}</div>
-      <p className="mt-1">{hasData ? "Operations look healthy." : "Save sales and purchase records for this outlet and month to generate risk insights."}</p>
-    </div>
-  );
-}
-
-export default function AlertsInsightsPage({ store, ui, auth }) {
+export default function AlertsInsightsPage({ store, ui, auth, masterDataStatus }) {
   const filters = usePeriodFilters(store);
   const [severity, setSeverity] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [selected, setSelected] = useState(null);
-  const hasData = useMemo(() => hasPeriodData(store, filters), [filters, store]);
+  const state = dashboardInputState(masterDataStatus, "salesRecords", "salesChannels", "purchaseRecords");
+  const scope = { outletId: filters.outletId, month: filters.month, year: filters.year };
+  const evidence = recordedMonthlyFinance({ ...store, ...scope });
+  const coverage = state !== "ready" ? state : evidence.netSales === null || evidence.totalPurchase === null ? "partial" : "ready";
 
   const allAlerts = useMemo(() => {
+    if (state !== "ready") return [];
     const generated = buildAlerts({
       outletId: filters.outletId,
       month: filters.month,
@@ -102,7 +100,6 @@ export default function AlertsInsightsPage({ store, ui, auth }) {
     purchaseRecords: store.purchaseRecords,
     suppliers: store.suppliers,
     outletTaxConfigs: store.outletTaxConfigs,
-    specialMonths: store.specialMonths,
   });
     return generated.map((alert) => ({
       ...alert,
@@ -110,7 +107,7 @@ export default function AlertsInsightsPage({ store, ui, auth }) {
       related_records: relatedRecords(alert, store),
       investigation_checklist: investigationChecklist(alert),
     }));
-  }, [filters.month, filters.outletId, filters.year, store]);
+  }, [filters.month, filters.outletId, filters.year, state, store]);
 
   const counters = useMemo(() => ({
     critical: allAlerts.filter((alert) => alert.priority === "critical").length,
@@ -124,7 +121,7 @@ export default function AlertsInsightsPage({ store, ui, auth }) {
       .filter((alert) => severity === "all" || alert.severity === severity)
       .filter((alert) => typeFilter === "all" || alertTypeGroup(alert.alert_type) === typeFilter);
 
-    return filtered.sort((a, b) => (priorityRank[b.priority] ?? 0) - (priorityRank[a.priority] ?? 0) || (b.confidence_score ?? 0) - (a.confidence_score ?? 0));
+    return sortAlerts(filtered);
   }, [allAlerts, severity, typeFilter]);
 
   function confidenceTitle() {
@@ -136,7 +133,7 @@ export default function AlertsInsightsPage({ store, ui, auth }) {
       <PageHeader
         section="Operations"
         title="Alerts & Insights"
-        description="Operational risk inbox for abnormal supplier purchase, COGS and sales movement."
+        description="Operational risk inbox for abnormal supplier purchase, Purchase Ratio and sales movement."
       />
 
       <PeriodFilterBar
@@ -147,7 +144,7 @@ export default function AlertsInsightsPage({ store, ui, auth }) {
         actions={
           <>
             <SelectField label="Severity" className="w-40" value={severity === "all" ? "" : severity} placeholder="All" options={[{ value: "", label: "All" }, ...["danger", "warning", "info", "success"].map((item) => ({ value: item, label: item[0].toUpperCase() + item.slice(1) }))]} onChange={(nextValue) => setSeverity(nextValue || "all")} />
-            <SelectField label="Alert type" className="w-44" value={typeFilter === "all" ? "" : typeFilter} placeholder="All" options={[{ value: "", label: "All" }, ...["COGS", "Supplier", "Sales", "SST", "Purchase"].map((item) => ({ value: item, label: item }))]} onChange={(nextValue) => setTypeFilter(nextValue || "all")} />
+            <SelectField label="Alert type" className="w-44" value={typeFilter === "all" ? "" : typeFilter} placeholder="All" options={[{ value: "", label: "All" }, ...["Purchase Ratio", "Supplier", "Sales", "SST", "Purchase"].map((item) => ({ value: item, label: item }))]} onChange={(nextValue) => setTypeFilter(nextValue || "all")} />
           </>
         }
       />
@@ -207,7 +204,7 @@ export default function AlertsInsightsPage({ store, ui, auth }) {
         })}
       </div>
 
-      {!alerts.length ? <EmptyState hasData={hasData} /> : null}
+      {!alerts.length ? <EmptyState coverage={coverage} filtered={allAlerts.length > 0} /> : null}
 
       {selected ? (
         <Modal title={selected.title} description="Why this risk alert was generated" onClose={() => setSelected(null)} footer={<button className="btn-primary" type="button" onClick={() => setSelected(null)}>Done</button>}>

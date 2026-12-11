@@ -31,13 +31,12 @@ import { canCreate, canImport, canWrite, notifyPermissionDenied } from "../../..
 import { months } from "../data/mockData.js";
 import {
   getCategoryName,
-  getNetSales,
   getPreviousPeriod,
-  getPurchaseTotal,
   getPurchaseRowAnalysis,
-  getSupplierPurchaseAmount,
   getSupplierName,
-  percentageChange,
+  recordedPercentageChange,
+  recordedMonthlyFinance,
+  purchaseRatio,
   sumAmount,
   toCurrency,
   toPercent,
@@ -85,8 +84,9 @@ function PurchaseEntryTable({
   deleteRow,
   canWritePurchase,
 }) {
-  const previousTotal = sumAmount(analyzedRows.map((row) => ({ amount: row.analysis.previousAmount })));
-  const varianceTotal = percentageChange(totalPurchase, previousTotal);
+  const comparable = analyzedRows.filter(({ analysis }) => analysis.changePercent !== null);
+  const previousTotal = sumAmount(comparable.map(({ analysis }) => ({ amount: analysis.previousAmount })));
+  const varianceTotal = recordedPercentageChange(sumAmount(comparable), previousTotal);
 
   return (
     <div className="overflow-x-auto">
@@ -201,11 +201,11 @@ function PurchaseEntryTable({
                     {isAmountMissing(row) ? <div className="mt-1 text-[11px] font-semibold text-amber-700">Amount required</div> : null}
                   </td>
                   <td className="px-3 py-2.5 text-right align-top font-medium text-text-secondary">
-                    {row.analysis.previousAmount ? toCurrency(row.analysis.previousAmount) : "-"}
+                    {row.analysis.previousAmount != null ? toCurrency(row.analysis.previousAmount) : "-"}
                   </td>
                   <td className="px-3 py-2.5 text-right align-top">
-                    <span className={`font-bold tabular-nums ${row.analysis.previousAmount ? (isUp ? "text-emerald-600" : "text-rose-600") : "text-text-muted"}`}>
-                      {row.analysis.previousAmount ? toPercent(row.analysis.changePercent) : "-"}
+                    <span className={`font-bold tabular-nums ${row.analysis.changePercent != null ? (isUp ? "text-emerald-600" : "text-rose-600") : "text-text-muted"}`}>
+                      {row.analysis.changePercent != null ? toPercent(row.analysis.changePercent) : "-"}
                     </span>
                   </td>
                   <td className="px-3 py-2.5 align-top">
@@ -248,7 +248,7 @@ function PurchaseEntryTable({
                         </label>
                         <div className="rounded-xl border border-border bg-white px-3 py-2">
                           <div className="text-xs font-semibold text-text-secondary">3-Month Avg</div>
-                          <div className="mt-1 font-bold text-text-primary">{row.analysis.threeMonthAverage ? toCurrency(row.analysis.threeMonthAverage) : "-"}</div>
+                          <div className="mt-1 font-bold text-text-primary">{row.analysis.threeMonthAverage != null ? toCurrency(row.analysis.threeMonthAverage) : "-"}</div>
                         </div>
                         <div className="rounded-xl border border-border bg-white px-3 py-2">
                           <div className="flex items-center gap-2">
@@ -272,7 +272,7 @@ function PurchaseEntryTable({
             <td className="px-3 py-2.5 text-right">{toCurrency(totalPurchase)}</td>
             <td className="px-3 py-2.5 text-right">{toCurrency(previousTotal)}</td>
             <td className="px-3 py-2.5 text-right">
-              <span className={varianceTotal >= 0 ? "text-emerald-600" : "text-rose-600"}>{toPercent(varianceTotal)}</span>
+              <span className={varianceTotal >= 0 ? "text-emerald-600" : "text-rose-600"}>{varianceTotal === null ? "—" : toPercent(varianceTotal)}</span>
             </td>
             <td className="px-3 py-2.5">Auto calculated</td>
             <td className="px-3 py-2.5" />
@@ -325,10 +325,10 @@ function PurchaseInsightPanel({ cogsMargin, highest, biggestIncrease, missingRow
     },
     {
       key: "cogs",
-      label: "COGS Margin Status",
-      title: toPercent(cogsMargin),
+      label: "Purchase Ratio Status",
+      title: cogsMargin === null ? "—" : toPercent(cogsMargin),
       body: "Total Purchase / calculated Net Sales",
-      badge: <Badge tone={cogsTone}>{cogsMargin > 40 ? "COGS High" : cogsMargin > 36 ? "Review" : "Normal"}</Badge>,
+      badge: cogsMargin === null ? null : <Badge tone={cogsTone}>{cogsMargin > 40 ? "Ratio High" : cogsMargin > 36 ? "Review" : "Normal"}</Badge>,
     },
   ];
   const visibleCards = showAllInsights ? cards : cards.slice(0, 2);
@@ -415,10 +415,11 @@ export default function PurchaseInputPage({ store, setStore, ui, auth, masterDat
   const canWritePurchase = canWrite(auth, "purchase_input");
   const canImportPurchase = canImport(auth, "purchase_input");
   const canCreateSupplier = canCreate(auth, "suppliers");
-  const netSales = getNetSales(store.salesRecords, filters.outletId, filters.month, filters.year, store.salesChannels);
+  const financeFor = (period) => recordedMonthlyFinance({ ...store, outletId: filters.outletId, ...period });
+  const { netSales } = financeFor(filters);
   const totalPurchase = sumAmount(rows);
-  const cogsMargin = netSales ? (totalPurchase / netSales) * 100 : 0;
-  const profitMargin = netSales ? 100 - cogsMargin : 0;
+  const hasPurchaseAmount = rows.some(({ amount }) => amount !== "" && amount != null);
+  const cogsMargin = purchaseRatio(netSales, hasPurchaseAmount ? totalPurchase : null);
 
   useEffect(() => {
     let ignore = false;
@@ -497,49 +498,27 @@ export default function PurchaseInputPage({ store, setStore, ui, auth, masterDat
 
     return [...filtered].sort((a, b) => {
       if (sortBy === "supplier") return getSupplierName(store.suppliers, a.supplier_id).localeCompare(getSupplierName(store.suppliers, b.supplier_id));
-      if (sortBy === "change") return b.analysis.changePercent - a.analysis.changePercent;
+      if (sortBy === "change") return (b.analysis.changePercent ?? -Infinity) - (a.analysis.changePercent ?? -Infinity);
       return Number(b.amount || 0) - Number(a.amount || 0);
     });
   }, [analyzedRows, categoryFilter, showAbnormalOnly, sortBy, statusFilter, store.suppliers, supplierSearch]);
 
   const totalSuppliers = rows.filter((row) => row.supplier_id).length;
-  const highest = [...analyzedRows].sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0))[0];
-  const biggestIncrease = [...analyzedRows].filter((row) => row.analysis.previousAmount > 0).sort((a, b) => b.analysis.changePercent - a.analysis.changePercent)[0];
+  const highest = analyzedRows.filter(({ amount }) => amount !== "" && amount != null).sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0))[0];
+  const biggestIncrease = [...analyzedRows].filter((row) => row.analysis.changePercent > 0).sort((a, b) => b.analysis.changePercent - a.analysis.changePercent)[0];
   const missingRows = analyzedRows.filter((row) => row.analysis.status === "Missing").length;
   const warningItems = analyzedRows.filter((row) => ["Warning", "High Risk", "Missing"].includes(row.analysis.status));
-  const previousTotalPurchase = getPurchaseTotal(store.purchaseRecords, filters.outletId, previous.month, previous.year);
-  const totalPurchaseChange = percentageChange(totalPurchase, previousTotalPurchase);
-  const highestSupplier = highest?.supplier_id ? store.suppliers.find((supplier) => supplier.id === highest.supplier_id) : null;
-  const highestCategory = highestSupplier ? getCategoryName(store.purchaseCategories, highestSupplier.default_category_id) : "";
-  const highestPrevious = highest?.supplier_id ? getSupplierPurchaseAmount(store.purchaseRecords, filters.outletId, highest.supplier_id, previous.month, previous.year) : 0;
-  const highestChange = percentageChange(Number(highest?.amount || 0), highestPrevious);
-  const trendMonths = months.filter((month) => month.value <= filters.month).slice(-6);
-  const purchaseTrend = trendMonths.map((month) => ({
-    label: month.label,
-    value: month.value === filters.month ? totalPurchase : getPurchaseTotal(store.purchaseRecords, filters.outletId, month.value, filters.year),
-    display: toCurrency(month.value === filters.month ? totalPurchase : getPurchaseTotal(store.purchaseRecords, filters.outletId, month.value, filters.year)),
-    current: month.value === filters.month,
-  }));
-  const supplierCountTrend = trendMonths.map((month) => {
-    const count = month.value === filters.month
-      ? totalSuppliers
-      : new Set(store.purchaseRecords.filter((record) => record.outlet_id === filters.outletId && record.month === month.value && record.year === filters.year && record.supplier_id).map((record) => record.supplier_id)).size;
-    return { label: month.label, value: count, display: `${count} suppliers`, current: month.value === filters.month };
-  });
-  const highestSupplierTrend = highest?.supplier_id
-    ? trendMonths.map((month) => {
-        const value = month.value === filters.month
-          ? Number(highest.amount || 0)
-          : getSupplierPurchaseAmount(store.purchaseRecords, filters.outletId, highest.supplier_id, month.value, filters.year);
-        return { label: month.label, value, display: toCurrency(value), current: month.value === filters.month };
-      })
-    : [];
-  const cogsTrend = trendMonths.map((month) => {
-    const purchase = month.value === filters.month ? totalPurchase : getPurchaseTotal(store.purchaseRecords, filters.outletId, month.value, filters.year);
-    const sales = getNetSales(store.salesRecords, filters.outletId, month.value, filters.year, store.salesChannels);
-    const value = sales ? (purchase / sales) * 100 : 0;
-    return { label: month.label, value, display: toPercent(value), current: month.value === filters.month };
-  });
+  const previousTotalPurchase = financeFor(previous).totalPurchase;
+  const totalPurchaseChange = recordedPercentageChange(hasPurchaseAmount ? totalPurchase : null, previousTotalPurchase);
+  const trendMonths = months.filter((item) => item.value <= filters.month).slice(-6)
+    .map(({ value, label }) => {
+      const current = value === filters.month;
+      const saved = financeFor({ month: value, year: filters.year });
+      return { label, current, purchase: current ? hasPurchaseAmount ? totalPurchase : null : saved.totalPurchase,
+        ratio: current ? cogsMargin : saved.cogsMargin };
+    });
+  const purchaseTrend = trendMonths.map(({ label, current, purchase }) => ({ label, current, value: purchase, display: toCurrency(purchase) }));
+  const cogsTrend = trendMonths.map(({ label, current, ratio }) => ({ label, current, value: ratio, display: toPercent(ratio) }));
   const saveStatusLabel =
     saveState === "loading"
       ? "Loading purchase records..."
@@ -851,7 +830,7 @@ export default function PurchaseInputPage({ store, setStore, ui, auth, masterDat
           <SelectField
             value={statusFilter === "all" ? "" : statusFilter}
             placeholder="All"
-            options={[{ value: "", label: "All" }, ...["Normal", "Warning", "High Risk", "Missing"].map((item) => ({ value: item, label: item === "Missing" ? "Missing History" : item }))]}
+            options={[{ value: "", label: "All" }, ...["Normal", "Warning", "High Risk", "Missing", "Unavailable"].map((item) => ({ value: item, label: item }))]}
             onChange={(nextValue) => setStatusFilter(nextValue || "all")}
           />
         </FieldLabel>
@@ -883,19 +862,18 @@ export default function PurchaseInputPage({ store, setStore, ui, auth, masterDat
         <MetricCard
           icon={Wallet}
           label="Total Purchase"
-          value={toCurrency(totalPurchase)}
-          helper={`${toPercent(totalPurchaseChange)} vs previous month`}
-          trend={totalPurchaseChange >= 0 ? "Up" : "Down"}
+          value={hasPurchaseAmount ? toCurrency(totalPurchase) : "—"}
+          helper={totalPurchaseChange === null ? "No recorded comparison" : `${toPercent(totalPurchaseChange)} vs previous month`}
           status={saveState === "saved" ? "Saved" : saveState === "saving" ? "Saving" : "Draft"}
           sparklineData={purchaseTrend}
         />
         <MetricCard
           icon={Percent}
-          label="COGS Margin"
-          value={toPercent(cogsMargin)}
+          label="Purchase Ratio"
+          value={cogsMargin === null ? "—" : toPercent(cogsMargin)}
           helper="Purchase / Net Sales"
           tone={cogsMargin > 40 ? "danger" : cogsMargin > 36 ? "warning" : "neutral"}
-          status={cogsMargin > 40 ? "High Risk" : cogsMargin > 36 ? "Watch" : "Healthy"}
+          status={cogsMargin === null ? undefined : cogsMargin > 40 ? "High Risk" : cogsMargin > 36 ? "Watch" : "Healthy"}
           sparklineData={cogsTrend}
         />
         <MetricCard icon={AlertTriangle} label="Warning Items" value={warningItems.length} helper="Rows needing review" tone={warningItems.length ? "warning" : "neutral"} />

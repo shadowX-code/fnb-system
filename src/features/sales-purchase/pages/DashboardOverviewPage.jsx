@@ -1,926 +1,267 @@
-import { useEffect, useMemo, useState } from "react";
-import {
-  AlertTriangle,
-  Bell,
-  ChevronRight,
-  CheckCircle2,
-  ClipboardList,
-  Factory,
-  LineChart,
-  PackageSearch,
-  ShoppingCart,
-  Sparkles,
-  TrendingDown,
-  TrendingUp,
-  Users,
-  Wrench,
-} from "lucide-react";
+import { useMemo, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import Card from "../../../components/ui/Card.jsx";
-import MetricCard from "../../../components/ui/MetricCard.jsx";
 import Badge from "../../../components/ui/Badge.jsx";
+import MetricCard from "../../../components/ui/MetricCard.jsx";
+import DataTable from "../../../components/tables/DataTable.jsx";
 import TrendChart from "../../../components/charts/TrendChart.jsx";
-import { assetTrackingService } from "../../../services/assetTrackingService.js";
-import { dutyRosterService } from "../../../services/dutyRosterService.js";
-import { employeeService } from "../../../services/employeeService.js";
-import { productAnalyticsService } from "../../../services/productAnalyticsService.js";
-import { months } from "../data/mockData.js";
+import PageHeader from "../../../components/layout/PageHeader.jsx";
+import SelectField from "../../../components/forms/SelectField.jsx";
+import MonthPickerField from "../../../components/forms/MonthPickerField.jsx";
+import { getAccessibleOutlets, hasPermission } from "../../../utils/accessControl.js";
+import { monthLabel, toCurrency, toPercent } from "../utils/analytics.js";
+import { useDashboardEvidence } from "../hooks/useDashboardEvidence.js";
 import {
-  buildAlerts,
-  getNetSales,
-  getPurchaseTotal,
-  getPreviousPeriod,
-  percentageChange,
-  toCurrency,
-  toPercent,
-} from "../utils/analytics.js";
-import { getAccessibleOutletOptions } from "../../../utils/accessControl.js";
-import { isAssetLowQuantity, isAssetMissing, isDraftInspection, isMaintenanceOverdue } from "../utils/assetReadModel.js";
+  dashboardInputState, periodLabel, projectDashboardFinance, projectDashboardOperations, projectProductSignals,
+} from "../utils/dashboardReadModel.js";
 
-const cogsTarget = 35;
-const outletColors = ["#16a34a", "#0ea5e9", "#f59e0b", "#8b5cf6", "#ef4444", "#14b8a6"];
-const nonWorkingShiftCodes = new Set(["OFF", "AL", "MC", "LEAVE", "ANNUAL_LEAVE", "MEDICAL"]);
-const attentionConditions = new Set(["needs_review", "damaged", "missing", "under_maintenance", "low_quantity"]);
-const criticalConditions = new Set(["damaged", "missing"]);
+const currentMonth = () => new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Kuala_Lumpur", year: "numeric", month: "2-digit",
+}).format(new Date());
+const money = (value) => value == null ? "—" : toCurrency(value);
+const percent = (value) => value == null ? "—" : toPercent(value);
+const signed = (value) => value == null ? "—" : `${value > 0 ? "+" : ""}${toPercent(value)}`;
+const attentionPriority = { critical: 4, high: 3, medium: 2, low: 1 };
+const issueTone = { Priority: "danger", Review: "warning" };
+const chartModes = [
+  { value: "amounts", label: "Sales and purchases" },
+  { value: "ratio", label: "Purchase Ratio" },
+  { value: "profit", label: "Gross Profit Est." },
+];
+const chartMetrics = {
+  amounts: [
+    { key: "netSales", name: "Net Sales", stroke: "var(--theme-primary-ink)", coverage: "salesCoverage" },
+    { key: "totalPurchase", name: "Purchases", stroke: "var(--theme-info-ink, #2563eb)", coverage: "purchaseCoverage" },
+  ],
+  ratio: [{ key: "purchaseRatio", name: "Purchase Ratio", stroke: "var(--theme-primary-ink)", coverage: "matchedCoverage" }],
+  profit: [{ key: "grossProfit", name: "Gross Profit Est.", stroke: "var(--theme-primary-ink)", coverage: "matchedCoverage" }],
+};
+const outletColumns = [
+  {
+    key: "outlet", header: "Outlet", mobileSpan: 2,
+    render: (row) => <div className="min-w-0 break-words">
+      <div className="font-semibold text-text-primary">{row.outlet.name}</div>
+      {row.financeStatus && <div className="text-xs text-text-secondary">{row.financeStatus}</div>}
+    </div>,
+  },
+  { key: "sales", header: "Net Sales", align: "right", render: (row) => money(row.netSales) },
+  { key: "change", header: "vs prior month", align: "right", render: (row) => signed(row.salesChange) },
+  { key: "ratio", header: "Purchase Ratio", align: "right", render: (row) => percent(row.cogsMargin) },
+  { key: "roster", header: "Roster", render: (row) => row.staffing ?? "—" },
+  { key: "status", header: "Status", mobileSpan: 2, render: (row) => <Badge tone={issueTone[row.status] ?? "neutral"}>{row.status}</Badge> },
+];
 
-function pad(value) {
-  return String(value).padStart(2, "0");
+function LinkAction({ actions, route, children }) {
+  if (!actions.available(route)) return null;
+  return <button type="button" className="btn-ghost text-sm" onClick={() => actions.open(route)}>{children}</button>;
 }
 
-function todayDate() {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-}
-
-function toDateInputValue(date) {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-function getDashboardGreeting(date = new Date()) {
-  const hour = date.getHours();
-  if (hour >= 5 && hour < 12) return "Good morning";
-  if (hour >= 12 && hour < 18) return "Good afternoon";
-  if (hour >= 18 && hour < 23) return "Good evening";
-  return "Welcome back";
-}
-
-function getDashboardGreetingName(profile) {
-  const nickname = String(profile?.nickname || "").trim();
-  if (nickname) return nickname;
-  const fullName = String(profile?.full_name || "").trim();
-  if (fullName) return fullName;
-  return "";
-}
-
-function monthStart(year, month) {
-  return new Date(Number(year), Number(month) - 1, 1);
-}
-
-function monthEnd(year, month) {
-  return new Date(Number(year), Number(month), 0);
-}
-
-function addMonths(date, amount) {
-  return new Date(date.getFullYear(), date.getMonth() + amount, 1);
-}
-
-function monthName(month) {
-  return months.find((item) => item.value === Number(month))?.label ?? "";
-}
-
-function fullMonthName(month) {
-  return new Date(2026, Number(month) - 1, 1).toLocaleDateString("en-MY", { month: "long" });
-}
-
-function formatMonthYear(month, year) {
-  return `${fullMonthName(month)} ${year}`;
-}
-
-function outletCode(outlet) {
-  if (outlet?.code) return outlet.code;
-  return String(outlet?.name ?? "OUT")
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 3)
-    .map((part) => part[0])
-    .join("")
-    .toUpperCase();
-}
-
-function outletMeta(outlet, index = 0) {
-  return {
-    id: outlet?.id ?? "",
-    name: outlet?.name ?? "Unknown outlet",
-    code: outletCode(outlet),
-    color: outletColors[index % outletColors.length],
-  };
-}
-
-function OutletBadge({ outlet }) {
-  if (!outlet) return <Badge tone="neutral">Global</Badge>;
-  return (
-    <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-border bg-white px-2.5 py-1 text-[11px] font-bold text-text-secondary">
-      <span className="h-2 w-2 rounded-full" style={{ backgroundColor: outlet.color }} />
-      <span className="truncate">{outlet.code}</span>
-    </span>
-  );
-}
-
-function StatusPill({ tone = "neutral", children }) {
-  const toneClass = tone === "danger"
-    ? "border-rose-200 bg-rose-50 text-rose-700"
-    : tone === "warning"
-      ? "border-amber-200 bg-amber-50 text-amber-700"
-      : tone === "success"
-        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-        : tone === "info"
-          ? "border-blue-200 bg-blue-50 text-blue-700"
-          : "border-border bg-white/80 text-text-secondary";
-  return <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 type-caption font-bold shadow-sm ${toneClass}`}>{children}</span>;
-}
-
-function getTone(status) {
-  if (["Critical", "High", "Overdue"].includes(status)) return "danger";
-  if (["Watch", "Draft", "Due"].includes(status)) return "warning";
-  if (["Good", "Published", "Clear"].includes(status)) return "success";
-  return "neutral";
-}
-
-function signedPercent(value) {
-  if (!Number.isFinite(value) || value === 0) return "0.0%";
-  return `${value > 0 ? "+" : ""}${toPercent(value)}`;
-}
-
-function metricTone(value, positiveIsGood = true) {
-  if (!Number.isFinite(value) || value === 0) return "neutral";
-  const good = positiveIsGood ? value >= 0 : value <= 0;
-  return good ? "success" : "danger";
-}
-
-function trendIcon(value, positiveIsGood = true) {
-  const good = positiveIsGood ? value >= 0 : value <= 0;
-  return good ? TrendingUp : TrendingDown;
-}
-
-function monthOptions() {
-  const current = monthStart(new Date().getFullYear(), new Date().getMonth() + 1);
-  return Array.from({ length: 18 }, (_, index) => {
-    const date = addMonths(current, 5 - index);
-    return {
-      value: `${date.getFullYear()}-${pad(date.getMonth() + 1)}`,
-      label: formatMonthYear(date.getMonth() + 1, date.getFullYear()),
-    };
-  });
-}
-
-function periodRange(year, month, count = 6) {
-  const current = monthStart(year, month);
-  return Array.from({ length: count }, (_, index) => {
-    const date = addMonths(current, index - count + 1);
-    return {
-      month: date.getMonth() + 1,
-      year: date.getFullYear(),
-      label: monthName(date.getMonth() + 1).toUpperCase(),
-      fullLabel: formatMonthYear(date.getMonth() + 1, date.getFullYear()),
-    };
-  });
-}
-
-function normalizeProductName(name) {
-  return String(name || "").trim().replace(/\s+/g, " ").toLowerCase();
-}
-
-function isWorkingShift(roster) {
-  const code = String(roster.template?.code || roster.template?.name || "").trim().toUpperCase().replace(/\s+/g, "_");
-  const type = String(roster.template?.shift_type || "").toLowerCase();
-  return !nonWorkingShiftCodes.has(code) && !["off", "leave", "medical"].includes(type);
-}
-
-function aggregateProducts(items = []) {
-  const map = new Map();
-  items.forEach((item) => {
-    const key = `${normalizeProductName(item.product_name)}|${String(item.category_name || "Uncategorized").trim().toLowerCase()}`;
-    if (!normalizeProductName(item.product_name)) return;
-    const current = map.get(key) ?? {
-      product_name: item.product_name,
-      category_name: item.category_name || "Uncategorized",
-      quantity: 0,
-      nett_sales: 0,
-      variants: new Set(),
-      outlet_id: item.outlet_id,
-    };
-    current.quantity += Number(item.quantity || 0);
-    current.nett_sales += Number(item.nett_sales || 0);
-    if (item.variant_name) current.variants.add(item.variant_name);
-    map.set(key, current);
-  });
-  return [...map.values()].map((item) => ({ ...item, variantCount: item.variants.size }));
-}
-
-function EmptyState({ title, message, action }) {
-  return (
-    <div className="rounded-2xl border border-dashed border-border bg-slate-50/70 px-4 py-5 text-sm">
-      <div className="font-bold text-text-primary">{title}</div>
-      <p className="mt-1 text-text-secondary">{message}</p>
-      {action}
-    </div>
-  );
-}
-
-function SectionHeader({ title, subtitle, action }) {
-  return (
-    <div className="flex items-start justify-between gap-4">
-      <div>
-        <h2 className="text-sm font-bold text-text-primary">{title}</h2>
-        {subtitle ? <p className="mt-1 text-xs text-text-secondary">{subtitle}</p> : null}
-      </div>
-      {action}
-    </div>
-  );
-}
-
-function MiniTile({ icon: Icon, count, label, tone = "neutral", outlet, route, ui }) {
-  const toneClass = tone === "danger"
-    ? "border-rose-100 bg-rose-50 text-rose-700 hover:border-rose-200 hover:shadow-[0_10px_30px_rgba(244,63,94,0.10)]"
-    : tone === "warning"
-      ? "border-amber-100 bg-amber-50 text-amber-700 hover:border-amber-200 hover:shadow-[0_10px_30px_rgba(245,158,11,0.10)]"
-      : tone === "success"
-        ? "border-emerald-100 bg-emerald-50 text-emerald-700 hover:border-emerald-200"
-        : "border-border bg-white text-text-secondary hover:border-primary/20";
-  const Component = route ? "button" : "div";
-  return (
-    <Component
-      className={`overview-mini-tile w-full rounded-2xl border p-3 text-left transition duration-150 hover:-translate-y-0.5 ${toneClass} ${route ? "cursor-pointer" : "opacity-80"}`}
-      type={route ? "button" : undefined}
-      onClick={route ? () => ui?.navigate?.(route) : undefined}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="overview-mini-icon flex h-8 w-8 items-center justify-center rounded-xl bg-white/75 shadow-sm">
-          <Icon size={16} />
-        </span>
-        {outlet ? <OutletBadge outlet={outlet} /> : null}
-      </div>
-      <div className="mt-3 flex items-end justify-between gap-2">
-        <div>
-          <div className="text-2xl font-semibold tracking-tight text-text-primary">{count}</div>
-          <div className="mt-0.5 type-caption font-semibold text-text-secondary">{label}</div>
-        </div>
-        {route ? <ChevronRight size={15} className="text-text-muted" /> : null}
-      </div>
-    </Component>
-  );
-}
-
-function alertTone(alert) {
-  if (["critical", "high"].includes(alert.priority) || alert.severity === "danger") return "danger";
-  if (["medium", "warning"].includes(alert.priority) || alert.severity === "warning") return "warning";
-  return "info";
-}
-
-function alertCategory(alert) {
-  if (alert.alert_type?.includes("cogs")) return "COGS";
-  if (alert.alert_type?.includes("asset")) return "Assets";
-  if (alert.alert_type?.includes("roster")) return "Roster";
-  if (alert.related_supplier_id || alert.alert_type?.includes("purchase")) return "Purchase";
-  if (alert.alert_type?.includes("product")) return "Product";
-  return "Sales";
-}
-
-export default function DashboardOverviewPage({ store, auth, ui }) {
-  const currentDate = new Date();
-  const [selectedPeriod, setSelectedPeriod] = useState(`${currentDate.getFullYear()}-${pad(currentDate.getMonth() + 1)}`);
-  const [selectedOutletId, setSelectedOutletId] = useState("all");
-  const [trendMode, setTrendMode] = useState("sales_purchase");
-  const [opsData, setOpsData] = useState({
-    assets: [],
-    inspections: [],
-    maintenance: [],
-    rosters: [],
-    productReports: [],
-    productItems: [],
-    employees: [],
-    loading: true,
-    errors: [],
-    productError: null,
-    scopeKey: null,
-  });
-
-  const [year, month] = selectedPeriod.split("-").map(Number);
-  const activeOutlets = useMemo(
-    () => (store.outlets ?? []).filter((outlet) => outlet.status === "active" || outlet.is_active !== false),
-    [store.outlets],
-  );
-  const outletById = useMemo(() => new Map(activeOutlets.map((outlet, index) => [outlet.id, outletMeta(outlet, index)])), [activeOutlets]);
-  const scopeOutletIds = useMemo(
-    () => selectedOutletId === "all" ? activeOutlets.map((outlet) => outlet.id) : [selectedOutletId].filter(Boolean),
-    [activeOutlets, selectedOutletId],
-  );
-  useEffect(() => {
-    if (selectedOutletId !== "all" && activeOutlets.length && !activeOutlets.some((outlet) => outlet.id === selectedOutletId)) {
-      setSelectedOutletId("all");
-    }
-  }, [activeOutlets, selectedOutletId]);
-
-  const productScopeKey = `${year}-${month}:${scopeOutletIds.join("|")}`;
-  const productReadPending = opsData.scopeKey !== productScopeKey || opsData.loading;
-  useEffect(() => {
-    if (!scopeOutletIds.length) {
-      setOpsData((current) => ({ ...current, productReports: [], productItems: [], productError: null, scopeKey: productScopeKey, loading: false }));
-      return undefined;
-    }
-    let ignore = false;
-    async function loadOperationsData() {
-      setOpsData((current) => ({ ...current, loading: true, errors: [] }));
-      const start = toDateInputValue(monthStart(year, month));
-      const end = toDateInputValue(monthEnd(year, month));
-      const rosterRequests = scopeOutletIds.map((outletId) => dutyRosterService.listDutyRosters(outletId, start, end));
-      const results = await Promise.allSettled([
-        assetTrackingService.listAssets(selectedOutletId === "all" ? "all" : selectedOutletId),
-        assetTrackingService.listInspections("", selectedOutletId === "all" ? "" : selectedOutletId),
-        assetTrackingService.listMaintenanceRecords("", selectedOutletId === "all" ? "" : selectedOutletId),
-        productAnalyticsService.listCompleteReports({ outletIds: scopeOutletIds }),
-        employeeService.listEmployees(),
-        Promise.all(rosterRequests),
-      ]);
-      if (ignore) return;
-      const errors = results
-        .filter((result) => result.status === "rejected")
-        .map((result) => result.reason?.message || "Some operational data could not be loaded.");
-      const reports = results[3].status === "fulfilled" ? results[3].value : [];
-      const current = reports.filter((report) => scopeOutletIds.includes(report.outlet_id) && report.report_month === month && report.report_year === year);
-      const previous = getPreviousPeriod(month, year);
-      const previousReports = reports.filter((report) => scopeOutletIds.includes(report.outlet_id) && report.report_month === previous.month && report.report_year === previous.year);
-      let productItems = [];
-      let productError = results[3].status === "rejected" ? "Product reports could not be loaded completely." : null;
-      try {
-        productItems = await productAnalyticsService.listCompleteItemsByReportIds([...current, ...previousReports].map((report) => report.id));
-      } catch (error) {
-        productError = "Product sales could not be loaded completely.";
-        errors.push(error?.message || productError);
-      }
-      if (ignore) return;
-      const scoped = (rows) => rows.filter((row) => !row.outlet_id || scopeOutletIds.includes(row.outlet_id));
-      setOpsData({
-        assets: results[0].status === "fulfilled" ? scoped(results[0].value) : [],
-        inspections: results[1].status === "fulfilled" ? scoped(results[1].value) : [],
-        maintenance: results[2].status === "fulfilled" ? scoped(results[2].value) : [],
-        productReports: reports,
-        productItems,
-        productError,
-        scopeKey: productScopeKey,
-        employees: results[4].status === "fulfilled" ? results[4].value : [],
-        rosters: results[5].status === "fulfilled" ? results[5].value.flat().filter((row) => scopeOutletIds.includes(row.outlet_id)) : [],
-        loading: false,
-        errors,
-      });
-    }
-    loadOperationsData();
-    return () => {
-      ignore = true;
-    };
-  }, [month, scopeOutletIds.join("|"), selectedOutletId, year]);
-
-  const outletMonthlyRows = useMemo(() => activeOutlets
-    .filter((outlet) => scopeOutletIds.includes(outlet.id))
-    .map((outlet, index) => {
-      const previous = getPreviousPeriod(month, year);
-      const netSales = getNetSales(store.salesRecords, outlet.id, month, year, store.salesChannels);
-      const totalPurchase = getPurchaseTotal(store.purchaseRecords, outlet.id, month, year);
-      const previousNetSales = getNetSales(store.salesRecords, outlet.id, previous.month, previous.year, store.salesChannels);
-      const cogs = netSales ? (totalPurchase / netSales) * 100 : null;
-      const outletAlerts = buildAlerts({
-        outletId: outlet.id,
-        month,
-        year,
-        salesRecords: store.salesRecords,
-        salesChannels: store.salesChannels,
-        purchaseRecords: store.purchaseRecords,
-        suppliers: store.suppliers,
-        outletTaxConfigs: store.outletTaxConfigs,
-        specialMonths: store.specialMonths,
-      }).map((alert) => ({ ...alert, outlet_id: outlet.id, outlet: outletMeta(outlet, index) }));
-      const outletAssets = opsData.assets.filter((asset) => asset.outlet_id === outlet.id);
-      const seriousAssetIssues = outletAssets.filter((asset) => criticalConditions.has(asset.condition)).length;
-      const assetWatch = outletAssets.filter((asset) => attentionConditions.has(asset.condition) || Number(asset.current_quantity || 0) <= Number(asset.minimum_quantity || 0)).length;
-      const outletRosters = opsData.rosters.filter((roster) => roster.outlet_id === outlet.id);
-      const workingRosters = outletRosters.filter(isWorkingShift);
-      const hasDraftRoster = workingRosters.some((roster) => roster.status !== "published" && roster.status !== "locked");
-      const hasPublishedRoster = workingRosters.some((roster) => roster.status === "published" || roster.status === "locked");
-      const hasCriticalAlert = outletAlerts.some((alert) => ["critical", "high"].includes(alert.priority));
-      const hasWatchAlert = outletAlerts.some((alert) => ["medium", "warning"].includes(alert.priority) || alert.severity === "warning");
-      const cogsStatus = cogs === null ? "No Data" : cogs > 45 ? "Critical" : cogs > cogsTarget ? "Watch" : "Good";
-      let status = "Good";
-      const reasons = [];
-      if (!netSales) reasons.push("No sales input");
-      if (cogs !== null && cogs > 45) reasons.push("COGS above critical threshold");
-      else if (cogs !== null && cogs > cogsTarget) reasons.push("COGS above target");
-      if (hasCriticalAlert) reasons.push("Critical alert open");
-      if (seriousAssetIssues) reasons.push(`${seriousAssetIssues} serious asset issue${seriousAssetIssues === 1 ? "" : "s"}`);
-      if (!hasPublishedRoster && workingRosters.length) reasons.push("Roster still in draft");
-      if (cogs !== null && cogs > 45 || hasCriticalAlert || seriousAssetIssues) status = "Critical";
-      else if (hasWatchAlert || (cogs !== null && cogs > cogsTarget) || assetWatch || hasDraftRoster || !netSales) status = "Watch";
-      return {
-        outlet: outletMeta(outlet, index),
-        netSales,
-        totalPurchase,
-        cogs,
-        cogsStatus,
-        vsLastMonth: percentageChange(netSales, previousNetSales),
-        alerts: outletAlerts,
-        staffing: hasPublishedRoster ? "Published" : workingRosters.length ? "Draft" : "No roster",
-        assets: seriousAssetIssues ? "Critical" : assetWatch ? "Watch" : "Good",
-        status,
-        reasons,
-      };
-    }), [activeOutlets, month, opsData.assets, opsData.rosters, scopeOutletIds, store, year]);
-
-  const selectedTotals = useMemo(() => {
-    const previous = getPreviousPeriod(month, year);
-    const currentSales = scopeOutletIds.reduce((sum, outletId) => sum + getNetSales(store.salesRecords, outletId, month, year, store.salesChannels), 0);
-    const previousSales = scopeOutletIds.reduce((sum, outletId) => sum + getNetSales(store.salesRecords, outletId, previous.month, previous.year, store.salesChannels), 0);
-    const currentPurchase = scopeOutletIds.reduce((sum, outletId) => sum + getPurchaseTotal(store.purchaseRecords, outletId, month, year), 0);
-    const previousPurchase = scopeOutletIds.reduce((sum, outletId) => sum + getPurchaseTotal(store.purchaseRecords, outletId, previous.month, previous.year), 0);
-    const cogs = currentSales ? (currentPurchase / currentSales) * 100 : null;
-    const previousCogs = previousSales ? (previousPurchase / previousSales) * 100 : null;
-    const grossProfit = currentSales - currentPurchase;
-    return {
-      sales: currentSales,
-      purchase: currentPurchase,
-      cogs,
-      grossProfit,
-      grossMargin: currentSales ? (grossProfit / currentSales) * 100 : 0,
-      salesChange: percentageChange(currentSales, previousSales),
-      purchaseChange: percentageChange(currentPurchase, previousPurchase),
-      cogsChange: cogs !== null && previousCogs !== null ? cogs - previousCogs : 0,
-    };
-  }, [month, scopeOutletIds, store.purchaseRecords, store.salesChannels, store.salesRecords, year]);
-
-  const allAlerts = useMemo(() => outletMonthlyRows.flatMap((row) => row.alerts), [outletMonthlyRows]);
-  const priorityAlerts = allAlerts.filter((alert) => ["critical", "high"].includes(alert.priority) || alert.severity === "danger");
-  const watchAlerts = allAlerts.filter((alert) => !priorityAlerts.includes(alert));
-
-  const topSalesOutlet = outletMonthlyRows.reduce((best, row) => row.netSales > (best?.netSales ?? -1) ? row : best, null);
-  const topPurchaseOutlet = outletMonthlyRows.reduce((best, row) => row.totalPurchase > (best?.totalPurchase ?? -1) ? row : best, null);
-
-  const trendPeriods = useMemo(() => periodRange(year, month, 6), [month, year]);
-  const trendData = useMemo(() => trendPeriods.map((period) => {
-    const sales = scopeOutletIds.reduce((sum, outletId) => sum + getNetSales(store.salesRecords, outletId, period.month, period.year, store.salesChannels), 0);
-    const purchase = scopeOutletIds.reduce((sum, outletId) => sum + getPurchaseTotal(store.purchaseRecords, outletId, period.month, period.year), 0);
-    const grossProfit = sales - purchase;
-    return {
-      ...period,
-      sales,
-      purchase,
-      cogs: sales ? (purchase / sales) * 100 : 0,
-      grossProfit,
-    };
-  }), [scopeOutletIds, store.purchaseRecords, store.salesChannels, store.salesRecords, trendPeriods]);
-
-  const currentReportIds = opsData.productReports
-    .filter((report) => scopeOutletIds.includes(report.outlet_id) && report.report_month === month && report.report_year === year)
-    .map((report) => report.id);
-  const previousPeriod = getPreviousPeriod(month, year);
-  const previousReportIds = opsData.productReports
-    .filter((report) => scopeOutletIds.includes(report.outlet_id) && report.report_month === previousPeriod.month && report.report_year === previousPeriod.year)
-    .map((report) => report.id);
-  const currentProducts = aggregateProducts(opsData.productItems.filter((item) => currentReportIds.includes(item.report_id)));
-  const previousProducts = aggregateProducts(opsData.productItems.filter((item) => previousReportIds.includes(item.report_id)));
-  const previousProductByName = new Map(previousProducts.map((item) => [normalizeProductName(item.product_name), item]));
-  const topProduct = [...currentProducts].sort((a, b) => b.nett_sales - a.nett_sales)[0];
-  const fastestGrowing = currentProducts
-    .map((item) => {
-      const previous = previousProductByName.get(normalizeProductName(item.product_name));
-      return { ...item, change: percentageChange(item.nett_sales, previous?.nett_sales || 0) };
-    })
-    .filter((item) => item.nett_sales > 0)
-    .sort((a, b) => b.change - a.change)[0];
-  const needsAttentionProduct = currentProducts
-    .filter((item) => item.quantity < 5 || item.nett_sales < 100)
-    .sort((a, b) => a.quantity - b.quantity || a.nett_sales - b.nett_sales)[0];
-
-  const today = useMemo(() => todayDate(), []);
-  const inspectionDrafts = opsData.inspections.filter(isDraftInspection);
-  const overdueMaintenance = opsData.maintenance.filter((record) => isMaintenanceOverdue(record, today));
-  const openRepairs = opsData.maintenance.filter((record) => ["scheduled", "in_progress"].includes(record.status));
-  const scheduledMaintenance = opsData.maintenance.filter((record) => record.status === "scheduled");
-  const lowQuantityAssets = opsData.assets.filter(isAssetLowQuantity);
-  const missingAssets = opsData.assets.filter(isAssetMissing);
-  const rosterIssueOutlets = outletMonthlyRows.filter((row) => row.staffing !== "Published");
-  const pendingActions = [
-    { label: "Purchase drafts", count: 0, route: "purchase-input" },
-    { label: "Maintenance overdue", count: overdueMaintenance.length, route: "asset_tracking" },
-    { label: "Unresolved repair issues", count: openRepairs.length, route: "asset_tracking" },
-    { label: "Inspections incomplete", count: inspectionDrafts.length, route: "asset_tracking" },
-    { label: "Alerts unresolved", count: allAlerts.length, route: "alerts" },
-    { label: "Supplier not categorized", count: (store.suppliers ?? []).filter((supplier) => !supplier.default_category_id && !supplier.category).length, route: "suppliers" },
-    { label: "Low stock items", count: lowQuantityAssets.length, route: "asset_tracking" },
-    { label: "Roster not published", count: rosterIssueOutlets.length, route: "crew_roster" },
+function DashboardMetrics({ finance, count, salesState, purchasesState, loading, alertsReady, actions }) {
+  const { totals, previous, salesChange, purchaseChange, alerts } = finance;
+  const comparison = (change) => change === null ? undefined : `${signed(change)} vs ${periodLabel(previous)}`;
+  const sourceHelper = (state, coverage, label) => state === "error" ? `${label} unavailable` : `${coverage}/${count} outlets recorded`;
+  const matched = `${totals.matchedCoverage}/${count} outlets matched`;
+  const metrics = [
+    { label: "Monthly Net Sales", value: money(totals.netSales), helper: sourceHelper(salesState, totals.salesCoverage, "Sales"), delta: comparison(salesChange) },
+    { label: "Monthly Purchases", value: money(totals.totalPurchase), helper: sourceHelper(purchasesState, totals.purchaseCoverage, "Purchases"), delta: comparison(purchaseChange) },
+    { label: "Purchase Ratio", value: percent(totals.purchaseRatio), helper: matched },
+    { label: "Gross Profit Est.", value: money(totals.grossProfit), helper: matched },
+    {
+      label: "Financial alerts", value: alertsReady && (totals.salesCoverage || totals.purchaseCoverage) ? alerts.length : "—",
+      helper: alertsReady && alerts.length ? `${alerts.filter(({ priority }) => attentionPriority[priority] >= 3).length} high or critical` : "Selected month",
+      onClick: actions.available("alerts") ? () => actions.open("alerts") : undefined,
+    },
   ];
+  return <div className="grid grid-cols-2 gap-2 md:gap-3 xl:grid-cols-5">
+    {metrics.map((metric) => <MetricCard key={metric.label} {...metric} presentation="summary" size="compact" wrapLabel state={loading ? "loading" : "ready"} />)}
+  </div>;
+}
 
-  const statusCounts = outletMonthlyRows.reduce((counts, row) => {
-    counts[row.status] = (counts[row.status] || 0) + 1;
-    return counts;
-  }, { Good: 0, Watch: 0, Critical: 0 });
-  const operationsHealthScore = outletMonthlyRows.length
-    ? Math.round(outletMonthlyRows.reduce((sum, row) => sum + (row.status === "Good" ? 100 : row.status === "Watch" ? 60 : 25), 0) / outletMonthlyRows.length)
-    : 0;
-  const businessStatus = statusCounts.Critical ? "Critical" : statusCounts.Watch ? "Watch" : "Good";
-  const businessReasons = selectedOutletId === "all"
-    ? [
-        statusCounts.Critical ? `${statusCounts.Critical} outlet${statusCounts.Critical === 1 ? "" : "s"} critical` : "",
-        statusCounts.Watch ? `${statusCounts.Watch} outlet${statusCounts.Watch === 1 ? "" : "s"} on watch` : "",
-        priorityAlerts.length ? `${priorityAlerts.length} priority alert${priorityAlerts.length === 1 ? "" : "s"}` : "",
-      ].filter(Boolean)
-    : outletMonthlyRows[0]?.reasons ?? [];
-
-  const greetingName = getDashboardGreetingName(auth?.profile);
-  const dashboardGreeting = getDashboardGreeting();
-  const greetingText = greetingName ? `${dashboardGreeting}, ${greetingName}` : dashboardGreeting;
-  const hasMonthlySales = selectedTotals.sales > 0;
-  const hasMonthlyPurchase = selectedTotals.purchase > 0;
-  const aiSummary = [
-    statusCounts.Critical ? `${statusCounts.Critical} critical outlet${statusCounts.Critical === 1 ? "" : "s"} need attention.` : "",
-    allAlerts.length ? `${allAlerts.length} unresolved alert${allAlerts.length === 1 ? "" : "s"} detected.` : "No priority alerts detected.",
-    overdueMaintenance.length ? `${overdueMaintenance.length} maintenance item${overdueMaintenance.length === 1 ? "" : "s"} overdue.` : "",
-    !hasMonthlySales ? "Sales input is missing for this month." : "",
-    productReadPending ? "Product analytics is loading." : opsData.productError ? "Product analytics is unavailable." : !currentReportIds.length ? "Product analytics is not uploaded for this month." : "",
-  ].filter(Boolean).slice(0, 3).join(" ");
-
-  return (
-    <div className="relative mx-auto max-w-[1500px] space-y-3">
-      <section className="overview-hero relative overflow-hidden rounded-[26px] border border-slate-200/80 bg-white/95 p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_18px_44px_rgba(15,23,42,0.055)] backdrop-blur">
-        <div className="overview-hero-wash pointer-events-none absolute inset-0 bg-[linear-gradient(135deg,rgba(255,255,255,0.96),rgba(248,250,252,0.78))]" />
-        <div className="overview-grid-texture pointer-events-none absolute inset-0 opacity-[0.12] [background-image:linear-gradient(rgba(15,23,42,0.08)_1px,transparent_1px),linear-gradient(90deg,rgba(15,23,42,0.08)_1px,transparent_1px)] [background-size:28px_28px]" />
-        <div className="relative">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-          <div>
-            <div className="type-caption font-black uppercase tracking-[0.16em] text-primary">HQ Operations Command Center</div>
-            <h1 className="mt-2 type-heading-xl font-semibold tracking-tight text-text-primary">
-              {greetingText}
-            </h1>
-            <p className="mt-2 type-body-sm text-text-secondary">Here&apos;s what needs attention across your outlets.</p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              <StatusPill tone="success">{scopeOutletIds.length} outlet{scopeOutletIds.length === 1 ? "" : "s"} active</StatusPill>
-              <StatusPill tone={allAlerts.length ? "warning" : "success"}>{allAlerts.length} alert{allAlerts.length === 1 ? "" : "s"} need review</StatusPill>
-              <StatusPill tone={overdueMaintenance.length ? "danger" : "success"}>{overdueMaintenance.length} maintenance due</StatusPill>
-              <StatusPill tone="info">Monthly data view</StatusPill>
-            </div>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:min-w-[520px]">
-            <label className="block">
-              <span className="type-micro font-bold uppercase tracking-wide text-text-muted">Viewing</span>
-              <select
-                className="mt-1 h-10 w-full rounded-2xl border border-border bg-white/80 px-3 text-[13px] font-semibold text-text-primary outline-none transition focus:border-primary/40 focus:ring-4 focus:ring-primary/10"
-                value={selectedOutletId}
-                onChange={(event) => setSelectedOutletId(event.target.value)}
-              >
-                {getAccessibleOutletOptions(auth, activeOutlets).map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className="type-micro font-bold uppercase tracking-wide text-text-muted">Month</span>
-              <select
-                className="mt-1 h-10 w-full rounded-2xl border border-border bg-white/80 px-3 text-[13px] font-semibold text-text-primary outline-none transition focus:border-primary/40 focus:ring-4 focus:ring-primary/10"
-                value={selectedPeriod}
-                onChange={(event) => setSelectedPeriod(event.target.value)}
-              >
-                {monthOptions().map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
-            </label>
-          </div>
+function NeedsAttention({ alerts, operations, actions, coverage, count, loading, financeIncomplete, compareCoverage, supplierIssues }) {
+  const [expanded, setExpanded] = useState(false);
+  const entries = alerts.map((alert) => ({
+    key: alert.id, title: alert.title, detail: alert.description, suggestion: alert.suggested_action,
+    priority: alert.priority, outlet: alert.outletName, route: "alerts",
+  }));
+  for (const operation of operations) {
+    if (operation.count > 0 && operation.priority) entries.push({
+      key: operation.key, title: operation.label, detail: operation.key === "roster" ? "Selected month" : "Current asset records",
+      count: operation.count, priority: operation.priority, route: operation.route,
+    });
+  }
+  if (supplierIssues > 0) entries.push({
+    key: "suppliers", title: "Suppliers without a category", count: supplierIssues, priority: "low", route: "suppliers",
+  });
+  entries.sort((left, right) => attentionPriority[right.priority] - attentionPriority[left.priority]);
+  return <Card title="Needs Attention"
+    description={loading ? "Checking recorded inputs…" : `${coverage}/${count} outlets have both Sales and Purchases`}
+    action={<LinkAction actions={actions} route="alerts">All alerts</LinkAction>}>
+    {financeIncomplete && <div className="space-y-1 border-b border-border px-4 py-3 text-sm">
+      <p className="text-text-secondary">{compareCoverage}</p>
+      <div className="flex flex-wrap gap-2">
+        <LinkAction actions={actions} route="sales-input">Sales Input</LinkAction>
+        <LinkAction actions={actions} route="purchase-input">Purchase Input</LinkAction>
+      </div>
+    </div>}
+    <ul className="divide-y divide-border">
+      {entries.slice(0, expanded ? entries.length : 5).map((item) => <li key={item.key} className="space-y-1 px-4 py-2.5">
+        <div className="flex items-start justify-between gap-2">
+          {actions.available(item.route)
+            ? <button type="button" className="rounded text-left text-sm font-semibold text-primary-ink hover:underline focus-visible:outline-primary" onClick={() => actions.open(item.route)}>{item.title}{item.count != null ? ` (${item.count})` : ""}</button>
+            : <span className="text-sm font-semibold text-text-primary">{item.title}{item.count != null ? ` (${item.count})` : ""}</span>}
+          {attentionPriority[item.priority] >= 3 && <Badge tone="danger">{item.priority === "critical" ? "Critical" : "High"}</Badge>}
         </div>
-        </div>
-      </section>
+        {(item.outlet || item.detail) && <p className="text-xs text-text-secondary">{[item.outlet, item.detail].filter(Boolean).join(" · ")}</p>}
+        {item.suggestion && <p className="text-xs text-text-secondary">{item.suggestion}</p>}
+      </li>)}
+    </ul>
+    {!entries.length && <p className="px-4 py-3 text-sm text-text-secondary">{loading
+      ? "Loading review items…" : financeIncomplete ? "No issues found in the available evidence." : "No review items in the recorded evidence."}</p>}
+    {entries.length > 5 && <button type="button" className="btn-ghost m-2 text-sm" aria-expanded={expanded}
+      onClick={() => setExpanded((value) => !value)}>{expanded ? "Show fewer items" : `Show all ${entries.length} items`}</button>}
+  </Card>;
+}
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-        <MetricCard
-          icon={trendIcon(selectedTotals.salesChange)}
-          label="MTD Sales"
-          value={hasMonthlySales ? toCurrency(selectedTotals.sales) : "No sales input"}
-          helper={selectedOutletId === "all" && topSalesOutlet ? `Top: ${topSalesOutlet.outlet.name}` : `For ${formatMonthYear(month, year)}`}
-          trend={signedPercent(selectedTotals.salesChange)}
-          tone={metricTone(selectedTotals.salesChange)}
-          status="Monthly"
-          emphasis="primary"
-        />
-        <MetricCard
-          icon={ShoppingCart}
-          label="MTD Purchase"
-          value={hasMonthlyPurchase ? toCurrency(selectedTotals.purchase) : "No purchase input"}
-          helper={selectedOutletId === "all" && topPurchaseOutlet ? `Top: ${topPurchaseOutlet.outlet.name}` : "Monthly supplier purchase"}
-          trend={signedPercent(selectedTotals.purchaseChange)}
-          tone={metricTone(selectedTotals.purchaseChange, false)}
-          status="Monthly"
-        />
-        <MetricCard
-          icon={Factory}
-          label="Avg. COGS %"
-          value={selectedTotals.cogs === null ? "No sales input" : toPercent(selectedTotals.cogs)}
-          helper={`Target <= ${toPercent(cogsTarget, 0)}`}
-          trend={selectedTotals.cogs === null ? "No data" : `${selectedTotals.cogs > cogsTarget ? "Above" : "In range"}`}
-          tone={selectedTotals.cogs > cogsTarget ? "warning" : "success"}
-          status={selectedTotals.cogs > cogsTarget ? "Watch" : "Good"}
-        />
-        <MetricCard
-          icon={LineChart}
-          label="Estimated Gross Profit"
-          value={hasMonthlySales ? toCurrency(selectedTotals.grossProfit) : "No sales input"}
-          helper={`Gross margin ${toPercent(selectedTotals.grossMargin)}`}
-          trend={selectedTotals.grossProfit >= 0 ? "Positive" : "Negative"}
-          tone={selectedTotals.grossProfit >= 0 ? "success" : "danger"}
-          status="Estimate"
-        />
-        <MetricCard
-          icon={AlertTriangle}
-          label="Active Alerts"
-          value={allAlerts.length}
-          helper={`${priorityAlerts.length} Critical / ${watchAlerts.length} Watch`}
-          trend={allAlerts.length ? "Review" : "Clear"}
-          tone={allAlerts.length ? "warning" : "success"}
-          status={priorityAlerts.length ? "Critical" : allAlerts.length ? "Watch" : "Clear"}
-          onClick={() => ui?.navigate?.("alerts")}
-          emphasis={allAlerts.length ? "urgent" : "normal"}
-        />
-      </div>
-
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(360px,0.75fr)]">
-        <Card
-          title="Outlet Health"
-          description="Monthly performance snapshot by outlet."
-          action={(
-            <div className="min-w-[190px]">
-              <div className="flex items-center justify-between gap-3 type-caption font-black text-text-secondary">
-                <span>Operations Health</span>
-                <span className={operationsHealthScore >= 80 ? "text-emerald-700" : operationsHealthScore >= 55 ? "text-amber-700" : "text-rose-700"}>{operationsHealthScore}%</span>
-              </div>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                <div
-                  className={`h-full rounded-full ${operationsHealthScore >= 80 ? "bg-emerald-500" : operationsHealthScore >= 55 ? "bg-amber-500" : "bg-rose-500"}`}
-                  style={{ width: `${operationsHealthScore}%` }}
-                />
-              </div>
-            </div>
-          )}
-        >
-          <div className="overflow-x-auto">
-            <table className="min-w-[980px] w-full text-[13px]">
-              <thead className="bg-slate-50 text-left text-[10px] font-bold uppercase tracking-wide text-text-muted">
-                <tr>
-                  {["Outlet", "MTD Sales", "COGS %", "vs Last Month", "Alerts", "Staffing", "Assets", "Status"].map((header) => (
-                    <th key={header} className="px-4 py-2.5">{header}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {outletMonthlyRows.map((row) => (
-                  <tr key={row.outlet.id} className="transition hover:bg-primary/5 hover:shadow-[inset_3px_0_0_rgba(34,197,94,0.5)]">
-                    <td className="px-4 py-2.5">
-                      <div className="flex items-center gap-3">
-                        <span className="h-3 w-3 rounded-full" style={{ backgroundColor: row.outlet.color }} />
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-text-primary">{row.outlet.name}</span>
-                            <span className="rounded-full border border-border bg-white px-2 py-0.5 type-micro font-black text-text-muted">{row.outlet.code}</span>
-                          </div>
-                          <div className="type-caption font-semibold text-text-muted">{row.reasons[0] || "Monthly data in range"}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-2.5 font-semibold text-text-primary">{row.netSales ? toCurrency(row.netSales) : "No input"}</td>
-                    <td className="px-4 py-2.5">
-                      <Badge tone={row.cogsStatus === "Critical" ? "danger" : row.cogsStatus === "Watch" ? "warning" : row.cogsStatus === "Good" ? "success" : "neutral"}>
-                        {row.cogs === null ? "No Data" : toPercent(row.cogs)}
-                      </Badge>
-                    </td>
-                    <td className={`px-4 py-2.5 font-bold ${row.vsLastMonth >= 0 ? "text-emerald-600" : "text-rose-500"}`}>{signedPercent(row.vsLastMonth)}</td>
-                    <td className="px-4 py-2.5"><Badge tone={row.alerts.length ? "warning" : "success"}>{row.alerts.length}</Badge></td>
-                    <td className="px-4 py-2.5"><Badge tone={getTone(row.staffing)}>{row.staffing}</Badge></td>
-                    <td className="px-4 py-2.5"><Badge tone={getTone(row.assets)}>{row.assets}</Badge></td>
-                    <td className="px-4 py-2.5"><Badge tone={getTone(row.status)}>{row.status}</Badge></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {!outletMonthlyRows.length ? (
-            <div className="p-4">
-              <EmptyState title="No accessible outlets" message="No outlets are assigned to your role for this dashboard." />
-            </div>
-          ) : null}
-        </Card>
-
-        <Card
-          title="Smart Alerts"
-          description="Key issues that need your attention."
-          action={<button className="text-xs font-bold text-primary" type="button" onClick={() => ui?.navigate?.("alerts")}>View all alerts</button>}
-        >
-          <div className="space-y-3 p-4">
-            {[...allAlerts].sort((a, b) => (alertTone(a) === "danger" ? -1 : alertTone(a) === "warning" ? 0 : 1) - (alertTone(b) === "danger" ? -1 : alertTone(b) === "warning" ? 0 : 1)).slice(0, 5).map((alert) => {
-              const tone = alertTone(alert);
-              const toneClass = tone === "danger"
-                ? "border-rose-200 bg-rose-50/70 hover:shadow-[0_12px_30px_rgba(244,63,94,0.12)]"
-                : tone === "warning"
-                  ? "border-amber-200 bg-amber-50/70 hover:shadow-[0_12px_30px_rgba(245,158,11,0.12)]"
-                  : "border-blue-200 bg-blue-50/70 hover:shadow-[0_12px_30px_rgba(14,165,233,0.12)]";
-              return (
-                <button
-                  key={alert.id}
-                  className={`block w-full rounded-2xl border p-3 text-left transition hover:-translate-y-0.5 ${toneClass}`}
-                  type="button"
-                  onClick={() => ui?.navigate?.("alerts")}
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <OutletBadge outlet={alert.outlet} />
-                    <Badge tone={tone}>{tone === "danger" ? "Critical" : tone === "warning" ? "Watch" : "Info"}</Badge>
-                    <Badge tone="neutral">{alertCategory(alert)}</Badge>
-                  </div>
-                  <div className="mt-2 font-bold text-text-primary">{alert.title}</div>
-                  <div className="mt-1 type-caption font-semibold text-text-secondary">{alert.description}</div>
-                </button>
-              );
-            })}
-            {!allAlerts.length ? (
-              <EmptyState title="No priority alerts" message="No monthly business alerts were detected for this scope." />
-            ) : null}
-          </div>
-        </Card>
-      </div>
-
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)_minmax(300px,0.7fr)]">
-        <Card
-          title="Monthly Trend"
-          description="Last 6 months. All amounts are monthly totals."
-          action={(
-            <select
-              className="h-9 rounded-xl border border-border bg-background px-2 text-xs font-bold text-text-secondary"
-              value={trendMode}
-              onChange={(event) => setTrendMode(event.target.value)}
-            >
-              <option value="sales_purchase">Sales vs Purchase</option>
-              <option value="cogs">COGS %</option>
-              <option value="gross_profit">Gross Profit</option>
-            </select>
-          )}
-        >
-          <div className="px-4 pb-4 pt-3">
-            <TrendChart
-              type="area"
-              yAxisType={trendMode === "cogs" ? "percent" : "currency"}
-              labels={trendData.map((item) => item.label)}
-              renderTooltip={({ label, index }) => {
-                const item = trendData[index];
-                return (
-                  <div className="min-w-44">
-                    <div className="font-black text-text-primary">{item?.fullLabel || label}</div>
-                    <div className="mt-2 space-y-1">
-                      <div className="flex justify-between gap-6 text-text-secondary"><span>Sales</span><strong className="text-text-primary">{toCurrency(item?.sales || 0)}</strong></div>
-                      <div className="flex justify-between gap-6 text-text-secondary"><span>Purchase</span><strong className="text-text-primary">{toCurrency(item?.purchase || 0)}</strong></div>
-                      <div className="flex justify-between gap-6 text-text-secondary"><span>COGS</span><strong className="text-text-primary">{toPercent(item?.cogs || 0)}</strong></div>
-                      <div className="flex justify-between gap-6 text-text-secondary"><span>Gross Profit</span><strong className="text-text-primary">{toCurrency(item?.grossProfit || 0)}</strong></div>
-                    </div>
-                  </div>
-                );
-              }}
-              series={trendMode === "sales_purchase" ? [
-                { name: "Sales", data: trendData.map((item) => item.sales), stroke: "#16a34a", fill: "#22c55e", area: true, areaOpacity: 0.16, strokeWidth: 2.4, format: toCurrency },
-                { name: "Purchase", data: trendData.map((item) => item.purchase), stroke: "#0ea5e9", fill: "#0ea5e9", area: false, strokeWidth: 2.2, format: toCurrency },
-              ] : trendMode === "cogs" ? [
-                { name: "COGS %", data: trendData.map((item) => item.cogs), stroke: "#f59e0b", fill: "#f59e0b", area: true, areaOpacity: 0.14, strokeWidth: 2.4, format: (value) => toPercent(value) },
-              ] : [
-                { name: "Gross Profit", data: trendData.map((item) => item.grossProfit), stroke: "#16a34a", fill: "#22c55e", area: true, areaOpacity: 0.16, strokeWidth: 2.4, format: toCurrency },
-              ]}
-            />
-          </div>
-        </Card>
-
-        <Card title="Operational Snapshot" description="Current status across key operations.">
-          <div className="grid grid-cols-2 gap-3 p-4">
-            <MiniTile icon={ClipboardList} count={inspectionDrafts.length} label="Draft Audits" tone={inspectionDrafts.length ? "warning" : "success"} route="asset_tracking" ui={ui} />
-            <MiniTile icon={Wrench} count={overdueMaintenance.length} label="Maintenance Due" tone={overdueMaintenance.length ? "danger" : "success"} route="asset_tracking" ui={ui} />
-            <MiniTile icon={Wrench} count={openRepairs.length} label="Open Repairs" tone={openRepairs.length ? "warning" : "success"} route="asset_tracking" ui={ui} />
-            <MiniTile icon={Wrench} count={scheduledMaintenance.length} label="Scheduled Maintenance" tone={scheduledMaintenance.length ? "info" : "success"} route="asset_tracking" ui={ui} />
-            <MiniTile icon={PackageSearch} count={lowQuantityAssets.length} label="Low Quantity Assets" tone={lowQuantityAssets.length ? "warning" : "success"} route="asset_tracking" ui={ui} />
-            <MiniTile icon={AlertTriangle} count={missingAssets.length} label="Missing Stock Items" tone={missingAssets.length ? "danger" : "success"} route="asset_tracking" ui={ui} />
-            <MiniTile icon={Bell} count={allAlerts.length} label="Unresolved Alerts" tone={allAlerts.length ? "warning" : "success"} route="alerts" ui={ui} />
-            <MiniTile icon={Users} count={rosterIssueOutlets.length} label="Duty Roster Issues" tone={rosterIssueOutlets.length ? "warning" : "success"} route="crew_roster" ui={ui} />
-          </div>
-        </Card>
-
-        <Card title="Pending Actions" description="Tasks and drafts waiting for your action.">
-          <div className="divide-y divide-border">
-            {pendingActions.map((item) => (
-              <button
-                key={item.label}
-                className={`overview-action-row flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-[13px] transition ${item.count ? "bg-amber-50/30" : "bg-transparent"}`}
-                data-active={item.count ? "true" : "false"}
-                type="button"
-                onClick={() => ui?.navigate?.(item.route)}
-              >
-                <span className="font-semibold text-text-secondary">{item.label}</span>
-                <span className="flex items-center gap-2">
-                  <Badge tone={item.count ? "warning" : "success"}>{item.count}</Badge>
-                  <ChevronRight size={14} className="text-text-muted" />
-                </span>
-              </button>
-            ))}
-          </div>
-        </Card>
-      </div>
-
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(330px,0.75fr)]">
-        <Card
-          title="Top Product Signals (MTD)"
-          description="Monthly uploaded Product Analytics data."
-          action={<button className="text-xs font-bold text-primary" type="button" onClick={() => ui?.navigate?.("product_analytics")}>View Product Analytics</button>}
-        >
-          <div className="space-y-3 p-4">
-            {productReadPending ? (
-              <div role="status">Loading complete product signals…</div>
-            ) : opsData.productError ? (
-              <div role="alert">{opsData.productError} Product signals are unavailable. Reload to retry.</div>
-            ) : !currentReportIds.length ? (
-              <EmptyState title="No product report uploaded for this month." message="Upload a POS product sales report in Product Analytics to activate product signals." />
-            ) : (
-              [
-                { label: "Top Seller", product: topProduct, helper: topProduct ? `${toCurrency(topProduct.nett_sales)} · ${topProduct.quantity} sold` : "", tone: "green" },
-                { label: "Fastest Growing", product: fastestGrowing, helper: fastestGrowing ? `${signedPercent(fastestGrowing.change)} vs compare month` : "", tone: "blue" },
-                { label: "Needs Attention", product: needsAttentionProduct, helper: needsAttentionProduct ? `${needsAttentionProduct.quantity} sold · ${toCurrency(needsAttentionProduct.nett_sales)}` : "", tone: "amber" },
-              ].map((item) => {
-                const toneClass = item.tone === "green"
-                  ? "border-emerald-100 bg-emerald-50/35 text-emerald-700"
-                  : item.tone === "blue"
-                    ? "border-cyan-100 bg-cyan-50/45 text-cyan-700"
-                    : "border-amber-100 bg-amber-50/45 text-amber-700";
-                return (
-                <div key={item.label} className={`rounded-2xl border p-3 transition hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(15,23,42,0.06)] ${toneClass}`}>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-[10px] font-black uppercase tracking-wide opacity-80">{item.label}</div>
-                      <div className="mt-1 truncate text-[15px] font-bold leading-tight text-text-primary">{item.product?.product_name ?? "Not enough data"}</div>
-                      <div className="mt-0.5 text-xs font-semibold text-text-secondary">{item.product?.category_name ?? "Upload more product data"}</div>
-                    </div>
-                    {item.product?.outlet_id ? <OutletBadge outlet={outletById.get(item.product.outlet_id)} /> : null}
-                  </div>
-                  {item.helper ? <div className="overview-product-helper mt-2 inline-flex rounded-full bg-white/70 px-2 py-1 text-xs font-bold text-text-secondary">{item.helper}</div> : null}
-                </div>
-                );
-              })
-            )}
-          </div>
-        </Card>
-
-        <Card title="Business Pulse" description="Overall business health across selected outlet scope.">
-          <div className="space-y-3 p-4">
-            <div className={`rounded-3xl border p-4 ${businessStatus === "Critical" ? "border-rose-200 bg-rose-50" : businessStatus === "Watch" ? "border-amber-200 bg-amber-50" : "border-emerald-200 bg-emerald-50"}`}>
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-black uppercase tracking-wide text-text-muted">Status</div>
-                  <div className="mt-1 text-2xl font-semibold tracking-tight text-text-primary">{businessStatus}</div>
-                </div>
-                {businessStatus === "Good" ? <CheckCircle2 className="text-emerald-600" size={30} /> : <Sparkles className={businessStatus === "Watch" ? "text-amber-600" : "text-rose-600"} size={30} />}
-              </div>
-              <p className="mt-2 text-sm font-semibold text-text-secondary">
-                {businessStatus === "Good" ? "Monthly operations look stable." : "Some areas need attention."}
-              </p>
-            </div>
-            {selectedOutletId === "all" ? (
-              <div className="grid grid-cols-3 gap-2">
-                {["Good", "Watch", "Critical"].map((status) => (
-                  <div key={status} className="rounded-2xl bg-slate-50 p-3 text-center">
-                    <div className="text-xl font-semibold text-text-primary">{statusCounts[status] ?? 0}</div>
-                    <div className="text-[11px] font-bold text-text-muted">{status}</div>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-            <div className="rounded-2xl border border-border bg-white p-3">
-              <div className="text-xs font-black uppercase tracking-wide text-text-muted">Reasons</div>
-              <div className="mt-2 space-y-1.5">
-                {(businessReasons.length ? businessReasons : ["No priority risk detected."]).map((reason) => (
-                  <div key={reason} className="flex items-center gap-2 text-sm font-semibold text-text-secondary">
-                    <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-                    {reason}
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="rounded-2xl border border-emerald-100 bg-emerald-50/45 p-3">
-              <div className="flex items-center gap-2 type-caption font-black uppercase tracking-wide text-emerald-700">
-                <Sparkles size={12} />
-                AI Summary
-              </div>
-              <p className="mt-2 max-w-[34rem] text-[13px] font-semibold leading-5 text-text-secondary">{aiSummary || "Monthly operations look stable across the selected outlet scope."}</p>
-            </div>
-          </div>
-        </Card>
-      </div>
-
-      {opsData.errors.length ? (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
-          Some optional operational data could not be loaded yet. The dashboard is showing available monthly sales and purchase data.
-        </div>
-      ) : null}
+function MonthlyTrend({ trends, mode, onMode, count }) {
+  const metrics = chartMetrics[mode];
+  const format = mode === "ratio" ? percent : money;
+  const labels = trends.map((period) => monthLabel(period.month));
+  return <Card title="Monthly Trend" description="Six calendar months · gaps indicate unavailable inputs"
+    action={<SelectField ariaLabel="Trend metric" className="w-40 shrink-0 sm:w-48" value={mode} onChange={onMode} options={chartModes} />}>
+    <div className="p-3 sm:p-4">
+      <TrendChart preserveGaps yLabel={mode === "ratio" ? "%" : "RM"} yAxisType={mode === "ratio" ? "percent" : "currency"}
+        labels={labels}
+        series={metrics.map((item) => ({ ...item, data: trends.map((period) => period[item.key]), format }))}
+        renderTooltip={({ index }) => {
+          const period = trends[index];
+          return <>
+            <div className="font-semibold text-text-primary">{periodLabel(period)}</div>
+            {metrics.map((item) => <div key={item.key} className="mt-1 text-text-secondary">
+              {item.name} <strong className="text-text-primary">{format(period[item.key])}</strong>
+              {period[item.key] != null && <span> · {period[item.coverage]}/{count} outlets</span>}
+            </div>)}
+          </>;
+        }} />
     </div>
-  );
+  </Card>;
+}
+
+function OperationalSnapshot({ evidence, operations, loadedRosters, outletCount, actions }) {
+  const label = (source) => source.state === "loading" ? "Loading" : source.state === "error" ? "Unavailable" : "—";
+  return <Card title="Operational Snapshot" description="Assets today · roster for the selected month">
+    <div className="flex flex-wrap gap-x-4 gap-y-1 border-b border-border px-4 py-2 text-xs text-text-secondary">
+      {evidence.assets.state !== "ready" && <span>Asset records {evidence.assets.state === "loading" ? "loading" : "unavailable"}</span>}
+      <span>Roster coverage {loadedRosters}/{outletCount}</span>
+    </div>
+    <dl className="grid gap-x-5 px-4 sm:grid-cols-2 lg:grid-cols-3">
+      {operations.map((item) => <div key={item.key} className="flex items-center justify-between gap-3 border-b border-border py-2.5 text-sm last:border-b-0">
+        <dt className="min-w-0 text-text-secondary">{actions.available(item.route)
+          ? <button className="rounded text-left hover:underline focus-visible:outline-primary" type="button" onClick={() => actions.open(item.route)}>{item.label}</button>
+          : item.label}</dt>
+        <dd className="flex shrink-0 items-center gap-1 font-semibold tabular-nums text-text-primary">
+          {item.count ?? label(item.key === "roster" ? evidence.roster : evidence.assets)}
+          {actions.available(item.route) && <ChevronRight aria-hidden="true" size={14} className="text-text-muted" />}
+        </dd>
+      </div>)}
+    </dl>
+  </Card>;
+}
+
+function ProductSignals({ evidence, count, actions }) {
+  const products = evidence.data && projectProductSignals(evidence.data, count);
+  return <Card title="Product Signals" description={products?.coverage ?? "Monthly POS product reports"}
+    action={<LinkAction actions={actions} route="product_analytics">Product Analytics</LinkAction>}>
+    {evidence.state === "loading" && <p className="px-4 py-3 text-sm text-text-secondary" role="status">Loading complete product signals…</p>}
+    {evidence.state === "error" && <p className="px-4 py-3 text-sm text-text-secondary" role="alert">Product signals are unavailable. Reload to retry.</p>}
+    {evidence.state === "unavailable" && <p className="px-4 py-3 text-sm text-text-secondary">Product reports are unavailable for this view.</p>}
+    {products && !products.reported && <p className="px-4 py-3 text-sm text-text-secondary">No completed product reports for this month.</p>}
+    {products?.reported > 0 && <dl className="grid divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      {[
+        { label: "Top seller", item: products.top },
+        { label: "Fastest growing", item: products.growing, growth: true },
+        { label: "Low sales or quantity", item: products.attention },
+      ].map(({ label, item, growth }) => <div key={label} className="min-w-0 space-y-1 px-4 py-3">
+        <dt className="text-xs text-text-secondary">{label}</dt>
+        <dd className="break-words text-sm font-semibold text-text-primary">{item?.product ?? (growth ? "No comparable growth" : "No product flagged")}</dd>
+        {item && <dd className="text-xs text-text-secondary">{growth
+          ? `${signed(item.change)} vs prior month · ${products.comparisonCoverage}`
+          : `${money(item.nett_sales)} · ${item.quantity} sold`}</dd>}
+      </div>)}
+    </dl>}
+  </Card>;
+}
+
+export default function DashboardOverviewPage({ store, auth, ui, masterDataStatus }) {
+  const [period, setPeriod] = useState(currentMonth);
+  const [selectedOutlet, setOutlet] = useState("all");
+  const [mode, setMode] = useState("amounts");
+  const [year, month] = period.split("-").map(Number);
+  const outletState = dashboardInputState(masterDataStatus, "outlets");
+  const accessibleOutlets = useMemo(() => outletState === "ready" ? getAccessibleOutlets(auth, store.outlets)
+    .filter((outlet) => outlet.is_active !== false && (!outlet.status || outlet.status === "active")) : [], [outletState, auth, store.outlets]);
+  const outletOptions = [{ value: "all", label: "All Outlets" },
+    ...accessibleOutlets.map(({ id, name }) => ({ value: id, label: name }))];
+  const outletId = outletOptions.some(({ value }) => value === selectedOutlet) ? selectedOutlet : "all";
+  const outlets = useMemo(() => accessibleOutlets.filter(({ id }) => outletId === "all" || id === outletId),
+    [accessibleOutlets, outletId]);
+  const open = (route) => ui?.navigate?.(route);
+  const actions = {
+    open,
+    available: (route) => hasPermission(auth, `${({
+      "sales-input": "sales_input", "purchase-input": "purchase_input",
+    })[route] ?? route}.view`),
+  };
+  const evidence = useDashboardEvidence({
+    outletIds: outlets.map(({ id }) => id).sort(), year, month, actor: auth?.user?.id,
+    assets: actions.available("asset_tracking"), products: actions.available("product_analytics"),
+    roster: ["view", "manage", "publish"].some((permission) => hasPermission(auth, `crew_roster.${permission}`)),
+  });
+  const salesState = dashboardInputState(masterDataStatus, "salesRecords", "salesChannels");
+  const purchasesState = dashboardInputState(masterDataStatus, "purchaseRecords");
+  const alertsReady = salesState === "ready" && purchasesState === "ready";
+  const finance = useMemo(() => projectDashboardFinance({
+    outlets, store, year, month,
+    salesReady: salesState === "ready", purchasesReady: purchasesState === "ready", alertsReady,
+  }), [outlets, store, year, month, salesState, purchasesState, alertsReady]);
+  const { rows, operations, loadedRosters } = projectDashboardOperations(finance.outletRows, evidence);
+  const alerts = finance.alerts.map((alert) => ({ ...alert, outletName: outlets.find(({ id }) => id === alert.outlet_id)?.name }));
+  const count = outlets.length;
+  const incomplete = !alertsReady || finance.totals.matchedCoverage < count;
+  const supplierIssues = actions.available("suppliers") && dashboardInputState(masterDataStatus, "suppliers") === "ready"
+    ? store.suppliers.filter((supplier) => !(supplier.recordedCategory ?? Boolean(supplier.default_category_id || supplier.category)) &&
+      (outletId === "all" || supplier.outletIds?.includes(outletId))).length : 0;
+  const assetPending = [evidence.assets, evidence.roster].some(({ state }) => state === "loading");
+  const loading = outletState === "loading" || salesState === "loading" || purchasesState === "loading";
+
+  return <div className="mx-auto max-w-[1500px] space-y-4">
+    <PageHeader title="Restaurant Dashboard" />
+    <div className="grid grid-cols-1 gap-2 sm:max-w-lg sm:grid-cols-2">
+      <SelectField label="Outlet" searchable="auto" disabled={outletState !== "ready"} options={outletOptions} value={outletId} onChange={setOutlet} />
+      <MonthPickerField label="Month" value={period} onChange={setPeriod} maxMonth={currentMonth()} />
+    </div>
+    <DashboardMetrics finance={finance} count={count} salesState={salesState} purchasesState={purchasesState}
+      loading={loading} alertsReady={alertsReady} actions={actions} />
+    {!count ? <Card title="Outlet Performance">
+      <p className="px-4 py-3 text-sm text-text-secondary" role={outletState === "error" ? "alert" : "status"}>
+        {outletState === "loading" ? "Loading authorized outlets…" : outletState === "error" ? "Unable to load authorized outlets. Reload to retry." : "No accessible outlets."}
+      </p>
+    </Card> : <>
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+        <Card title="Outlet Performance" description={periodLabel({ year, month })}>
+          {alertsReady ? <DataTable columns={outletColumns} rows={rows} getRowKey={(row) => row.outlet.id}
+            minWidth={0} density="compact" mobileLayout="two-line" />
+            : <p className="px-4 py-3 text-sm text-text-secondary" role={loading ? "status" : "alert"}>
+              {loading ? "Loading monthly inputs…" : "Some monthly inputs are unavailable. Reload to retry."}
+            </p>}
+        </Card>
+        <NeedsAttention key={`${period}:${outletId}`} alerts={alerts} operations={operations} actions={actions}
+          count={count} coverage={finance.totals.matchedCoverage} loading={loading || assetPending} financeIncomplete={incomplete}
+          supplierIssues={supplierIssues}
+          compareCoverage={alertsReady ? "Some outlets are missing monthly sales or purchases." : "Financial alerts are unavailable until both records load."} />
+      </div>
+      <MonthlyTrend trends={finance.trend} mode={mode} onMode={setMode} count={count} />
+      <OperationalSnapshot evidence={evidence} operations={operations} loadedRosters={loadedRosters} outletCount={count} actions={actions} />
+      <ProductSignals evidence={evidence.products} count={count} actions={actions} />
+    </>}
+  </div>;
 }

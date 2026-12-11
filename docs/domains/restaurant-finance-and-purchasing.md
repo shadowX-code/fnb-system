@@ -47,6 +47,12 @@ The canonical Reporting read boundary is the authenticated, outlet-scoped server
 
 The Assistant's existing operational-financial READ can retrieve the page’s annual/YTD report. It uses the same yearly Reporting RPC and Outlet P&L projection. Each metric retains its recorded-month coverage. Cross-outlet extrema compare only outlets with identical EBITDA month coverage and disclose excluded or failed outlets. The result retains the page’s management EBITDA and purchase-based cost definitions.
 
+### Restaurant Dashboard
+
+Dashboard financials use recorded monthly Restaurant Sales and Purchase Input totals and the canonical Net Sales definition, including deductions. The Dashboard uses the signed-in user's existing active outlet scope and complete reads under existing source permissions. Missing or failed reads are not recorded zeros. Totals disclose the count of outlets with records. All Outlets month-over-month changes require the same recorded outlet cohort in both periods and a positive baseline. Purchase Ratio and Gross Profit Est. combine only outlets with both inputs in the same month. Purchase Ratio requires positive matched Net Sales and does not represent inventory-adjusted Actual COGS. Monthly Trend preserves these rules and shows gaps for unavailable values.
+
+Needs Attention prioritizes issues supported by records and shows missing evidence separately. Asset evidence is current irrespective of the selected month. Roster status describes the selected month and discloses outlet coverage. Product Signals use completed POS product reports rather than Sales Input, and growth requires a positive prior amount for the same product and comparable reporting outlets.
+
 ### Purchase Comparison
 
 Purchase Comparison reads the selected and preceding calendar years in one authorized outlet snapshot. The read includes a fixed 24-month grid, monthly Net Sales from the shared Restaurant Reporting calculation, and monthly purchases grouped by supplier and category. It checks `purchase_comparison.view` and outlet scope. Raw sales records and channels keep their separate permissions. The page withholds results if the snapshot or any monthly purchase breakdown is incomplete.
