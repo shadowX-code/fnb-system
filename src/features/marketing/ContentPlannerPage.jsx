@@ -1,6 +1,7 @@
 import {canReviewPlannerTask} from '../../../supabase/functions/_shared/marketing/plannerReview.js';
 import {resolveBrandContext,selectBrandContext} from './brandContext.js';
 import {useEffect,useMemo,useRef,useState} from 'react';
+import {factoryPerformanceSnapshot} from '../factory/utils/factoryRuntimePerformance.js';
 import {Plus,ChevronLeft,ChevronRight,CalendarDays,Clock,CheckCircle2,Eye,PlayCircle,ClipboardList,MessageSquare,Pencil,MoreHorizontal,AlignLeft,ListChecks,ExternalLink,Image as ImageIcon,Repeat2,X,Link as LinkIcon} from 'lucide-react';
 import {useAuth} from '../../auth/AuthContext.jsx';
 import WorkspacePage from '../../components/layout/WorkspacePage.jsx';
@@ -49,8 +50,46 @@ function DateField(props){return <DatePickerField {...props}/>;}
 export default function ContentPlannerPage({surface="planner"}){
  const insights=surface==="insights";
  const auth=useAuth(),user=auth.user?.id;
+ const profile=window.location.hostname==='fnb-system-staging.vercel.app'&&new URLSearchParams(window.location.search).get('qa')==='planner-performance';
+ const loadTiming=useRef({}),dropTiming=useRef(null);
  const [insightsView,setInsightsView]=useState(()=>plannerPreferences(user).insightsView||'production');
  const [prefs,setPrefs]=useState(()=>plannerPreferences(user)),[context,setContext]=useState(null),[org,setOrg]=useState(''),[data,setData]=useState(emptyData),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[refresh,setRefresh]=useState(0),[busy,setBusy]=useState(false),[dialog,setDialog]=useState(null),[dropFeedback,setDropFeedback]=useState(''),[page,setPage]=useState(1),[pageSize,setPageSize]=useState(20);
+ useEffect(()=>{
+  if(!profile||loading||!data.tasks.length||!loadTiming.current.readEnd||loadTiming.current.logged)return;
+  const sample=loadTiming.current;
+  let paint;
+  const next=requestAnimationFrame(()=>{paint=requestAnimationFrame(()=>{
+   sample.logged=true;
+   const now=performance.now(),stamp=(n)=>Math.round(n);
+   const startup=factoryPerformanceSnapshot().filter(e=>e.type==='request'&&['startup.session','startup.access-context'].includes(e.name)).map(e=>({stage:e.name,ms:e.durationMs}));
+   console.info('PLANNER_LOAD_PROFILE '+JSON.stringify({
+    cards:data.tasks.length,authAndBrand:stamp(sample.openStart),brandRpc:stamp(sample.brandEnd-sample.brandStart),startup,
+    openMonth:stamp(sample.openEnd-sample.openStart),boardRead:stamp(sample.readEnd-sample.openEnd),
+    render:stamp(now-sample.readEnd),usable:stamp(now)
+   }));
+  });});
+  return()=>{cancelAnimationFrame(next);cancelAnimationFrame(paint);};
+ },[profile,loading,data.tasks.length]);
+ useEffect(()=>{
+  if(!profile||busy||!dropTiming.current?.reconcileStart)return;
+  const sample=dropTiming.current;
+  let paint;
+  const next=requestAnimationFrame(()=>{paint=requestAnimationFrame(()=>{
+   const now=performance.now();
+   console.info('PLANNER_DROP_PROFILE '+JSON.stringify({
+    ...sample.phases,ui:Math.round(now-sample.reconcileStart),total:Math.round(now-sample.start)
+   }));
+   dropTiming.current=null;
+  });});
+  return()=>{cancelAnimationFrame(next);cancelAnimationFrame(paint);};
+ },[profile,busy]);
+ async function timeDrop(sample,phase,action){
+  if(!sample)return action();
+  const start=performance.now();
+  const result=await action();
+  sample.phases[phase]=Math.round(performance.now()-start);
+  return result;
+ }
  const [fieldState,setFieldState]=useState({}),fieldPending=useRef(new Map()),fieldRequests=useRef(new Map());
  const inlineBusy=Object.values(fieldState).some(value=>value.saving);
  const serial=useRef(0),scope=useRef(''),identity=useRef({key:'',version:0}),request=useRef(null),openMonthRequests=useRef(new Map()),reviewPending=useRef(null),reviewSync=useRef(0);
@@ -64,7 +103,7 @@ export default function ContentPlannerPage({surface="planner"}){
  const [targets,setTargets]=useState({scope:'',rows:[],loading:false,error:''});
  useEffect(()=>{fieldPending.current.clear();fieldRequests.current.clear();setFieldState({});},[user,org,month,brandId]);
  const editPrefs=patch=>{setPrefs(p=>({...p,...patch}));setPage(1);};
- useEffect(()=>{let live=true;setContext(null);setData(emptyData);setLoading(true);setError('');setBusy(false);setNotice('');setDialog(null);marketingService.context().then(c=>{if(live){setContext(c);const p=plannerPreferences(user),q=new URLSearchParams(window.location.search),queryOrg=q.get('marketing_org'),queryBrand=q.get('marketing_brand');if(queryBrand||c.organizations.some(o=>o.id===queryOrg)){const next=resolveBrandContext(c,queryBrand,queryOrg);p.org=next.org;p.brand=next.brand;if(/^\d{4}-\d{2}-01$/.test(q.get('month')||''))p.month=q.get('month');if(q.has('status')||q.has('task_id'))p.view='list';p.search='';p.assignee='';p.blocked=false;p.status=taskStatuses.some(v=>v.value===q.get('status'))?q.get('status'):'';}const next=resolveBrandContext(c,p.brand,p.org);p.brand=next.brand;setPrefs(p);setInsightsView(p.insightsView||'production');setOrg(next.org);}}).catch(e=>{if(live)setError(e.message)}).finally(()=>{if(live)setLoading(false)});return()=>{live=false;serial.current++;}},[user]);
+ useEffect(()=>{let live=true;setContext(null);setData(emptyData);setLoading(true);setError('');setBusy(false);setNotice('');setDialog(null);if(profile)loadTiming.current={brandStart:performance.now()};marketingService.context().then(c=>{if(live){if(profile)loadTiming.current.brandEnd=performance.now();setContext(c);const p=plannerPreferences(user),q=new URLSearchParams(window.location.search),queryOrg=q.get('marketing_org'),queryBrand=q.get('marketing_brand');if(queryBrand||c.organizations.some(o=>o.id===queryOrg)){const next=resolveBrandContext(c,queryBrand,queryOrg);p.org=next.org;p.brand=next.brand;if(/^\d{4}-\d{2}-01$/.test(q.get('month')||''))p.month=q.get('month');if(q.has('status')||q.has('task_id'))p.view='list';p.search='';p.assignee='';p.blocked=false;p.status=taskStatuses.some(v=>v.value===q.get('status'))?q.get('status'):'';}const next=resolveBrandContext(c,p.brand,p.org);p.brand=next.brand;setPrefs(p);setInsightsView(p.insightsView||'production');setOrg(next.org);}}).catch(e=>{if(live)setError(e.message)}).finally(()=>{if(live)setLoading(false)});return()=>{live=false;serial.current++;}},[user]);
  useEffect(()=>{if(context&&brandId&&!brands.some(b=>b.id===brandId))editPrefs({brand:''});},[context,org,brandId]);
  useEffect(()=>{if(!context||!org)return;try{localStorage.setItem(`marketing.planner.${user}`,JSON.stringify({...prefs,org}));}catch{}},[prefs,org,user,context]);
  useEffect(()=>{
@@ -77,8 +116,12 @@ export default function ContentPlannerPage({surface="planner"}){
    openMonthRequests.current.set(scopeKey,initialization);
   }
   if(!initialization.promise)initialization.promise=plannerService.command({requestId:initialization.id,org,brand:brandId,action:'open_month',payload:{month}}).catch(e=>{initialization.promise=null;throw e});
-  initialization.promise.then(()=>serial.current===sequence?plannerService.read(org,month,brandId):null)
-   .then(value=>{if(serial.current===sequence&&value)setData(value)})
+  if(profile)loadTiming.current.openStart=performance.now();
+  initialization.promise.then(()=>{
+   if(serial.current!==sequence)return null;
+   if(profile)loadTiming.current.openEnd=performance.now();
+   return plannerService.read(org,month,brandId);
+  }).then(value=>{if(serial.current===sequence&&value){if(profile)loadTiming.current.readEnd=performance.now();setData(value);}})
    .catch(e=>{if(serial.current===sequence)setError(e.message)})
    .finally(()=>{if(serial.current===sequence)setLoading(false)});
   return()=>{serial.current++};
@@ -289,6 +332,8 @@ export default function ContentPlannerPage({surface="planner"}){
   const same=task.status===column;
   if(!same&&!operation)return;
 
+  const sample=profile?{start:performance.now(),phases:{preRead:0,write:0,postRead:0,transition:0}}:null;
+  dropTiming.current=sample;
   const previous=data,startScope=scope.current;
   const changed={...task,...(same?{}:{status:column})};
   const order=sorted.filter(t=>t.id!==task.id);let insertion=beforeId?order.findIndex(t=>t.id===beforeId):-1;
@@ -298,14 +343,14 @@ export default function ContentPlannerPage({surface="planner"}){
   reviewSync.current++;
   setData(d=>({...d,tasks:d.tasks.map(t=>t.id===task.id?changed:t).map(t=>({...t,manual_order:order.some(o=>o.id===t.id)?order.findIndex(o=>o.id===t.id)+1:t.manual_order}))}));setBusy(true);setError('');
   try{
-   if(!same)await plannerService.command({requestId:crypto.randomUUID(),org,brand:task.brand_id,id:task.id,revision:task.revision,action:operation,payload:{month,...(operation==='save'?{title:task.title}:operation==='request_revision'?{feedback:dropFeedback}:{status:column})}});
-   let authoritative=await plannerService.read(org,month,brandId);
+   if(!same)await timeDrop(sample,'transition',()=>plannerService.command({requestId:crypto.randomUUID(),org,brand:task.brand_id,id:task.id,revision:task.revision,action:operation,payload:{month,...(operation==='save'?{title:task.title}:operation==='request_revision'?{feedback:dropFeedback}:{status:column})}}));
+   let authoritative=await timeDrop(sample,'preRead',()=>plannerService.read(org,month,brandId));
    {
     const freshOrder=order.map(t=>authoritative.tasks.find(a=>a.id===t.id)).filter(Boolean);
-    if(can('edit'))await plannerService.order(crypto.randomUUID(),org,month,freshOrder);
-    authoritative=await plannerService.read(org,month,brandId);
+    if(can('edit'))await timeDrop(sample,'write',()=>plannerService.order(crypto.randomUUID(),org,month,freshOrder));
+    authoritative=await timeDrop(sample,'postRead',()=>plannerService.read(org,month,brandId));
    }
-   if(scope.current===startScope){setData(authoritative);editPrefs({sort:'manual'});setDialog(null);setNotice(same?'Manual order saved.':`Task moved to ${statusName(column)}.`);}
+   if(scope.current===startScope){if(sample)sample.reconcileStart=performance.now();setData(authoritative);editPrefs({sort:'manual'});setDialog(null);setNotice(same?'Manual order saved.':`Task moved to ${statusName(column)}.`);}
   }catch(e){if(scope.current===startScope){setData(previous);setError(e.message);try{const fresh=await plannerService.read(org,month,brandId);if(scope.current===startScope)setData(fresh)}catch{}}}
   finally{if(scope.current===startScope)setBusy(false)}
  }
