@@ -144,7 +144,7 @@ export const routeDetails = {
     component: GuestAiDeveloperPage,
     permission: "guest_ai.developer",
   },
-  dashboard: { analysisOverview: true,
+  dashboard: {
     description: "Monthly HQ management overview for outlet health, alerts, operations and team moments.",
     component: DashboardOverviewPage,
   },

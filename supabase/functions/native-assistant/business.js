@@ -413,6 +413,17 @@ export function createBusinessDispatcher({caller,config,access,readFactory,loadC
   },options),
   planGoal,
   planTurn,
+  async resolveMonthlyReads(prompt,signal){
+   if(asksWorkflow(prompt))return [];
+   const owners=operations.filter(operation=>operation.monthlyRead?.matches(prompt));
+   if(!owners.length)return [];
+   const scopeContext=createInvestigationScope(prompt,{caller,signal});
+   const scoped=await scopeContext.namedMonthlyScope();
+   if(!scoped)return [];
+   return scoped.windows.flatMap(({from})=>owners.map(operation=>({
+    operation:operation.id,scopeContext,args:{...operation.monthlyRead.arguments(from),outlet_id:scoped.outlet.id},
+   })));
+  },
   turnScope:evidenceAccess?(prompt,history,signal)=>createInvestigationScope(prompt,{history,caller,signal}):undefined,
   measureOwner(prompt){
    const id=identifyReadOwner(queryOperations,prompt.slice(0,240));

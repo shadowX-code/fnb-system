@@ -53,6 +53,8 @@ Dashboard financials use recorded monthly Restaurant Sales and Purchase Input to
 
 Needs Attention prioritizes issues supported by records and shows missing evidence separately. Asset evidence is current irrespective of the selected month. Roster status describes the selected month and discloses outlet coverage. Product Signals use completed POS product reports rather than Sales Input, and growth requires a positive prior amount for the same product and comparable reporting outlets.
 
+Native Assistant text questions that explicitly name an outlet and a calendar month can use the registered Purchase Comparison or Restaurant Alerts read directly. Purchase Ratio questions use recorded Net Sales and purchases from the same month. Alerts use the same recorded baselines and rules as Dashboard. Both reads retain their existing AI connection, human data permissions, and outlet checks. Missing amounts and unavailable comparisons remain explicit in the reply.
+
 ### Purchase Comparison
 
 Purchase Comparison reads the selected and preceding calendar years in one authorized outlet snapshot. The read includes a fixed 24-month grid, monthly Net Sales from the shared Restaurant Reporting calculation, and monthly purchases grouped by supplier and category. It checks `purchase_comparison.view` and outlet scope. Raw sales records and channels keep their separate permissions. The page withholds results if the snapshot or any monthly purchase breakdown is incomplete.

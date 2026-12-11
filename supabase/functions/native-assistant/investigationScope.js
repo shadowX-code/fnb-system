@@ -301,6 +301,18 @@ export function createInvestigationScope(prompt,{history,caller,signal,now=new D
  return {
   describe,
   requestedPeriods:()=>explicitPeriods(wording,null,now),
+  // Exact source reads can bind only the outlet named in this turn and whole
+  // calendar months. They never borrow an outlet or period from history.
+  async namedMonthlyScope(){
+   if(allOutlets.test(wording)||unsupportedWindow.test(wording)||ytd.test(wording)||
+      /\b(?:between|since|through|until|from .{1,40} to)\b/iu.test(wording))return null;
+   const windows=explicitPeriods(wording,null,now);
+   if(windows.length<1||windows.length>2||windows.some(window=>!window.month||window.date&&window.date!==window.from))return null;
+   const directory=await outletRows();
+   const named=namedOutlets(directory,wording);
+   if(named.length!==1)throw new AssistantError('entity_scope_required',409);
+   return {outlet:named[0],windows};
+  },
   // Voice keeps model filters. Resolve aliases only to the same canonical
   // identity, and reject contradictions with explicitly stated scope.
   async validate(operation,args,{currentEvidence=[]}={}){

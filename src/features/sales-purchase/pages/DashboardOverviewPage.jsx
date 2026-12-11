@@ -6,6 +6,7 @@ import MetricCard from "../../../components/ui/MetricCard.jsx";
 import DataTable from "../../../components/tables/DataTable.jsx";
 import TrendChart from "../../../components/charts/TrendChart.jsx";
 import PageHeader from "../../../components/layout/PageHeader.jsx";
+import AdminFilterToolbar from "../../../components/layout/AdminFilterToolbar.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
 import MonthPickerField from "../../../components/forms/MonthPickerField.jsx";
 import { getAccessibleOutlets, hasPermission } from "../../../utils/accessControl.js";
@@ -235,10 +236,9 @@ export default function DashboardOverviewPage({ store, auth, ui, masterDataStatu
 
   return <div className="mx-auto max-w-[1500px] space-y-4">
     <PageHeader title="Restaurant Dashboard" />
-    <div className="grid grid-cols-1 gap-2 sm:max-w-lg sm:grid-cols-2">
-      <SelectField label="Outlet" searchable="auto" disabled={outletState !== "ready"} options={outletOptions} value={outletId} onChange={setOutlet} />
-      <MonthPickerField label="Month" value={period} onChange={setPeriod} maxMonth={currentMonth()} />
-    </div>
+    <AdminFilterToolbar compact presentation="inline" ariaLabel="Dashboard filters"
+      outlet={<SelectField label="Outlet" searchable="auto" disabled={outletState !== "ready"} options={outletOptions} value={outletId} onChange={setOutlet} />}
+      period={<MonthPickerField label="Month" value={period} onChange={setPeriod} maxMonth={currentMonth()} />} />
     <DashboardMetrics finance={finance} count={count} salesState={salesState} purchasesState={purchasesState}
       loading={loading} alertsReady={alertsReady} actions={actions} />
     {!count ? <Card title="Outlet Performance">
