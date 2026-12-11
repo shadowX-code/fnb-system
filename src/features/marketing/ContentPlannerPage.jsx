@@ -343,13 +343,15 @@ export default function ContentPlannerPage({surface="planner"}){
   reviewSync.current++;
   setData(d=>({...d,tasks:d.tasks.map(t=>t.id===task.id?changed:t).map(t=>({...t,manual_order:order.some(o=>o.id===t.id)?order.findIndex(o=>o.id===t.id)+1:t.manual_order}))}));setBusy(true);setError('');
   try{
-   if(!same)await timeDrop(sample,'transition',()=>plannerService.command({requestId:crypto.randomUUID(),org,brand:task.brand_id,id:task.id,revision:task.revision,action:operation,payload:{month,...(operation==='save'?{title:task.title}:operation==='request_revision'?{feedback:dropFeedback}:{status:column})}}));
-   let authoritative=await timeDrop(sample,'preRead',()=>plannerService.read(org,month,brandId));
-   {
-    const freshOrder=order.map(t=>authoritative.tasks.find(a=>a.id===t.id)).filter(Boolean);
-    if(can('edit'))await timeDrop(sample,'write',()=>plannerService.order(crypto.randomUUID(),org,month,freshOrder));
-    authoritative=await timeDrop(sample,'postRead',()=>plannerService.read(org,month,brandId));
+   let orderToSave=order;
+   if(!same){
+    await timeDrop(sample,'transition',()=>plannerService.command({requestId:crypto.randomUUID(),org,brand:task.brand_id,id:task.id,revision:task.revision,action:operation,payload:{month,...(operation==='save'?{title:task.title}:operation==='request_revision'?{feedback:dropFeedback}:{status:column})}}));
+    const afterTransition=await timeDrop(sample,'preRead',()=>plannerService.read(org,month,brandId));
+    orderToSave=order.map(t=>afterTransition.tasks.find(a=>a.id===t.id)).filter(Boolean);
    }
+   // A same-column move uses the displayed revisions so a concurrent change is rejected.
+   if(can('edit'))await timeDrop(sample,'write',()=>plannerService.order(crypto.randomUUID(),org,month,orderToSave));
+   const authoritative=await timeDrop(sample,'postRead',()=>plannerService.read(org,month,brandId));
    if(scope.current===startScope){if(sample)sample.reconcileStart=performance.now();setData(authoritative);editPrefs({sort:'manual'});setDialog(null);setNotice(same?'Manual order saved.':`Task moved to ${statusName(column)}.`);}
   }catch(e){if(scope.current===startScope){setData(previous);setError(e.message);try{const fresh=await plannerService.read(org,month,brandId);if(scope.current===startScope)setData(fresh)}catch{}}}
   finally{if(scope.current===startScope)setBusy(false)}

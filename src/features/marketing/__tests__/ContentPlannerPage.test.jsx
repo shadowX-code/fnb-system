@@ -485,3 +485,34 @@ it('defers full activity until the Task Activity panel opens',async()=>{
  await act(async()=>{activity.open=true;fireEvent(activity,new Event('toggle'));});
  expect(planner.history).toHaveBeenCalledWith('org','2026-10-01','brand','task');
 });
+
+it.each([true,false])('orders Board cards with the displayed revisions and one reconciliation read (saved: %s)',async saved=>{
+ localStorage.setItem('marketing.planner.planner-user',JSON.stringify({month:'2026-10-01',sort:'manual'}));
+ const second={...task,id:'second',title:'Second task',revision:4,manual_order:2};
+ const starting={...read,tasks:[task,second]};
+ const after={...read,tasks:[
+  {...second,revision:5,manual_order:1},
+  {...task,revision:2,manual_order:2},
+ ]};
+ planner.read.mockResolvedValueOnce(starting).mockResolvedValue(saved?after:starting);
+ let finish;
+ planner.order.mockImplementationOnce(()=>new Promise((resolve,reject)=>{
+  finish=()=>saved?resolve({ordered:2}):reject(new Error('Tasks changed. Reload before ordering.'));
+ }));
+ render(<ContentPlannerPage/>);
+ const planned=await screen.findByRole('region',{name:'Planned'});
+ const cardOrder=()=>within(planned).getAllByRole('heading',{level:3}).map(h=>h.textContent);
+ expect(cardOrder()).toEqual(['Real task','Second task']);
+ fireEvent.keyDown(within(planned).getByRole('button',{name:/Move Real task/}),{key:'ArrowDown'});
+ expect(cardOrder()).toEqual(['Second task','Real task']);
+ expect(planner.read).toHaveBeenCalledTimes(1);
+ expect(planner.order).toHaveBeenCalledWith(expect.any(String),'org','2026-10-01',[
+  expect.objectContaining({id:'second',revision:4}),
+  expect.objectContaining({id:'task',revision:1}),
+ ]);
+ await act(async()=>{finish();});
+ expect(planner.read).toHaveBeenCalledTimes(2);
+ expect(cardOrder()).toEqual(saved?['Second task','Real task']:['Real task','Second task']);
+ if(saved)expect(screen.getByText('Manual order saved.')).toBeTruthy();
+ else expect(screen.getByRole('alert').textContent).toMatch(/Tasks changed/);
+});
