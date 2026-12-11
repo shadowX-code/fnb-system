@@ -20,6 +20,9 @@ describe("Restaurant Dashboard evidence", () => {
     const data = project({ salesRecords, purchaseRecords: [row("a", 8, 36), row("outside", 8, 2500)] });
     expect(data.totals).toMatchObject({ netSales: 1090, salesCoverage: 2, totalPurchase: 36, purchaseCoverage: 1, matchedCoverage: 1, purchaseRatio: 40, grossProfit: 54 });
     expect(data.outletRows.find(({ outlet }) => outlet.id === "b").cogsMargin).toBeNull();
+    expect(data.trend).toHaveLength(12);
+    expect(data.trend[0]).toMatchObject({ year: 2025, month: 9, netSales: null, totalPurchase: null });
+    expect(data.trend.at(-1)).toMatchObject({ year: 2026, month: 8, netSales: 1090, purchaseRatio: 40 });
     expect(data.trend.at(-2)).toMatchObject({ netSales: null, totalPurchase: null, purchaseRatio: null });
   });
 
@@ -79,7 +82,37 @@ describe("Restaurant Dashboard evidence", () => {
         { report_id: "6a", product_name: "Rice", category_name: "Food", nett_sales: 100, quantity: 5 },
       ],
     }, 2);
-    expect(result).toMatchObject({ coverage: "2/2 outlets reported", comparisonCoverage: "1/2 outlets compared",
-      top: { nett_sales: 700 }, growing: { nett_sales: 200, change: 100 } });
+    expect(result).toMatchObject({ coverage: "2/2 outlets reported", comparisonCoverage: "1/2 outlets reported both months",
+      top: { nett_sales: 700, prior: undefined }, growth: { nett_sales: 200, prior: { nett_sales: 100 }, outlets: 1, gain: 100 } });
+  });
+
+  it("ranks material gains on matched product-outlet records and separates zero-revenue and low-sales items", () => {
+    const sold = (report_id, product_name, nett_sales, quantity, category_name = "Food") => ({
+      report_id, product_name, category_name, nett_sales, quantity,
+    });
+    const current = [{ id: "current-a", outlet_id: "a" }, { id: "current-b", outlet_id: "b" }];
+    const previous = [{ id: "prior-a", outlet_id: "a" }, { id: "prior-b", outlet_id: "b" }];
+    const items = [
+      sold("current-a", "Tea", 220, 10), sold("prior-a", "Tea", 100, 5),
+      sold("current-a", "Rice", 625, 10), sold("prior-a", "Rice", 500, 6),
+      sold("current-b", "Tea", 950, 30), sold("prior-b", "Tea", 12, 2, "Drinks"),
+      sold("current-a", "Tiny baseline", 400, 15), sold("prior-a", "Tiny baseline", 1, 1),
+      sold("current-a", "Free sample", 0, 20),
+      sold("current-a", "One month only", 5, 1), sold("current-a", "Two-month low", 19, 2),
+      sold("prior-a", "Two-month low", 21, 3),
+    ];
+    const result = projectProductSignals({ current, previous, items }, 2);
+    expect(result).toMatchObject({
+      comparisonCoverage: "2/2 outlets reported both months",
+      top: { product: "Tea", nett_sales: 1170, prior: undefined },
+      growth: { product: "Rice", gain: 125, prior: { nett_sales: 500 }, outlets: 1 },
+      review: { product: "Two-month low", nett_sales: 19, prior: { nett_sales: 21 } },
+      zeroRevenue: 1,
+    });
+    expect(projectProductSignals({ current, previous: [], items }, 2)).toMatchObject({
+      comparableOutlets: 0, growth: undefined, review: undefined,
+    });
+    expect(projectProductSignals({ current, previous, items: [sold("current-a", "Free sample", 0, 20)] }, 2))
+      .toMatchObject({ top: undefined, growth: undefined, review: undefined, zeroRevenue: 1 });
   });
 });

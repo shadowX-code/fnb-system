@@ -118,6 +118,8 @@ function ChartDot({ point, color, active }) {
 export default function TrendChart({
   series,
   labels,
+  axisLabels,
+  heightClassName = "h-64",
   type = "line",
   yLabel = "RM",
   yAxisType = "currency",
@@ -178,9 +180,9 @@ export default function TrendChart({
           ))}
         </div>
       </div>
-      <div className="relative h-64 rounded-2xl border border-border bg-surface/95 py-3 pl-12 pr-3 shadow-sm">
+      <div className={`relative rounded-xl border border-border bg-surface ${heightClassName}`}>
         {!hasData ? (
-          <div className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-surface/85 backdrop-blur-sm">
+          <div className="absolute inset-x-0 bottom-8 top-0 z-20 flex items-center justify-center px-5 text-center">
             <div className="text-center">
               <div className="text-sm font-bold text-text-primary">Not enough saved monthly records yet</div>
               <div className="mt-1 text-xs text-text-secondary">Save sales and purchase data to populate this trend.</div>
@@ -189,7 +191,7 @@ export default function TrendChart({
         ) : null}
 
         <div className="absolute bottom-8 left-2 top-3 w-9">
-          {ticks.map((tick) => (
+          {(hasData ? ticks : []).map((tick) => (
             <span
               key={tick}
               className="absolute right-0 -translate-y-1/2 whitespace-nowrap text-[10px] font-medium text-text-muted/70"
@@ -201,7 +203,7 @@ export default function TrendChart({
         </div>
 
         <div className="absolute bottom-8 left-12 right-3 top-3">
-          {ticks.map((tick) => (
+          {(hasData ? ticks : []).map((tick) => (
             <div
               key={tick}
               className="absolute left-0 right-0 border-t border-border/60"
@@ -212,7 +214,7 @@ export default function TrendChart({
 
         <div className="absolute bottom-8 left-12 right-3 top-3">
           {activeX !== null ? (
-            <div className="pointer-events-none absolute bottom-0 top-0 z-10 w-px bg-primary/30 transition-all duration-150" style={{ left: `${activeX}%` }} />
+            <div aria-hidden="true" data-trend-crosshair className="pointer-events-none absolute bottom-0 top-0 z-10 border-l border-dashed border-text-muted" style={{ left: `${activeX}%` }} />
           ) : null}
           {Number.isInteger(highlightIndex) && highlightIndex >= 0 && highlightIndex < safeLabels.length ? (
             <div
@@ -303,7 +305,7 @@ export default function TrendChart({
             const right = index < safeLabels.length - 1 ? (xAt(index) + xAt(index + 1)) / 2 : 100;
             const summary = safeSeries.map((item) => {
               const value = item.data[index];
-              return `${item.name} ${value === null ? "unavailable" : item.format?.(value) ?? value}`;
+              return [`${item.name} ${value === null ? "unavailable" : item.format?.(value) ?? value}`, item.details?.[index]].filter(Boolean).join(" · ");
             }).join(", ");
             return <button key={label} type="button" aria-label={`${label}: ${summary}`}
               className="absolute inset-y-0 z-20 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
@@ -317,15 +319,20 @@ export default function TrendChart({
           })}
         </div>
 
-        <div className="absolute bottom-2 left-12 right-3 flex justify-between">
-          {safeLabels.map((label) => (
-            <span key={label} className="text-[10px] font-semibold text-text-muted/80">{label}</span>
-          ))}
+        <div className="absolute bottom-2 left-12 right-3 h-4" aria-hidden="true">
+          {safeLabels.map((label, index) => {
+            const last = index === safeLabels.length - 1;
+            const skipOnNarrow = axisLabels && safeLabels.length > 8 && !last
+              && (index % 2 !== 0 || index >= safeLabels.length - 2);
+            const alignment = type === "bar" || index > 0 && !last ? "-translate-x-1/2" : index > 0 ? "-translate-x-full" : "";
+            return <span key={label} className={`absolute whitespace-nowrap text-[10px] font-semibold text-text-muted ${alignment} ${skipOnNarrow ? "hidden sm:inline" : ""}`}
+              style={{ left: `${xAt(index)}%` }}>{axisLabels?.[index] ?? label}</span>;
+          })}
         </div>
         {hasData && visibleIndex !== null ? (
           <div
             className="pointer-events-none absolute top-3 z-30 w-max max-w-[90%] rounded-xl border border-border bg-surface/95 p-3 text-xs shadow-card backdrop-blur transition-all duration-150"
-            style={(activeX ?? 0) < 50 ? { left: 12 } : { right: 12 }}
+            style={(activeX ?? 0) < 50 ? { right: 12 } : { left: 12 }}
           >
             {renderTooltip ? (
               renderTooltip({ label: safeLabels[visibleIndex], index: visibleIndex, series: safeSeries })
@@ -333,9 +340,12 @@ export default function TrendChart({
               <>
                 <div className="font-bold text-text-primary">{safeLabels[visibleIndex]}</div>
                 {safeSeries.map((item) => (
-                  <div key={item.name} className="mt-1 flex justify-between gap-6 text-text-secondary">
-                    <span>{item.name}</span>
-                    <strong className="text-text-primary">{item.data[visibleIndex] === null ? "—" : item.format ? item.format(item.data[visibleIndex]) : item.data[visibleIndex]}</strong>
+                  <div key={item.name} className="mt-1.5 text-text-secondary">
+                    <div className="flex justify-between gap-5">
+                      <span>{item.name}</span>
+                      <strong className="tabular-nums text-text-primary">{item.data[visibleIndex] === null ? "Unavailable" : item.format?.(item.data[visibleIndex]) ?? item.data[visibleIndex]}</strong>
+                    </div>
+                    {item.details?.[visibleIndex] && <div className="text-[11px]">{item.details[visibleIndex]}</div>}
                   </div>
                 ))}
               </>

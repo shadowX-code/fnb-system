@@ -5,7 +5,7 @@ import {
 import {
   isAssetOperational, isAssetMissing, needsAssetAttention, buildAssetOperationalKpis, isDraftInspection, isMaintenanceOverdue,
 } from "./assetReadModel.js";
-import { aggregateItems, rankProducts } from "../../../../supabase/functions/_shared/productAnalyticsModel.js";
+import { aggregateItems, productKey, rankProducts } from "../../../../supabase/functions/_shared/productAnalyticsModel.js";
 
 const dateFormat = new Intl.DateTimeFormat("en-MY", { month: "long", year: "numeric" });
 export const periodLabel = ({ year, month }) => dateFormat.format(new Date(year, month - 1, 1));
@@ -47,8 +47,8 @@ function rollup(rows) {
 export function projectDashboardFinance({ outlets, store, year, month, salesReady, purchasesReady, alertsReady }) {
   const salesByOutlet = byOutlet(salesReady ? store.salesRecords : []);
   const purchaseByOutlet = byOutlet(purchasesReady ? store.purchaseRecords : []);
-  const periods = Array.from({ length: 6 }, (_, index) => {
-    const date = new Date(year, month - 6 + index, 1);
+  const periods = Array.from({ length: 12 }, (_, index) => {
+    const date = new Date(year, month - 12 + index, 1);
     return { year: date.getFullYear(), month: date.getMonth() + 1 };
   });
   const current = { year, month };
@@ -116,39 +116,75 @@ export function projectDashboardOperations(outletRows, evidence) {
   }) : null;
   const loadedRosters = rosters?.size ?? 0;
   const operations = [
-    { key: "maintenance", label: "Maintenance overdue", count: assetCounts?.overdueMaintenance, route: "asset_tracking", priority: "high" },
-    { key: "damaged", label: "Damaged assets", count: assets?.assets.filter((asset) => isAssetOperational(asset) && asset.condition === "damaged").length, route: "asset_tracking", priority: "high" },
-    { key: "missing", label: "Missing assets", count: assetCounts?.missingAssets, route: "asset_tracking", priority: "high" },
-    { key: "repairs", label: "Assets under maintenance", count: assetCounts?.underMaintenance, route: "asset_tracking", priority: "medium" },
-    { key: "inspections", label: "Draft inspections", count: assets?.inspections.filter(isDraftInspection).length, route: "asset_tracking", priority: "medium" },
-    { key: "low", label: "Low quantity assets", count: assetCounts?.lowQuantity, route: "asset_tracking", priority: "medium" },
-    { key: "roster", label: "Outlets with unpublished rosters", count: loadedRosters ? rows.filter(({ staffing }) => staffing && staffing !== "Published").length : null, route: "crew_roster", priority: "medium" },
-    { key: "scheduled", label: "Scheduled maintenance", count: assetCounts?.scheduledMaintenance, route: "asset_tracking" },
+    { key: "maintenance", group: "maintenance", label: "Maintenance overdue", count: assetCounts?.overdueMaintenance, route: "asset_tracking", priority: "high" },
+    { key: "damaged", group: "assets", label: "Damaged assets", count: assets?.assets.filter((asset) => isAssetOperational(asset) && asset.condition === "damaged").length, route: "asset_tracking", priority: "high" },
+    { key: "missing", group: "assets", label: "Missing assets", count: assetCounts?.missingAssets, route: "asset_tracking", priority: "high" },
+    { key: "repairs", group: "maintenance", label: "Assets under maintenance", count: assetCounts?.underMaintenance, route: "asset_tracking", priority: "medium" },
+    { key: "inspections", group: "assets", label: "Draft inspections", count: assets?.inspections.filter(isDraftInspection).length, route: "asset_tracking", priority: "medium" },
+    { key: "low", group: "assets", label: "Low quantity assets", count: assetCounts?.lowQuantity, route: "asset_tracking", priority: "medium" },
+    { key: "roster", group: "workforce", label: "Outlets with unpublished rosters", count: loadedRosters ? rows.filter(({ staffing }) => staffing && staffing !== "Published").length : null, route: "crew_roster", priority: "medium" },
+    { key: "scheduled", group: "maintenance", label: "Scheduled maintenance", count: assetCounts?.scheduledMaintenance, route: "asset_tracking" },
   ];
   return { rows, operations, loadedRosters };
 }
 
+export const productSignalMinimums = { netSales: 100, quantity: 5 };
+const roundedSales = (value) => Math.round(value * 100) / 100;
+const hasSales = ({ nett_sales, quantity }) => roundedSales(nett_sales) > 0 && quantity > 0;
+const lowSales = ({ nett_sales, quantity }) => roundedSales(nett_sales) < productSignalMinimums.netSales || quantity < productSignalMinimums.quantity;
+
+function outletsByProduct(entries) {
+  const byProduct = new Map();
+  for (const { item, outlet } of entries) {
+    const key = productKey(item);
+    if (!byProduct.has(key)) byProduct.set(key, new Set());
+    byProduct.get(key).add(outlet);
+  }
+  return byProduct;
+}
+
 export function projectProductSignals({ current, previous, items }, scopeCount) {
-  const aggregate = (reports) => {
-    const ids = new Set(reports.map(({ id }) => id));
-    return aggregateItems(items.filter((item) => ids.has(item.report_id) && item.product_name.trim())).products;
+  const entriesFor = (reports) => {
+    const outletsByReport = new Map(reports.map(({ id, outlet_id }) => [id, outlet_id]));
+    return items.flatMap((item) => outletsByReport.has(item.report_id) && item.product_name?.trim()
+      ? [{ item, outlet: outletsByReport.get(item.report_id) }] : []);
   };
-  const previousOutlets = new Set(previous.map(({ outlet_id }) => outlet_id));
-  const outletsWithData = new Set(current.map(({ outlet_id }) => outlet_id));
-  const shared = new Set([...outletsWithData].filter((outletId) => previousOutlets.has(outletId)));
-  const products = aggregate(current);
-  const previousByKey = new Map(aggregate(previous.filter(({ outlet_id }) => shared.has(outlet_id))).map((item) => [item.key, item.nett_sales]));
-  const growing = aggregate(current.filter(({ outlet_id }) => shared.has(outlet_id)))
-    .map((item) => ({ ...item, change: recordedPercentageChange(item.nett_sales, previousByKey.get(item.key)) }))
-    .filter((item) => item.change > 0)
-    .sort((a, b) => b.change - a.change);
+  const currentEntries = entriesFor(current);
+  const previousEntries = entriesFor(previous);
+  const currentReports = new Set(current.map(({ outlet_id }) => outlet_id));
+  const previousReports = new Set(previous.map(({ outlet_id }) => outlet_id));
+  const shared = new Set([...currentReports].filter((outlet) => previousReports.has(outlet)));
+  const currentOutlets = outletsByProduct(currentEntries);
+  const previousOutlets = outletsByProduct(previousEntries);
+  const aggregate = (entries) => aggregateItems(entries.map(({ item }) => item)).products;
+  const products = aggregate(currentEntries);
+  // A product missing at a reporting outlet has no comparable observation there.
+  const matched = (entries, otherOutlets) => entries.filter(({ item, outlet }) =>
+    shared.has(outlet) && otherOutlets.get(productKey(item))?.has(outlet));
+  const matchedCurrent = matched(currentEntries, previousOutlets);
+  const matchedOutlets = outletsByProduct(matchedCurrent);
+  const prior = new Map(aggregate(matched(previousEntries, currentOutlets)).map((item) => [item.key, item]));
+  const comparable = aggregate(matchedCurrent).map((item) => ({
+    ...item, prior: prior.get(item.key), outlets: matchedOutlets.get(item.key).size,
+  }));
+  const top = rankProducts(products.filter(hasSales))[0];
+  const growth = comparable.filter((item) => hasSales(item) && !lowSales(item.prior))
+    .map((item) => ({ ...item, gain: roundedSales(item.nett_sales - item.prior.nett_sales) }))
+    .filter(({ gain }) => gain > 0)
+    .sort((a, b) => b.gain - a.gain || a.key.localeCompare(b.key))[0];
   return {
-    coverage: `${outletsWithData.size}/${scopeCount} outlets reported`,
-    comparisonCoverage: `${shared.size}/${scopeCount} outlets compared`,
-    reported: outletsWithData.size,
-    top: rankProducts(products)[0],
-    growing: growing[0],
-    attention: products.filter(({ quantity, nett_sales }) => quantity < 5 || nett_sales < 100)
-      .sort((a, b) => a.quantity - b.quantity || a.nett_sales - b.nett_sales)[0],
+    coverage: `${currentReports.size}/${scopeCount} outlets reported`,
+    comparisonCoverage: `${shared.size}/${scopeCount} outlets reported both months`,
+    reported: currentReports.size,
+    comparableOutlets: shared.size,
+    top: top && {
+      ...top,
+      prior: matchedOutlets.get(top.key)?.size === currentOutlets.get(top.key).size ? prior.get(top.key) : undefined,
+      outlets: currentOutlets.get(top.key).size,
+    },
+    growth,
+    review: comparable.filter((item) => hasSales(item) && hasSales(item.prior) && lowSales(item) && lowSales(item.prior))
+      .sort((a, b) => a.quantity - b.quantity || a.nett_sales - b.nett_sales || a.key.localeCompare(b.key))[0],
+    zeroRevenue: products.filter(({ quantity, nett_sales }) => quantity > 0 && roundedSales(nett_sales) === 0).length,
   };
 }

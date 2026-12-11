@@ -10,16 +10,18 @@ import AdminFilterToolbar from "../../../components/layout/AdminFilterToolbar.js
 import SelectField from "../../../components/forms/SelectField.jsx";
 import MonthPickerField from "../../../components/forms/MonthPickerField.jsx";
 import { getAccessibleOutlets, hasPermission } from "../../../utils/accessControl.js";
-import { monthLabel, toCurrency, toPercent } from "../utils/analytics.js";
+import { getPreviousPeriod, monthLabel, toCurrency, toPercent } from "../utils/analytics.js";
 import { useDashboardEvidence } from "../hooks/useDashboardEvidence.js";
 import {
-  dashboardInputState, periodLabel, projectDashboardFinance, projectDashboardOperations, projectProductSignals,
+  dashboardInputState, periodLabel, productSignalMinimums, projectDashboardFinance, projectDashboardOperations, projectProductSignals,
 } from "../utils/dashboardReadModel.js";
 
 const currentMonth = () => new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Kuala_Lumpur", year: "numeric", month: "2-digit",
 }).format(new Date());
 const money = (value) => value == null ? "—" : toCurrency(value);
+const detailedCurrency = new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" });
+const detailMoney = (value) => detailedCurrency.format(value);
 const percent = (value) => value == null ? "—" : toPercent(value);
 const signed = (value) => value == null ? "—" : `${value > 0 ? "+" : ""}${toPercent(value)}`;
 const attentionPriority = { critical: 4, high: 3, medium: 2, low: 1 };
@@ -29,6 +31,7 @@ const chartModes = [
   { value: "ratio", label: "Purchase Ratio" },
   { value: "profit", label: "Gross Profit Est." },
 ];
+const chartRanges = [{ value: "6", label: "6 months" }, { value: "12", label: "12 months" }];
 const chartMetrics = {
   amounts: [
     { key: "netSales", name: "Net Sales", stroke: "var(--theme-primary-ink)", coverage: "salesCoverage" },
@@ -123,79 +126,120 @@ function NeedsAttention({ alerts, operations, actions, coverage, count, loading,
   </Card>;
 }
 
-function MonthlyTrend({ trends, mode, onMode, count }) {
-  const metrics = chartMetrics[mode];
-  const format = mode === "ratio" ? percent : money;
-  const labels = trends.map((period) => monthLabel(period.month));
-  return <Card title="Monthly Trend" description="Six calendar months · gaps indicate unavailable inputs"
-    action={<SelectField ariaLabel="Trend metric" className="w-40 shrink-0 sm:w-48" value={mode} onChange={onMode} options={chartModes} />}>
-    <div className="p-3 sm:p-4">
-      <TrendChart preserveGaps yLabel={mode === "ratio" ? "%" : "RM"} yAxisType={mode === "ratio" ? "percent" : "currency"}
-        labels={labels}
-        series={metrics.map((item) => ({ ...item, data: trends.map((period) => period[item.key]), format }))}
-        renderTooltip={({ index }) => {
-          const period = trends[index];
-          return <>
-            <div className="font-semibold text-text-primary">{periodLabel(period)}</div>
-            {metrics.map((item) => <div key={item.key} className="mt-1 text-text-secondary">
-              {item.name} <strong className="text-text-primary">{format(period[item.key])}</strong>
-              {period[item.key] != null && <span> · {period[item.coverage]}/{count} outlets</span>}
-            </div>)}
-          </>;
-        }} />
+function MonthlyTrend({ trends, count }) {
+  const [mode, setMode] = useState("amounts");
+  const [range, setRange] = useState("6");
+  const visible = trends.slice(-Number(range));
+  const labels = visible.map(periodLabel);
+  const isRatio = mode === "ratio";
+  return <Card title="Monthly Trend" description="Gaps indicate unavailable values.">
+    <div className="space-y-3 p-3 sm:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <p className="text-sm text-text-secondary">{labels[0]} – {labels.at(-1)}</p>
+        <div className="grid w-full grid-cols-[minmax(0,1fr)_7.5rem] gap-2 sm:w-auto sm:grid-cols-[12rem_8.5rem]">
+          <SelectField ariaLabel="Trend metric" buttonClassName="admin-select-wrap" value={mode} onChange={setMode} options={chartModes} />
+          <SelectField ariaLabel="Trend range" buttonClassName="admin-select-wrap" value={range} onChange={setRange} options={chartRanges} />
+        </div>
+      </div>
+      <TrendChart key={`${mode}:${range}:${labels.at(-1)}`} preserveGaps heightClassName="h-56 sm:h-64 xl:h-72"
+        yLabel={isRatio ? "%" : "RM"} yAxisType={isRatio ? "percent" : "currency"}
+        labels={labels} axisLabels={visible.map(({ month, year }) => `${monthLabel(month)} ’${String(year).slice(-2)}`)}
+        series={chartMetrics[mode].map((item) => ({ ...item,
+          data: visible.map((period) => period[item.key]),
+          details: visible.map((period) => `${period[item.coverage]}/${count} outlets ${item.coverage === "matchedCoverage" ? "matched" : "recorded"}`),
+          format: isRatio ? percent : detailMoney,
+        }))} />
     </div>
   </Card>;
 }
 
-function OperationalSnapshot({ evidence, operations, loadedRosters, outletCount, actions }) {
-  const label = (source) => source.state === "loading" ? "Loading" : source.state === "error" ? "Unavailable" : "—";
-  return <Card title="Operational Snapshot" description="Assets today · roster for the selected month">
-    <div className="flex flex-wrap gap-x-4 gap-y-1 border-b border-border px-4 py-2 text-xs text-text-secondary">
-      {evidence.assets.state !== "ready" && <span>Asset records {evidence.assets.state === "loading" ? "loading" : "unavailable"}</span>}
-      <span>Roster coverage {loadedRosters}/{outletCount}</span>
+function OperationalSnapshot({ evidence, operations, loadedRosters, outletCount, actions, period }) {
+  const sourceLabel = (source) => source.state === "loading" ? "Loading" : source.state === "ready" ? "" : "Unavailable";
+  const assetStatus = ["Current asset records", sourceLabel(evidence.assets)].filter(Boolean).join(" · ");
+  const rosterStatus = [period, evidence.roster.state === "ready"
+    ? `${loadedRosters}/${outletCount} outlets checked` : sourceLabel(evidence.roster)].join(" · ");
+  const groups = [
+    { id: "maintenance", title: "Maintenance", status: assetStatus },
+    { id: "assets", title: "Assets & Inspection", status: assetStatus },
+    { id: "workforce", title: "Workforce", status: rosterStatus },
+  ];
+  return <Card title="Operational Snapshot">
+    <div className="grid divide-y divide-border lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+      {groups.map((group) => <section key={group.id} aria-label={group.title} className="min-w-0 px-4 py-3">
+        <h3 className="text-sm font-semibold text-text-primary">{group.title}</h3>
+        <p className="mt-0.5 text-xs text-text-secondary">{group.status}</p>
+        <dl className="mt-2 divide-y divide-border">
+          {operations.filter(({ group: id }) => id === group.id).map((item) => {
+            const canOpen = actions.available(item.route);
+            return <div key={item.key} className="flex min-h-9 items-center justify-between gap-2 py-1.5 text-sm">
+              <dt className="min-w-0 text-text-secondary">{canOpen
+                ? <button className="rounded text-left hover:underline focus-visible:outline-primary" type="button" onClick={() => actions.open(item.route)}>{item.label}</button>
+                : item.label}</dt>
+              <dd className="flex shrink-0 items-center gap-1.5 font-semibold tabular-nums text-text-primary">
+                {item.priority && item.count > 0
+                  ? <Badge tone={item.priority === "high" ? "danger" : "warning"}>{item.count}</Badge>
+                  : item.count ?? "—"}
+                {canOpen && <ChevronRight aria-hidden="true" size={14} className="text-text-muted" />}
+              </dd>
+            </div>;
+          })}
+        </dl>
+      </section>)}
     </div>
-    <dl className="grid gap-x-5 px-4 sm:grid-cols-2 lg:grid-cols-3">
-      {operations.map((item) => <div key={item.key} className="flex items-center justify-between gap-3 border-b border-border py-2.5 text-sm last:border-b-0">
-        <dt className="min-w-0 text-text-secondary">{actions.available(item.route)
-          ? <button className="rounded text-left hover:underline focus-visible:outline-primary" type="button" onClick={() => actions.open(item.route)}>{item.label}</button>
-          : item.label}</dt>
-        <dd className="flex shrink-0 items-center gap-1 font-semibold tabular-nums text-text-primary">
-          {item.count ?? label(item.key === "roster" ? evidence.roster : evidence.assets)}
-          {actions.available(item.route) && <ChevronRight aria-hidden="true" size={14} className="text-text-muted" />}
-        </dd>
-      </div>)}
-    </dl>
   </Card>;
 }
 
-function ProductSignals({ evidence, count, actions }) {
+function ProductSignals({ evidence, count, actions, month, year }) {
   const products = evidence.data && projectProductSignals(evidence.data, count);
-  return <Card title="Product Signals" description={products?.coverage ?? "Monthly POS product reports"}
+  const closingPeriod = periodLabel({ month, year });
+  const priorPeriod = periodLabel(getPreviousPeriod(month, year));
+  const signalRows = products?.reported ? [
+    { label: "Top seller by net sales", item: products.top, empty: "No product with positive net sales and units sold." },
+    { label: "Largest sales gain", item: products.growth, empty: products.comparableOutlets
+      ? "No sales gain with an eligible prior baseline." : "No outlets reported both months." },
+    { label: "Persistently low sales", item: products.review, empty: products.comparableOutlets
+      ? "No eligible low-sales product in both months." : "Requires two months of comparable sales." },
+  ] : [];
+  return <Card title="Product Signals" description={products ? `${closingPeriod} · ${products.coverage}` : "Monthly POS product reports"}
     action={<LinkAction actions={actions} route="product_analytics">Product Analytics</LinkAction>}>
     {evidence.state === "loading" && <p className="px-4 py-3 text-sm text-text-secondary" role="status">Loading complete product signals…</p>}
     {evidence.state === "error" && <p className="px-4 py-3 text-sm text-text-secondary" role="alert">Product signals are unavailable. Reload to retry.</p>}
     {evidence.state === "unavailable" && <p className="px-4 py-3 text-sm text-text-secondary">Product reports are unavailable for this view.</p>}
     {products && !products.reported && <p className="px-4 py-3 text-sm text-text-secondary">No completed product reports for this month.</p>}
-    {products?.reported > 0 && <dl className="grid divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-      {[
-        { label: "Top seller", item: products.top },
-        { label: "Fastest growing", item: products.growing, growth: true },
-        { label: "Low sales or quantity", item: products.attention },
-      ].map(({ label, item, growth }) => <div key={label} className="min-w-0 space-y-1 px-4 py-3">
-        <dt className="text-xs text-text-secondary">{label}</dt>
-        <dd className="break-words text-sm font-semibold text-text-primary">{item?.product ?? (growth ? "No comparable growth" : "No product flagged")}</dd>
-        {item && <dd className="text-xs text-text-secondary">{growth
-          ? `${signed(item.change)} vs prior month · ${products.comparisonCoverage}`
-          : `${money(item.nett_sales)} · ${item.quantity} sold`}</dd>}
-      </div>)}
-    </dl>}
+    {signalRows.length > 0 && <>
+      <p className="border-b border-border px-4 py-2 text-xs text-text-secondary">
+        Compared with {priorPeriod} · {products.comparisonCoverage}
+      </p>
+      <dl className="grid divide-y divide-border lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+        {signalRows.map(({ label, item, empty }) => <div key={label} className="min-w-0 space-y-1 px-4 py-3">
+          <dt className="text-xs font-medium text-text-secondary">{label}</dt>
+          {item ? <>
+            <dd className="break-words text-sm font-semibold text-text-primary">
+              {item.product}
+              {item.category && <span className="ml-2 text-xs font-normal text-text-secondary">{item.category}</span>}
+            </dd>
+            <dd className="text-xs tabular-nums text-text-secondary">
+              Current <strong className="text-text-primary">{detailMoney(item.nett_sales)}</strong> · {item.quantity.toLocaleString()} sold
+            </dd>
+            <dd className="text-xs tabular-nums text-text-secondary">{item.prior ? <>
+              Prior <strong className="text-text-primary">{detailMoney(item.prior.nett_sales)}</strong> · {item.prior.quantity.toLocaleString()} sold
+              {item.gain != null && <> · <strong className="text-text-primary">+{detailMoney(item.gain)}</strong></>}
+            </> : "No comparable prior amount"}</dd>
+            <dd className="text-xs text-text-secondary">{item.outlets}/{count} outlets {item.prior ? "matched for this product" : "recorded this product"}</dd>
+          </> : <dd className="text-sm text-text-secondary">{empty}</dd>}
+        </div>)}
+      </dl>
+      <div className="space-y-1 border-t border-border px-4 py-2 text-xs text-text-secondary">
+        {products.zeroRevenue > 0 && <p>{products.zeroRevenue} {products.zeroRevenue === 1 ? "product had" : "products had"} units sold and zero net sales.</p>}
+        <p>Sales gains are ranked by RM increase and require at least {money(productSignalMinimums.netSales)} and {productSignalMinimums.quantity} units in the prior month. Low sales means below either threshold in both months.</p>
+      </div>
+    </>}
   </Card>;
 }
 
 export default function DashboardOverviewPage({ store, auth, ui, masterDataStatus }) {
   const [period, setPeriod] = useState(currentMonth);
   const [selectedOutlet, setOutlet] = useState("all");
-  const [mode, setMode] = useState("amounts");
   const [year, month] = period.split("-").map(Number);
   const outletState = dashboardInputState(masterDataStatus, "outlets");
   const accessibleOutlets = useMemo(() => outletState === "ready" ? getAccessibleOutlets(auth, store.outlets)
@@ -259,9 +303,9 @@ export default function DashboardOverviewPage({ store, auth, ui, masterDataStatu
           supplierIssues={supplierIssues}
           compareCoverage={alertsReady ? "Some outlets are missing monthly sales or purchases." : "Financial alerts are unavailable until both records load."} />
       </div>
-      <MonthlyTrend trends={finance.trend} mode={mode} onMode={setMode} count={count} />
-      <OperationalSnapshot evidence={evidence} operations={operations} loadedRosters={loadedRosters} outletCount={count} actions={actions} />
-      <ProductSignals evidence={evidence.products} count={count} actions={actions} />
+      <MonthlyTrend trends={finance.trend} count={count} />
+      <OperationalSnapshot evidence={evidence} operations={operations} loadedRosters={loadedRosters} outletCount={count} actions={actions} period={periodLabel({ month, year })} />
+      <ProductSignals evidence={evidence.products} count={count} actions={actions} month={month} year={year} />
     </>}
   </div>;
 }
