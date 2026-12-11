@@ -14,10 +14,11 @@ import PageHeader from "../../../components/layout/PageHeader.jsx";
 import TrendChart from "../../../components/charts/TrendChart.jsx";
 import MetricCard from "../../../components/ui/MetricCard.jsx";
 import { months } from "../data/mockData.js";
-import { monthLabel, percentageChange, toCurrency, toPercent } from "../utils/analytics.js";
-import { canExport, canManage, getAccessibleOutletOptions, hasPermission, notifyPermissionDenied } from "../../../utils/accessControl.js";
+import { monthLabel, recordedPercentageChange, toCurrency, toPercent } from "../utils/analytics.js";
+import { canExport, canManage, getAccessibleOutletOptions, getAccessibleOutlets, hasPermission, notifyPermissionDenied } from "../../../utils/accessControl.js";
 import { useCompleteProductItems } from "../hooks/useCompleteProductItems.js";
 import { productAnalyticsService } from "../../../services/productAnalyticsService.js";
+import { downloadCsv } from "../../../lib/tabularFile.js";
 import { buildDynamicYearOptions, yearsFromRecords } from "../../../utils/yearOptions.js";
 
 const productColumnAliases = {
@@ -69,12 +70,15 @@ function normalizedHeader(value) {
     .trim();
 }
 
-function parseAmount(value) {
-  const cleaned = String(value ?? "").replace(/rm/gi, "").replace(/,/g, "").trim();
-  if (!cleaned) return 0;
-  const parsed = Number(cleaned);
-  if (!Number.isFinite(parsed)) return null;
-  return parsed;
+const reportCurrency = new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" });
+
+function parseAmount(value, { required = false, currency = true } = {}) {
+  const text = String(value ?? "").trim();
+  if (!text) return required ? null : 0;
+  const amount = currency ? text.replace(/^([+-]?)RM\s*/i, "$1") : text;
+  if (!/^[+-]?(?:\d{1,3}(?:,\d{3})+(?:\.\d*)?|\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(amount)) return null;
+  const parsed = Number(amount.replaceAll(",", ""));
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function parseCsv(text) {
@@ -272,12 +276,26 @@ function extractFeedMeMetadata(rawRows) {
     const value = cells.slice(1).join(" ").replace(/^[:\s]+/, "");
     if (!cells.length) return;
     if (key.includes("merchant")) metadata.merchant = value || joined.replace(/merchant/i, "").replace(/^[:\s]+/, "");
-    if (key.includes("date")) metadata.report_date_range = value || joined.replace(/date/i, "").replace(/^[:\s]+/, "");
+    if (/^(?:report|sales)?date(?:range)?$/.test(key)) metadata.report_date_range = value;
+    const inlineDate = cells[0].match(/^(?:(?:report|sales)\s+)?date(?:\s+range)?\s*:\s*(.+)/i);
+    if (inlineDate) metadata.report_date_range = [inlineDate[1], value].filter(Boolean).join(" ");
     if (key.includes("generated")) metadata.generated_at = value || joined.replace(/generated(?: by| at)?/i, "").replace(/^[:\s]+/, "");
     if (key.includes("time")) metadata.time_range = value || joined.replace(/time/i, "").replace(/^[:\s]+/, "");
     if (!metadata.report_title && /product|sales|report/i.test(joined)) metadata.report_title = joined;
   });
   return metadata;
+}
+
+function hasReportMonthMismatch(dateRange, month, year) {
+  const dates = String(dateRange ?? "").matchAll(/\b(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4}))\b/g);
+  return [...dates].some(([, isoYear, isoMonth, isoDay, localDay, localMonth, localYear]) => {
+    const detectedYear = Number(isoYear ?? localYear);
+    const detectedMonth = Number(isoMonth ?? localMonth);
+    const detectedDay = Number(isoDay ?? localDay);
+    const date = new Date(Date.UTC(detectedYear, detectedMonth - 1, detectedDay));
+    return date.getUTCFullYear() === detectedYear && date.getUTCMonth() + 1 === detectedMonth
+      && date.getUTCDate() === detectedDay && (detectedYear !== Number(year) || detectedMonth !== Number(month));
+  });
 }
 
 function isSummaryRow(row, detected, read) {
@@ -302,8 +320,11 @@ function mapParsedRows(rawRows) {
   };
   const items = dataRows.map((row, index) => {
     if (isSummaryRow(row, detected, read)) return null;
-    const quantity = parseAmount(read(row, "quantity"));
-    const nettSales = parseAmount(read(row, "nettSales"));
+    const quantity = parseAmount(read(row, "quantity"), { required: true, currency: false });
+    const nettSales = parseAmount(read(row, "nettSales"), { required: true });
+    if (quantity === null || nettSales === null) {
+      throw new Error("Row " + (detected.rowIndex + index + 2) + ": enter a valid " + (quantity === null ? "Quantity" : "Net Sales") + ". Use 0 for a recorded zero.");
+    }
     const baseDiscount = detected.mapping.discount ? parseAmount(read(row, "discount")) : 0;
     const billDiscount = detected.mapping.billDiscount ? parseAmount(read(row, "billDiscount")) : 0;
     const itemDiscount = detected.mapping.itemDiscount ? parseAmount(read(row, "itemDiscount")) : 0;
@@ -333,7 +354,7 @@ function mapParsedRows(rawRows) {
   return {
     items,
     metadata: {
-      ...extractFeedMeMetadata(rawRows),
+      ...extractFeedMeMetadata(rawRows.slice(0, detected.rowIndex)),
       header_row: detected.rowIndex + 1,
     },
     mapping: Object.fromEntries(
@@ -347,17 +368,6 @@ function mapParsedRows(rawRows) {
       ]),
     ),
   };
-}
-
-function downloadCsv(filename, rows) {
-  const csv = rows.map((row) => row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
 }
 
 function productContribution(product, total) {
@@ -634,7 +644,7 @@ function PerformanceMatrix({ products, total, categoryFilter, onCategoryFilter, 
 
 export default function ProductAnalyticsPage({ store, ui, auth }) {
   const inputRef = useRef(null);
-  const activeOutlets = useMemo(() => store.outlets.filter((outlet) => outlet.status === "active"), [store.outlets]);
+  const activeOutlets = useMemo(() => getAccessibleOutlets(auth, store.outlets).filter((outlet) => outlet.status === "active"), [auth, store.outlets]);
   const defaultPeriod = useMemo(() => previousCompletedProductPeriod(), []);
   const [outletId, setOutletId] = useState("all");
   const [month, setMonth] = useState(defaultPeriod.month);
@@ -664,11 +674,12 @@ export default function ProductAnalyticsPage({ store, ui, auth }) {
   const canUpload = hasPermission(auth, "product_analytics.upload");
   const canExportReport = canExport(auth, "product_analytics");
   const canManageReports = canManage(auth, "product_analytics");
+  const reportMonthMismatch = hasReportMonthMismatch(uploadForm.reportMetadata.report_date_range, uploadForm.month, uploadForm.year);
   const outletIds = useMemo(() => (outletId === "all" ? activeOutlets.map((outlet) => outlet.id) : [outletId].filter(Boolean)), [activeOutlets, outletId]);
   const previous = useMemo(() => (month === 1 ? { month: 12, year: year - 1 } : { month: month - 1, year }), [month, year]);
   const comparePeriod = useMemo(() => (compareMode === "previous" ? previous : null), [compareMode, previous]);
 
-  const reportScopeKey = activeOutlets.map((outlet) => outlet.id).sort().join("|");
+  const reportScopeKey = JSON.stringify([auth?.user?.id, ...activeOutlets.map((outlet) => outlet.id).sort()]);
   useEffect(() => {
     if (!activeOutlets.length) {
       setReports([]);
@@ -698,11 +709,12 @@ export default function ProductAnalyticsPage({ store, ui, auth }) {
     return () => {
       cancelled = true;
     };
-  }, [activeOutlets, ui]);
+  }, [activeOutlets, reportScopeKey, ui]);
 
-  const currentReports = useMemo(() => reports.filter((report) => outletIds.includes(report.outlet_id) && report.report_month === month && report.report_year === year), [month, outletIds, reports, year]);
-  const compareReports = useMemo(() => comparePeriod ? reports.filter((report) => outletIds.includes(report.outlet_id) && report.report_month === comparePeriod.month && report.report_year === comparePeriod.year) : [], [comparePeriod, outletIds, reports]);
-  const yearReports = useMemo(() => reports.filter((report) => outletIds.includes(report.outlet_id) && report.report_year === year), [outletIds, reports, year]);
+  const completedReports = useMemo(() => reports.filter(({ status }) => status === "completed"), [reports]);
+  const currentReports = useMemo(() => completedReports.filter((report) => outletIds.includes(report.outlet_id) && report.report_month === month && report.report_year === year), [completedReports, month, outletIds, year]);
+  const compareReports = useMemo(() => comparePeriod ? completedReports.filter((report) => outletIds.includes(report.outlet_id) && report.report_month === comparePeriod.month && report.report_year === comparePeriod.year) : [], [comparePeriod, completedReports, outletIds]);
+  const yearReports = useMemo(() => completedReports.filter((report) => outletIds.includes(report.outlet_id) && report.report_year === year), [completedReports, outletIds, year]);
 
   const periodRead = useCompleteProductItems([...currentReports, ...compareReports].map((report) => report.id), reports);
   const yearRead = useCompleteProductItems(yearReports.map((report) => report.id), reports);
@@ -717,7 +729,12 @@ export default function ProductAnalyticsPage({ store, ui, auth }) {
   const compareItems = items.filter((item) => compareReportIds.has(item.report_id));
   const current = aggregateItems(currentItems);
   const currentVariantDetail = aggregateItems(currentItems, { includeVariants: true });
-  const comparison = aggregateItems(compareItems);
+  const currentOutlets = new Set(currentReports.map(({ outlet_id }) => outlet_id));
+  const priorOutlets = new Set(compareReports.map(({ outlet_id }) => outlet_id));
+  const matchedOutlets = new Set([...currentOutlets].filter((id) => priorOutlets.has(id)));
+  const hasCurrentReport = currentOutlets.size > 0;
+  const matchedCurrent = aggregateItems(currentItems.filter(({ outlet_id }) => matchedOutlets.has(outlet_id))).totals;
+  const matchedPrior = aggregateItems(compareItems.filter(({ outlet_id }) => matchedOutlets.has(outlet_id))).totals;
   const rankedProducts = rankProducts(current.products);
   const rankedVariantProducts = rankProducts(currentVariantDetail.products);
   const tableProducts = productViewMode === "variant" ? rankedVariantProducts : rankedProducts;
@@ -753,17 +770,29 @@ export default function ProductAnalyticsPage({ store, ui, auth }) {
     .filter((item) => (recentWindowSize ? item.recent_quantity : item.quantity) < lowThreshold)
     .sort((a, b) => (recentWindowSize ? a.recent_quantity - b.recent_quantity : a.quantity - b.quantity) || a.nett_sales - b.nett_sales)
     .slice(0, 12);
-  const avgSpend = current.totals.quantity ? current.totals.nett_sales / current.totals.quantity : 0;
-  const salesChange = percentageChange(current.totals.nett_sales, comparison.totals.nett_sales);
-  const qtyChange = percentageChange(current.totals.quantity, comparison.totals.quantity);
-  const trendProducts = topProducts.slice(0, 5).map((product) => ({ key: product.key, name: product.product }));
+  const avgSpend = current.totals.quantity > 0 ? reportCurrency.format(current.totals.nett_sales / current.totals.quantity) : "—";
+  const salesChange = recordedPercentageChange(matchedCurrent.nett_sales, matchedPrior.nett_sales);
+  const qtyChange = recordedPercentageChange(matchedCurrent.quantity, matchedPrior.quantity);
+  const compareLabel = comparePeriod ? monthLabel(comparePeriod.month) + " " + comparePeriod.year : "";
+  const changeHelp = (change, currentValue, priorValue) => {
+    if (!comparePeriod) return "Current period";
+    if (change === null) return "Comparison unavailable";
+    return (change >= 0 ? "+" : "") + toPercent(change) + " vs " + compareLabel
+      + " · " + currentValue + " vs " + priorValue + " for matched outlets";
+  };
+  const latestReportMonth = Math.max(0, ...yearReports.map(({ report_month }) => report_month));
+  const latestReportIds = new Set(yearReports.filter(({ report_month }) => report_month === latestReportMonth).map(({ id }) => id));
+  const trendRanking = hasCurrentReport ? topProducts : rankProducts(aggregateItems(yearItems.filter(({ report_id }) => latestReportIds.has(report_id))).products);
+  const trendProducts = trendRanking.slice(0, 5).map((product) => ({ key: product.key, name: product.product }));
   const trendData = months.map((item) => {
     const periodReports = yearReports.filter((report) => report.report_month === item.value);
     const periodReportIds = new Set(periodReports.map((report) => report.id));
     const periodItems = yearItems.filter((row) => periodReportIds.has(row.report_id));
     const row = { label: item.label };
     trendProducts.forEach((product) => {
-      row[product.key] = periodItems.filter((sale) => productKey(sale) === product.key).reduce((sum, sale) => sum + sale.nett_sales, 0);
+      row[product.key] = periodReports.length
+        ? periodItems.filter((sale) => productKey(sale) === product.key).reduce((sum, sale) => sum + sale.nett_sales, 0)
+        : null;
     });
     return row;
   });
@@ -799,7 +828,7 @@ export default function ProductAnalyticsPage({ store, ui, auth }) {
     : [
       best ? { tone: "success", type: "Insight", finding: `${best.product} is leading sales.`, why: `${best.quantity} items sold with ${toCurrency(best.nett_sales)} net sales.`, action: "Keep it visible and protect preparation consistency.", metric: `${best.quantity} sold` } : null,
       topCategory ? { tone: "info", type: "Opportunity", finding: `${topCategory.name} is the strongest category.`, why: `${toPercent(current.totals.nett_sales ? (topCategory.nett_sales / current.totals.nett_sales) * 100 : 0)} of net sales comes from this category.`, action: "Use it for bundles, placement, or menu highlights.", metric: toCurrency(topCategory.nett_sales) } : null,
-      comparePeriod && current.totals.nett_sales ? { tone: salesChange >= 0 ? "success" : "warning", type: "Trend", finding: `Net sales ${salesChange >= 0 ? "increased" : "decreased"} ${toPercent(Math.abs(salesChange))}.`, why: `Compared with ${monthLabel(comparePeriod.month)} ${comparePeriod.year}.`, action: salesChange >= 0 ? "Repeat the products that drove the lift." : "Review top decliners and discount dependency.", metric: `${toPercent(qtyChange)} qty movement` } : null,
+      salesChange !== null ? { tone: salesChange >= 0 ? "success" : "warning", type: "Trend", finding: `Net sales ${salesChange >= 0 ? "increased" : "decreased"} ${toPercent(Math.abs(salesChange))}.`, why: `Compared with ${monthLabel(comparePeriod.month)} ${comparePeriod.year}.`, action: salesChange >= 0 ? "Repeat the products that drove the lift." : "Review top decliners and discount dependency.", metric: qtyChange === null ? "Quantity comparison unavailable" : toPercent(qtyChange) + " qty movement" } : null,
       current.totals.discount > current.totals.nett_sales * 0.12 ? { tone: "warning", type: "Warning", finding: "Discount level is elevated.", why: `${toCurrency(current.totals.discount)} discount given this period.`, action: "Compare full-price demand before repeating the promo.", metric: toCurrency(current.totals.discount) } : null,
       lowPerformers.length ? { tone: "danger", type: "Recommendation", finding: `${lowPerformers.length} low performers need review.`, why: `These items sold below the ${lowThreshold} quantity threshold.`, action: "Review visibility, naming, promotion, or removal.", metric: `${lowPerformers.length} items` } : null,
     ].filter(Boolean);
@@ -840,21 +869,28 @@ export default function ProductAnalyticsPage({ store, ui, auth }) {
       ui.notify({ title: "Missing upload details", message: "Select outlet, month, year and report file.", tone: "error" });
       return;
     }
+    if (reportMonthMismatch) {
+      ui.notify({ title: "Report month mismatch", message: "Select the month shown in the report or choose another file.", tone: "error" });
+      return;
+    }
     if (!uploadForm.parsedItems.length) {
       ui.notify({ title: "No report rows", message: "Upload a valid report file first.", tone: "error" });
       return;
     }
     try {
       setUploadSaving(true);
-      const existing = await productAnalyticsService.findReport(uploadForm.outletId, uploadForm.month, uploadForm.year);
-      if (existing) {
-        const confirmed = await ui.confirm({
-          title: "Replace existing report?",
-          message: `${monthLabel(uploadForm.month)} ${uploadForm.year} already has a product sales report for this outlet.`,
-          confirmLabel: "Replace Report",
-          danger: true,
-        });
-        if (!confirmed) return;
+      if (!uploadRequestIdRef.current) {
+        const existing = await productAnalyticsService.findReport(uploadForm.outletId, uploadForm.month, uploadForm.year);
+        if (existing) {
+          if (!canManageReports) return notifyPermissionDenied(ui, "replace product reports");
+          if (!(await ui.confirm({
+            title: "Replace existing report?",
+            message: monthLabel(uploadForm.month) + " " + uploadForm.year + " already has a product sales report for this outlet.",
+            confirmLabel: "Replace Report",
+            danger: true,
+          }))) return;
+        }
+        uploadRequestIdRef.current = { requestId: crypto.randomUUID(), existingReportId: existing?.id ?? null };
       }
       const report = await productAnalyticsService.replaceReport({
         outletId: uploadForm.outletId,
@@ -862,8 +898,7 @@ export default function ProductAnalyticsPage({ store, ui, auth }) {
         year: Number(uploadForm.year),
         fileName: uploadForm.file.name,
         items: uploadForm.parsedItems,
-        existingReportId: existing?.id ?? null,
-        requestId: uploadRequestIdRef.current || (uploadRequestIdRef.current = crypto.randomUUID()),
+        ...uploadRequestIdRef.current,
         metadata: { ...uploadForm.reportMetadata, column_mapping: uploadForm.columnMapping, row_count: uploadForm.parsedItems.length },
       });
       let refreshError = null;
@@ -907,7 +942,7 @@ export default function ProductAnalyticsPage({ store, ui, auth }) {
   }
 
   function exportCurrent() {
-    if (!analyticsReady) return;
+    if (!analyticsReady || !hasCurrentReport) return;
     if (!canExportReport) return notifyPermissionDenied(ui, "export product analytics");
     downloadCsv(`product-analytics-${monthLabel(month)}-${year}.csv`, [
       ["Product", "Variant", "Category", "Quantity", "Net Sales", "Contribution"],
@@ -937,7 +972,7 @@ export default function ProductAnalyticsPage({ store, ui, auth }) {
         actions={
           <div className="flex flex-wrap gap-2">
             <button className="btn-secondary" type="button" onClick={() => setHistoryOpen(true)}><History size={16} /> Upload History</button>
-            {canExportReport ? <button className="btn-secondary" type="button" disabled={!analyticsReady} onClick={exportCurrent}><Download size={16} /> Export</button> : null}
+            {canExportReport ? <button className="btn-secondary" type="button" disabled={!analyticsReady || !hasCurrentReport} onClick={exportCurrent}><Download size={16} /> Export</button> : null}
             {canUpload ? <button className="btn-primary" type="button" onClick={openUploadModal}><Upload size={16} /> Upload Report</button> : <Badge tone="neutral">Read-only access</Badge>}
           </div>
         }
@@ -977,23 +1012,30 @@ export default function ProductAnalyticsPage({ store, ui, auth }) {
           {analyticsError ? <button className="btn-secondary mt-3" type="button" onClick={() => window.location.reload()}>Reload</button> : null}
         </div>
       ) : <>
-      {!currentItems.length ? (
+      {!hasCurrentReport ? (
         <div className="card border-dashed p-8 text-center">
           <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-primary/10 text-primary"><FileSpreadsheet size={22} /></div>
-          <h2 className="mt-3 text-lg font-bold text-text-primary">No product sales report uploaded yet.</h2>
+          <h2 className="mt-3 text-lg font-bold text-text-primary">No completed product sales report for this period.</h2>
           <p className="mt-1 text-sm text-text-secondary">Use the Upload Report button above to import POS sales data.</p>
         </div>
       ) : null}
 
+      <div className="text-sm text-text-secondary">
+        {currentOutlets.size}/{outletIds.length} outlets reported for {monthLabel(month)} {year}.
+        {comparePeriod ? " " + priorOutlets.size + "/" + outletIds.length + " reported for " + compareLabel
+          + " · " + matchedOutlets.size + "/" + outletIds.length + " outlets matched." : ""}
+      </div>
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <MetricCard variant="compact" label="Total Net Sales" value={toCurrency(current.totals.nett_sales)} helper={comparePeriod ? `${salesChange >= 0 ? "+" : ""}${toPercent(salesChange)} vs compare month` : "Current period"} icon={BarChart3} />
-        <MetricCard variant="compact" label="Total Quantity Sold" value={current.totals.quantity.toLocaleString()} helper={comparePeriod ? `${qtyChange >= 0 ? "+" : ""}${toPercent(qtyChange)} quantity movement` : "Items sold"} icon={ArrowUpDown} />
-        <MetricCard variant="compact" label="Average Spend / Item" value={toCurrency(avgSpend)} helper="Net sales divided by quantity" icon={PieChart} />
+        <MetricCard variant="compact" label="Total Net Sales" value={hasCurrentReport ? reportCurrency.format(current.totals.nett_sales) : "—"}
+          helper={changeHelp(salesChange, reportCurrency.format(matchedCurrent.nett_sales), reportCurrency.format(matchedPrior.nett_sales))} icon={BarChart3} />
+        <MetricCard variant="compact" label="Total Quantity Sold" value={hasCurrentReport ? current.totals.quantity.toLocaleString() : "—"}
+          helper={changeHelp(qtyChange, matchedCurrent.quantity.toLocaleString(), matchedPrior.quantity.toLocaleString())} icon={ArrowUpDown} />
+        <MetricCard variant="compact" label="Average Spend / Item" value={avgSpend} helper="Net sales divided by quantity" icon={PieChart} />
         <MetricCard variant="compact" label="Best Selling Product" value={<KpiNameValue value={best?.product} />} helper={best ? `${best.quantity} sold` : "No product data"} icon={Sparkles} valueClassName="text-base" />
         <MetricCard variant="compact" label="Lowest Performer" value={<KpiNameValue value={lowest?.product} />} helper={lowest ? `${lowest.quantity} sold · ${toCurrency(lowest.nett_sales)}` : "No product data"} icon={Clock} valueClassName="text-base" />
-        <MetricCard variant="compact" label="Discount Given" value={toCurrency(current.totals.discount)} helper="Total discount in report" icon={Download} />
+        <MetricCard variant="compact" label="Discount Given" value={hasCurrentReport ? reportCurrency.format(current.totals.discount) : "—"} helper="Total discount in report" icon={Download} />
         <MetricCard variant="compact" label="Top Category" value={<KpiNameValue value={topCategory?.name} />} helper={topCategory ? toCurrency(topCategory.nett_sales) : "No category data"} icon={PieChart} valueClassName="text-base" />
-        <MetricCard variant="compact" label="Menu Items Sold" value={current.products.length.toLocaleString()} helper="Unique products after variant grouping" icon={FileSpreadsheet} />
+        <MetricCard variant="compact" label="Menu Items Sold" value={hasCurrentReport ? current.products.length.toLocaleString() : "—"} helper="Unique products after variant grouping" icon={FileSpreadsheet} />
       </div>
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(360px,0.9fr)]">
@@ -1101,14 +1143,15 @@ export default function ProductAnalyticsPage({ store, ui, auth }) {
             getRowKey={(row) => row.key}
           />
         </Card>
-        <Card title="Monthly Trend" description="Top product net sales trend across uploaded months.">
+        <Card title="Monthly Trend" description={hasCurrentReport ? "Top product net sales across completed report months." : "Top products from the latest completed month in the selected year."}>
           <div className="p-4">
-            {hasTrendHistory ? (
+            {hasTrendHistory && trendProducts.length > 0 ? (
               <TrendChart
+                preserveGaps
                 labels={trendData.map((row) => row.label)}
                 series={trendProducts.map((product, index) => ({
                   name: product.name,
-                  data: trendData.map((row) => row[product.key] ?? 0),
+                  data: trendData.map((row) => row[product.key]),
                   stroke: ["#10B981", "#3B82F6", "#F59E0B", "#F43F5E", "#8B5CF6"][index],
                   area: index === 0,
                   format: toCurrency,
@@ -1275,7 +1318,7 @@ export default function ProductAnalyticsPage({ store, ui, auth }) {
           description="Upload monthly POS product sales report in CSV or XLSX format."
           size="lg"
           onClose={() => setUploadModal(false)}
-          footer={<><button className="btn-secondary" type="button" disabled={uploadSaving} onClick={() => setUploadModal(false)}>Cancel</button><button className="btn-primary" type="button" disabled={uploadSaving} onClick={submitUpload}>{uploadSaving ? "Uploading..." : "Upload Report"}</button></>}
+          footer={<><button className="btn-secondary" type="button" disabled={uploadSaving} onClick={() => setUploadModal(false)}>Cancel</button><button className="btn-primary" type="button" disabled={uploadSaving || reportMonthMismatch || !uploadForm.parsedItems.length} onClick={submitUpload}>{uploadSaving ? "Uploading..." : "Upload Report"}</button></>}
         >
           <div className="grid gap-4 md:grid-cols-3">
             <SelectField label="Outlet" value={uploadForm.outletId} searchable options={activeOutlets.map((outlet) => ({ value: outlet.id, label: outlet.name }))} onChange={(value) => { uploadRequestIdRef.current = null; setUploadForm((currentForm) => ({ ...currentForm, outletId: value })); }} required />
@@ -1295,6 +1338,12 @@ export default function ProductAnalyticsPage({ store, ui, auth }) {
               </div>
             ) : null}
           </div>
+          {reportMonthMismatch ? (
+            <p role="alert" className="mt-4 rounded-xl border border-border p-3 text-sm">
+              The report date range ({uploadForm.reportMetadata.report_date_range}) falls outside the selected month.
+              Select the correct month or choose another file.
+            </p>
+          ) : null}
           {uploadForm.parseError ? (
             <div className="mt-4 whitespace-pre-line rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-700">
               {uploadForm.parseError}
@@ -1345,7 +1394,7 @@ export default function ProductAnalyticsPage({ store, ui, auth }) {
               { key: "actions", header: "Actions", align: "right", render: (row) => (
                 <div className="flex justify-end gap-2">
                   <button className="btn-secondary h-8 text-xs" type="button" onClick={() => { setOutletId(row.outlet_id); setMonth(row.report_month); setYear(row.report_year); setHistoryOpen(false); }}>View</button>
-                  {canManageReports ? <button className="btn-secondary h-8 text-xs" type="button" onClick={() => {
+                  {canUpload && canManageReports ? <button className="btn-secondary h-8 text-xs" type="button" onClick={() => {
                     uploadRequestIdRef.current = null;
                     setUploadForm({ outletId: row.outlet_id, month: row.report_month, year: row.report_year, file: null, parsedItems: [], columnMapping: null, reportMetadata: {}, parseError: "" });
                     setHistoryOpen(false);

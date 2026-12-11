@@ -1,6 +1,5 @@
 import {mapProductItem as mapItem} from '../../supabase/functions/_shared/productAnalyticsModel.js';
 import { supabase } from "../lib/supabase";
-import { auditLogService } from "./auditLogService";
 import { throwSupabaseError } from "./supabaseError";
 import { readCompleteInventoryRows } from "./inventoryCompleteRead.js";
 
@@ -17,7 +16,7 @@ function mapReport(row) {
     file_name: row.file_name,
     uploaded_by: row.uploaded_by,
     uploaded_at: row.uploaded_at,
-    status: row.status ?? "completed",
+    status: row.status,
     total_net_sales: Number(row.total_net_sales ?? 0),
     total_quantity: Number(row.total_quantity ?? 0),
     total_discount: Number(row.total_discount ?? 0),
@@ -110,21 +109,16 @@ export const productAnalyticsService = {
 
   async replaceReport({ outletId, month, year, fileName, items, existingReportId = null, metadata = {}, requestId: suppliedRequestId }) {
     const requestId = lifecycleRequestId(suppliedRequestId);
-    const totals = items.reduce((sum, item) => ({
-      quantity: sum.quantity + Number(item.quantity || 0),
-      netSales: sum.netSales + Number(item.nett_sales || 0),
-      discount: sum.discount + Number(item.discount || 0),
-    }), { quantity: 0, netSales: 0, discount: 0 });
     const rows = items.map((item) => ({
       category_name: item.category_name,
       product_name: item.product_name,
       variant_name: item.variant_name || null,
-      quantity: Number(item.quantity || 0),
+      quantity: item.quantity,
       gross_sales: Number(item.gross_sales || 0),
       discount: Number(item.discount || 0),
       sst: Number(item.sst || 0),
       service_charge: Number(item.service_charge || 0),
-      nett_sales: Number(item.nett_sales || 0),
+      nett_sales: item.nett_sales,
     }));
     const operation = existingReportId ? "replace" : "new";
     const { data, error } = await supabase.rpc("product_analytics_save_report", {
@@ -135,9 +129,7 @@ export const productAnalyticsService = {
         report_month: month,
         report_year: year,
         file_name: fileName,
-        total_net_sales: totals.netSales,
-        total_quantity: totals.quantity,
-        total_discount: totals.discount,
+        ...(existingReportId ? { existing_report_id: existingReportId } : {}),
         raw_metadata: metadata,
       },
       p_items: rows,
@@ -145,32 +137,12 @@ export const productAnalyticsService = {
     throwSupabaseError("product_analytics.save_report", error);
     const report = data?.report ?? data;
 
-    await auditLogService.createAuditLog({
-      action: existingReportId ? "product_sales_report_replaced" : "product_sales_report_uploaded",
-      module: "product_analytics",
-      target: fileName,
-      outlet: outletId,
-      description: existingReportId ? "Product sales report replaced." : "Product sales report uploaded.",
-      after: { outlet_id: outletId, report_month: month, report_year: year, rows: rows.length, total_net_sales: totals.netSales, request_id: requestId },
-    }).catch(() => {});
-
     return mapReport(report);
   },
 
   async deleteReport(report) {
-    const { error } = await supabase
-      .from("product_sales_reports")
-      .delete()
-      .eq("id", report.id);
-    throwSupabaseError("product_sales_reports.delete", error);
-    await auditLogService.createAuditLog({
-      action: "product_sales_report_deleted",
-      module: "product_analytics",
-      target: report.file_name,
-      outlet: report.outlet_id,
-      description: "Product sales report deleted.",
-      before: report,
-    }).catch(() => {});
-    return true;
+    const { data, error } = await supabase.rpc("product_analytics_delete_report", { p_report_id: report.id });
+    throwSupabaseError("product_analytics.delete_report", error);
+    return data;
   },
 };

@@ -111,7 +111,8 @@ export async function readTabularFile(file, {maxRows=TABULAR_LIMITS.rows}={}) {
  return data;
 }
 export function safeCsvCell(value) {
- let text=String(value??'');if(/^[=+@\-\t\r]/.test(text))text="'"+text;
+ let text = String(value ?? '');
+ if (typeof value !== 'number' && /^(?:[\t\r\n]|[\s\uFEFF]*[=+@\-＝＋＠－])/.test(text)) text = "'" + text;
  return '"'+text.replace(/"/g,'""')+'"';
 }
 export function downloadCsv(filename,matrix) {
