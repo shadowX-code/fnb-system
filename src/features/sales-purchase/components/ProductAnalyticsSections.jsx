@@ -144,8 +144,9 @@ export function ProductPerformanceMatrix({ products }) {
                 {matrixQuadrants.map(({ tone, units, sales, color }, index) => (
                   <div key={tone} className="@container overflow-hidden"
                     style={{ backgroundColor: "color-mix(in srgb, " + color + " 9%, var(--theme-surface))" }}>
-                    <div className={"hidden h-full flex-col px-1.5 py-1 text-[10px] leading-tight font-medium text-text-secondary @min-[3.5rem]:flex "
-                      + (index % 2 === 0 ? "items-start" : "items-end") + (index >= 2 ? " justify-end" : "")}>
+                    <div className={"hidden h-full flex-col whitespace-nowrap px-1.5 py-1 text-[10px] leading-tight font-medium text-text-secondary "
+                      + (index === 2 ? "@min-[6rem]:flex " : "@min-[4.25rem]:flex ")
+                      + (index % 2 === 0 ? "items-start" : "items-end") + (index === 3 ? " justify-end" : "")}>
                       <span>{sales}</span>
                       <span>{units}</span>
                     </div>
