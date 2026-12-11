@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({ reports: [], items: [], ranges: [], mode: "complete", pending: null }));
@@ -195,6 +195,49 @@ describe("Complete Product Analytics consumers", () => {
     expect(plot.querySelector('[data-matrix-threshold="sales"]').style.top).toBe(point.style.top);
     fireEvent.click(point);
     expect(screen.getByText("Higher units · Higher net sales")).toBeTruthy();
+  });
+
+  it("keeps the matrix preview separate from the pinned inspector", () => {
+    render(<ProductPerformanceMatrix products={[
+      { key: "a", product: "First meal", category: "Meals", quantity: 12, nett_sales: 90 },
+      { key: "b", product: "Second meal", category: "Meals", quantity: 5, nett_sales: 35 },
+    ]} />);
+    const first = screen.getByRole("button", { name: "Inspect First meal" });
+    const second = screen.getByRole("button", { name: "Inspect Second meal" });
+    const inspector = screen.getByRole("button", { name: "Inspect matrix product" });
+
+    fireEvent.pointerEnter(first);
+    expect(screen.getByRole("tooltip").textContent).toMatch(/First meal.*12.*90\.00/);
+    expect(first.getAttribute("aria-pressed")).toBe("false");
+    expect(inspector.textContent).toBe("Select a product");
+    fireEvent.click(first);
+    expect(first.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.pointerLeave(first);
+
+    fireEvent.pointerEnter(second);
+    expect(screen.getByRole("tooltip").textContent).toMatch(/Second meal.*5.*35\.00/);
+    expect(inspector.textContent).toBe("First meal");
+    fireEvent.pointerLeave(second);
+
+    const matches = second.matches.bind(second);
+    const keyboardFocus = vi.spyOn(second, "matches").mockImplementation((selector) => selector === ":focus-visible" || matches(selector));
+    act(() => second.focus());
+    keyboardFocus.mockRestore();
+    expect(second.getAttribute("aria-describedby")).toBe(screen.getByRole("tooltip").id);
+    expect(inspector.textContent).toBe("First meal");
+    fireEvent.keyDown(second, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(inspector.textContent).toBe("First meal");
+
+    act(() => second.blur());
+    const touchOver = new Event("pointerover", { bubbles: true });
+    Object.defineProperty(touchOver, "pointerType", { value: "touch" });
+    fireEvent(second, touchOver);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.click(second);
+    expect(second.getAttribute("aria-pressed")).toBe("true");
+    expect(first.getAttribute("aria-pressed")).toBe("false");
+    expect(inspector.textContent).toBe("Second meal");
   });
 
   it("flags invalid numbers and mismatched months before saving while accepting explicit zeros", async () => {
