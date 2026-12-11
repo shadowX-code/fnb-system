@@ -1,16 +1,19 @@
 import { useEffect, useId, useState } from "react";
-import { AdminChartFloatingTooltip, AdminChartTooltipContent } from "../../../components/ui/AdminChart.jsx";
+import { adminChartScale, AdminChartFloatingTooltip, AdminChartTooltipContent } from "../../../components/ui/AdminChart.jsx";
 import Badge from "../../../components/ui/Badge.jsx";
 import Card from "../../../components/ui/Card.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
 import { productMatrixBand, productMatrixThresholds, reportCurrency } from "../utils/productAnalyticsPresentation.js";
 
-const pointColors = {
-  success: "bg-emerald-600",
-  info: "bg-blue-600",
-  warning: "bg-amber-600",
-  neutral: "bg-slate-500",
-};
+const matrixQuadrants = [
+  { tone: "info", units: "Lower units", sales: "Higher sales", color: "var(--chart-azure)" },
+  { tone: "success", units: "Higher units", sales: "Higher sales", color: "var(--chart-emerald)" },
+  { tone: "neutral", units: "Lower units", sales: "Lower sales", color: "var(--chart-slate)" },
+  { tone: "warning", units: "Higher units", sales: "Lower sales", color: "#b96908" },
+];
+const matrixPointColors = Object.fromEntries(matrixQuadrants.map(({ tone, color }) => [tone, color]));
+const matrixTick = new Intl.NumberFormat("en-MY", { notation: "compact", maximumSignificantDigits: 4 });
+const matrixUnits = new Intl.NumberFormat("en-MY", { maximumFractionDigits: 2 });
 
 function CategoryBar({ name, amount, max }) {
   return (
@@ -57,12 +60,15 @@ export function TopCategories({ categories }) {
   );
 }
 
-function axis(values, padding, invert = false) {
-  const min = Math.min(0, ...values);
-  const max = Math.max(1, ...values);
-  return (value) => {
-    const position = padding + (value - min) / (max - min) * (100 - 2 * padding);
-    return (invert ? 100 - position : position) + "%";
+function matrixAxis(values, threshold, intervals, invert = false) {
+  const extent = [...values, threshold];
+  const { min, max, ticks } = adminChartScale(extent, intervals, { includeZero: false });
+  return {
+    ticks,
+    position(value) {
+      const fraction = (value - min) / (max - min);
+      return (invert ? 1 - fraction : fraction) * 100 + "%";
+    },
   };
 }
 
@@ -88,8 +94,13 @@ export function ProductPerformanceMatrix({ products }) {
   const tooltipOpen = Boolean(previewProduct);
   const thresholds = productMatrixThresholds(products);
   const pinnedBand = pinned ? productMatrixBand(pinned, thresholds) : null;
-  const x = axis(products.map(({ quantity }) => quantity), 5);
-  const y = axis(products.map(({ nett_sales }) => nett_sales), 7, true);
+  const { position: x, ticks: unitTicks } = matrixAxis(visible.map(({ quantity }) => quantity), thresholds.units, 4);
+  const { position: y, ticks: salesTicks } = matrixAxis(visible.map(({ nett_sales }) => nett_sales), thresholds.sales, 5, true);
+  const unitDivider = x(thresholds.units);
+  const salesDivider = y(thresholds.sales);
+  const maxSales = Math.max(0, ...products.map(({ nett_sales }) => nett_sales));
+  const thresholdUnits = matrixUnits.format(thresholds.units);
+  const thresholdSales = reportCurrency.format(thresholds.sales);
 
   useEffect(() => {
     if (!tooltipOpen) return undefined;
@@ -114,20 +125,50 @@ export function ProductPerformanceMatrix({ products }) {
             ...categories.map((value) => ({ value, label: value })),
           ]} onChange={(value) => { setCategory(value); setPinnedKey(""); setHoverPoint(null); setFocusPoint(null); }} className="w-full max-w-xs" />
           <p className="type-caption max-w-md text-text-secondary" id={headingId}>
-            Average thresholds: {thresholds.units.toLocaleString(undefined, { maximumFractionDigits: 2 })} units and {reportCurrency.format(thresholds.sales)} net sales.
+            Dividers mark overall averages of {thresholdUnits} units and {thresholdSales} net sales. Bubble size shows net sales.
             {visible.length > plotted.length ? " Showing the first 100 by net sales." : ""}
           </p>
         </div>
         <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_14rem]">
           <div className="min-w-0">
-            <p className="mb-1 type-caption font-medium text-text-secondary">↑ Net sales</p>
-            <div className="relative h-64 rounded-lg border border-border bg-[var(--theme-surface-nested)] sm:h-72"
+            <p className="mb-2 type-caption font-medium text-text-secondary">Net sales (RM)</p>
+            <div className="relative ml-11 mr-4 h-72 rounded-lg border border-border sm:ml-14 sm:h-80"
               role="group" aria-label="Product scatter plot" aria-describedby={headingId}>
-              <div data-matrix-threshold="units" className="pointer-events-none absolute inset-y-0 border-l border-dashed border-text-muted" style={{ left: x(thresholds.units) }} />
-              <div data-matrix-threshold="sales" className="pointer-events-none absolute inset-x-0 border-t border-dashed border-text-muted" style={{ top: y(thresholds.sales) }} />
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 grid overflow-hidden rounded-[inherit]"
+                style={{ gridTemplateColumns: unitDivider + " minmax(0, 1fr)", gridTemplateRows: salesDivider + " minmax(0, 1fr)" }}>
+                {matrixQuadrants.map(({ tone, units, sales, color }, index) => (
+                  <div key={tone} className="@container overflow-hidden"
+                    style={{ backgroundColor: "color-mix(in srgb, " + color + " 9%, var(--theme-surface))" }}>
+                    <div className={"hidden flex-col px-1.5 py-1 text-[10px] leading-tight font-medium text-text-secondary @min-[3.5rem]:flex " + (index % 2 === 0 ? "items-start" : "items-end")}>
+                      <span>{sales}</span>
+                      <span>{units}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 type-caption tabular-nums text-text-secondary">
+                {salesTicks.map((tick) => (
+                  <div key={tick} className="absolute inset-x-0 border-t border-border/60" style={{ top: y(tick) }}>
+                    <span className="absolute right-full mr-2 -translate-y-1/2 whitespace-nowrap">{matrixTick.format(tick)}</span>
+                  </div>
+                ))}
+                {unitTicks.map((tick) => (
+                  <div key={tick} className="absolute inset-y-0 border-l border-border/60" style={{ left: x(tick) }}>
+                    <span className="absolute top-full mt-1.5 -translate-x-1/2 whitespace-nowrap">{matrixTick.format(tick)}</span>
+                  </div>
+                ))}
+              </div>
+              <div data-matrix-threshold="units" className="pointer-events-none absolute inset-y-0 border-l border-dashed border-text-secondary/70" style={{ left: unitDivider }} />
+              <div data-matrix-threshold="sales" className="pointer-events-none absolute inset-x-0 border-t border-dashed border-text-secondary/70" style={{ top: salesDivider }}>
+                <span className="absolute right-1 -translate-y-1/2 whitespace-nowrap rounded border border-border bg-[var(--theme-surface)] px-1.5 type-caption font-medium tabular-nums text-text-secondary">
+                  Avg {thresholdSales}
+                </span>
+              </div>
               {plotted.map((product) => {
                 const band = productMatrixBand(product, thresholds);
                 const selected = product.key === pinnedKey;
+                // The visible area scales with positive sales, with a minimum mark for zero and returns.
+                const diameter = Math.max(8, 24 * Math.sqrt(Math.max(0, product.nett_sales) / (maxSales || 1)));
                 return (
                   <button key={product.key} type="button" aria-label={"Inspect " + product.product} aria-pressed={selected}
                     className={"absolute h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary " + (selected ? "z-10" : "")}
@@ -142,7 +183,8 @@ export function ProductPerformanceMatrix({ products }) {
                     }}
                     onBlur={() => setFocusPoint(null)}
                     onClick={() => setPinnedKey(product.key)}>
-                    <span aria-hidden="true" className={"mx-auto block rounded-full ring-2 ring-white " + pointColors[band.tone] + (selected ? " h-4 w-4" : " h-3 w-3")} />
+                    <span aria-hidden="true" className={"mx-auto block rounded-full ring-1 " + (selected ? "ring-2 ring-text" : "ring-[var(--theme-surface)]")}
+                      style={{ width: diameter, height: diameter, backgroundColor: matrixPointColors[band.tone] }} />
                   </button>
                 );
               })}
@@ -155,7 +197,21 @@ export function ProductPerformanceMatrix({ products }) {
                 </AdminChartFloatingTooltip>
               ) : null}
             </div>
-            <p className="mt-1 text-right type-caption font-medium text-text-secondary">Units sold →</p>
+            <div className="relative mt-6 ml-11 mr-4 min-h-6 type-caption font-medium text-text-secondary sm:ml-14">
+              <span className="absolute -translate-x-1/2 whitespace-nowrap rounded border border-border bg-[var(--theme-surface)] px-1.5 tabular-nums"
+                style={{ left: "clamp(3rem, " + unitDivider + ", calc(100% - 3rem))" }}>
+                Avg {thresholdUnits} units
+              </span>
+              <span className="block pt-6 text-right">Units sold</span>
+            </div>
+            <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 type-caption text-text-secondary" aria-label="Matrix quadrants">
+              {matrixQuadrants.map(({ tone, units, sales, color }) => (
+                <li key={tone} className="flex items-center gap-1.5">
+                  <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+                  {units} · {sales}
+                </li>
+              ))}
+            </ul>
           </div>
           <div className="min-w-0 space-y-2 rounded-lg border border-border p-3 text-sm">
             <SelectField label="Inspect matrix product" value={pinned?.key ?? ""} searchable options={[
