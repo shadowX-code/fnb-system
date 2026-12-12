@@ -10,3 +10,11 @@ export function employeeHeadcount(rows){
  const active=count('active'),resigned=count('resigned'),terminated=count('terminated');
  return {total:unique.length,active,inactive:resigned+terminated,resigned,terminated,other:unique.length-active-resigned-terminated};
 }
+
+export const employmentTypeOptions = [
+  { value: "probation", label: "Probation" },
+  { value: "full_time", label: "Full-Time" },
+  { value: "part_time", label: "Part-Time" },
+  { value: "intern", label: "Intern" },
+  { value: "contract", label: "Contract" },
+];

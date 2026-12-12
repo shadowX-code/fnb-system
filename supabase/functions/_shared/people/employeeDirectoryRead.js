@@ -1,5 +1,5 @@
 import {readContract,uuid,pick} from '../assistant/readContract.js';
-import {employeeDirectoryArguments,employeeDirectoryFields,readEmployeeDirectory} from './employeeDirectory.js';
+import {employeeDirectoryArguments,employeeDirectoryFields,employmentTypeOptions,readEmployeeDirectory} from './employeeDirectory.js';
 import {AssistantError} from '../assistantError.js';
 import {normalizedEntity} from '../assistant/entityResolution.js';
 
@@ -27,13 +27,48 @@ async function readDirectory(caller,args,signal){
  if(args.employee_id&&args.employee_id!==employee.id)throw new AssistantError('entity_ambiguous',409);
  return authorizedDirectoryData(caller,{...args,query:'',employee_id:employee.id},signal);
 }
+const directoryTypes=employmentTypeOptions.map(option=>option.value);
+function directoryFilters(input){
+ if(!input||typeof input!=='object'||Array.isArray(input))return input;
+ const args={mode:'summary',employee_id:null,status:'all',legal_entity_id:null,workplace:null,query:'',page:1,outlet_id:null,employment_type:null,...input};
+ if(typeof args.employment_type==='string'){
+  args.employment_type=args.employment_type.trim().toLowerCase().replace(/[\s-]+/g,'_');
+ }
+ return args;
+}
+
+function directoryProjection(data,args){
+ const {summary,employment_types:types,total_count:total}=data;
+ const validCount=value=>Number.isSafeInteger(value)&&value>=0;
+ if(!validCount(total)||summary?.total!==total||data.aggregate_complete!==true)
+  throw new AssistantError('business_read_unavailable',503);
+ // A legacy nonempty headcount can stand alone. It cannot verify a type filter or a zero.
+ if(data.schema_version!==1||args.employment_type!==null||total===0){
+  if(!types||typeof types!=='object'||Array.isArray(types)||
+    Object.entries(types).some(([type,count])=>!directoryTypes.includes(type)||!validCount(count)||
+      (args.employment_type!==null&&type!==args.employment_type))||
+    Object.values(types).reduce((sum,n)=>sum+n,0)!==total||
+    ![summary.active,summary.inactive,summary.resigned,summary.terminated,summary.other].every(validCount)||
+    summary.active+summary.inactive+summary.other!==total||summary.resigned+summary.terminated!==summary.inactive||
+    (args.status!=='all'&&summary[args.status]!==total))
+   throw new AssistantError('business_read_unavailable',503);
+ }
+ return {
+  employment_types:types,summary:pick(summary,['total','active','inactive','resigned','terminated','other']),
+  rows:data.rows.map(row=>pick(row,employeeDirectoryFields)),total_count:total,page:data.page,page_size:data.page_size,
+  truncated:data.has_more,source_as_of:data.as_of,source_version:data.schema_version,aggregate_complete:data.aggregate_complete,
+  status_definition:data.status_definition,
+  type_definition:'Current Employment Type is a single recorded classification. Probation is its own category. Hours, work schedule and confirmation dates cannot be inferred from type or status.',
+ };
+}
+
 export const employeeDirectoryRead=readContract({
  id:'read_employee_directory',populationSummary:true,populationFilters:['workplace','employment_type','legal_entity_id','employee_id'],
  populationArguments(a,text){
   if(/\b(?:named|called|employee code|name contains|list|show me who)\b|["“”]/iu.test(text))return;
   return {mode:'summary',page:1,query:'',status:statusTerm.test(text)?a.status||'all':'all'};
  },
- policyGroup:'employees',version:2,normalizeArguments:a=>a&&typeof a==='object'&&!Array.isArray(a)?{mode:'summary',employee_id:null,status:'all',legal_entity_id:null,workplace:null,query:'',page:1,outlet_id:null,employment_type:null,...a}:a,module_id:'employees',label:'Employee headcount and directory',permission:'employees.view',
+ policyGroup:'employees',version:2,normalizeArguments:directoryFilters,module_id:'employees',label:'Employee headcount and directory',permission:'employees.view',
  source:'/people/employees',scope:'Current human RLS-visible Employees; optional company/workplace/status/name filters; unique employee IDs, not assignment rows',
  discoveryPhrases:['HR Employees','Employee headcount','Employees scope','Employee directory'],
  pageableModes:['list'],
@@ -51,7 +86,7 @@ export const employeeDirectoryRead=readContract({
    ?{...args,status:'all'}:args;
  },
  description:'Use summary for unique employee headcount, status and employment-type breakdowns; no employee ID or company ID needed. Use list to search by name/code, or detail with the exact employee name/code in query. Null filters mean all records already visible to the human. Inactive means resigned or terminated, not disabled login.',
- properties:{outlet_id:{...uuid,nullable:true,description:'Optional filter. Null means all employee rows already visible to the human. Never required for headcount.'},employment_type:{type:'string',maxLength:60,nullable:true,description:'Optional exact type filter. Null means all types; summary returns the breakdown.'},mode:{type:'string',enum:['summary','list','detail']},employee_id:{...uuid,nullable:true},status:{type:'string',enum:['all','active','inactive','resigned','terminated']},legal_entity_id:{...uuid,nullable:true},workplace:{type:'string',maxLength:120,nullable:true},query:{type:'string',maxLength:80},page:{type:'number',minimum:1,maximum:1000}},
+ properties:{outlet_id:{...uuid,nullable:true,description:'Optional filter. Null means all employee rows already visible to the human. Never required for headcount.'},employment_type:{type:'string',enum:directoryTypes,nullable:true,description:'Employment Type, independent of status. Probation is a separate category. Use null for a complete breakdown.'},mode:{type:'string',enum:['summary','list','detail']},employee_id:{...uuid,nullable:true},status:{type:'string',enum:['all','active','inactive','resigned','terminated'],description:'Employment status only. All includes former employees. Independent of Employment Type.'},legal_entity_id:{...uuid,nullable:true},workplace:{type:'string',maxLength:120,nullable:true},query:{type:'string',maxLength:80,description:'Name or employee code only. Use an empty string for counts and all other filters.'},page:{type:'number',minimum:1,maximum:1000}},
  rpc:'employee_directory_query',arguments:employeeDirectoryArguments,load:readDirectory,
  interface:{semantics:{
   entities:['employee','employment status','employment type'],time:'Current employee directory and current assignments.',
@@ -76,5 +111,5 @@ export const employeeDirectoryRead=readContract({
   }},queryKinds:['summary','count','list','search','detail','filter','group'],authority:'employee_directory_query',fields:employeeDirectoryFields,sensitive:'No contacts, auth IDs, identity documents, compensation, bank data or disciplinary records.',aggregates:'complete_filtered_scope',pagination:'20 rows per page; summary and total_count span all matching authorized records.',unavailable:'Denied detail returns no evidence; empty authorized summary is zero. Unknown employment statuses remain other.'},
  formatEvidence:e=>e.requested_scope?.mode==='summary'&&Number.isSafeInteger(e.summary?.total)?
   ['Current employee directory',...Object.entries(e.summary).filter(([,n])=>Number.isSafeInteger(n)).map(([k,n])=>k+' '+n)].join(' · '):null,
- project:d=>({employment_types:d.employment_types,summary:pick(d.summary,['total','active','inactive','resigned','terminated','other']),rows:d.rows.map(r=>pick(r,employeeDirectoryFields)),total_count:d.total_count,page:d.page,page_size:d.page_size,truncated:d.has_more,source_as_of:d.as_of,source_version:d.schema_version,aggregate_complete:d.aggregate_complete,status_definition:d.status_definition})
+ project:directoryProjection,
 });

@@ -41,10 +41,7 @@ test('closed tasks are quoted context and a new conversation reply needs no READ
   business:{resourceIndex:()=>[],turnScope:()=>({})},history:async()=>({turns}),verify:async()=>{},
   run:async({input})=>{
    assert.deepEqual(input.filter(m=>m.role==='user'),[{role:'user',content:'在吗？'}]);
-   assert.equal(input[0].role,'assistant');
-   const context=input[0].content[0].text;
-   assert.match(context,/Compare the registers/);assert.match(context,/当然可以/);
-   assert.doesNotMatch(context,/Sensitive business answer|Withheld scope/);
+   assert.equal(input.length,1);
    return '在，有什么我可以帮忙的吗？';
   }});
  assert.equal(result.reply,'在，有什么我可以帮忙的吗？');assert.equal(result.sdk_usage.read_attempts,0);
@@ -55,6 +52,7 @@ test('a failed READ cannot deliver an unsupported figure',async()=>{
   history:async()=>({turns:[]}),verify:async()=>{},
   run:async({invoke})=>{await invoke('read_factory_suppliers',{});return 'Exactly 900 suppliers.';}
  });
+ assert.equal(result.sdk_usage.failed_checks[0].code,'business_read_denied');
  assert.equal(result.sdk_usage.read_attempts,1);assert.doesNotMatch(result.reply,/900/);
 });
 
@@ -98,16 +96,16 @@ test('SDK-wrapped admission failure retains its cause and the actual rejected fi
  assert.equal(result.sdk_usage.stop_reason,'investigation_budget');
 });
 
-test('quoted entity references require retained proof, mention in the reply and current authorization',async()=>{
+test('the prior offer and scope are reauthorized without disclosing raw records',async()=>{
  const record={capability:'read_factory_suppliers',access_scope_proof:'private-proof',
   rows:[{name:'Named Supplier'},{name:'Unmentioned Supplier'}]};
- const prior={seq:1,state:'completed',prompt:'Which supplier?',reply:'Named Supplier cost 8200.',evidence:record};
+ const prior={seq:1,state:'completed',prompt:'Which supplier?',reply:'Named Supplier. 1. Check the status 2. List the others',evidence:record};
  const result=await sdkTextTurn({prompt:'That company?'},'test-key',{
-  business:{resourceIndex:()=>[],turnScope:()=>({})},history:async()=>({turns:[prior]}),
+  business:{resourceIndex:()=>[record.capability],turnScope:()=>({})},history:async()=>({turns:[prior]}),
   verify:async records=>assert.deepEqual(records,[record]),
   run:async({input})=>{
    const text=input[0].content[0].text;
-   assert.match(text,/mentioned_entities.*Named Supplier/);
+   assert.match(text,/Named Supplier.*2. List the others/);
    assert.doesNotMatch(text,/8200|Unmentioned Supplier|private-proof/);
    return 'Which detail would you like to check?';
   }});

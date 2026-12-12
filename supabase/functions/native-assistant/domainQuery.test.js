@@ -184,7 +184,15 @@ test('employee modes preserve old callers and reject unsupported filters; migrat
  assert.equal(employeeDirectoryRead.validate(a).outlet_id,null);
  assert.equal(employeeDirectoryRead.validate({mode:'summary'}).employee_id,null);
  assert.equal(employeeDirectoryRead.validate({mode:'summary'}).status,'all');
- assert.equal(employeeDirectoryRead.validate({...a,employment_type:'permanent'}).employment_type,'permanent');
+ for(const type of ['full time','Full-Time','full_time'])
+  assert.equal(employeeDirectoryRead.validate({...a,employment_type:type}).employment_type,'full_time');
+ for(const type of ['permanent','active','', 'permanent full time'])
+  assert.throws(()=>employeeDirectoryRead.validate({...a,employment_type:type}),{code:'tool_arguments_invalid'});
+ const zero={summary:{total:0,active:0,inactive:0,resigned:0,terminated:0,other:0},employment_types:{},total_count:0,aggregate_complete:true,rows:[],schema_version:2};
+ const filtered=employeeDirectoryRead.validate({...a,employment_type:'intern'});
+ assert.equal(employeeDirectoryRead.project(zero,filtered).total_count,0);
+ for(const bad of [{employment_types:null},{summary:{total:0}},{aggregate_complete:false},{employment_types:{probation:1}}])
+  assert.throws(()=>employeeDirectoryRead.project({...zero,...bad},filtered),{code:'business_read_unavailable'});
  assert.throws(()=>employeeDirectoryRead.validate({...a,include_bank:true}));
  const sql=fs.readFileSync('supabase/migrations/20261117103349_assistant_domain_query_semantics.sql','utf8');
  assert.match(sql,/security invoker/i);assert.match(sql,/current_user_can_access_outlet\(p_outlet_id\)/);assert.match(sql,/crew_resolve_employee_outlet\(e.id\)=p_outlet_id/);

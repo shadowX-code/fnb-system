@@ -94,6 +94,10 @@ function source({scope=true,brand=true,snapshot,assetRows=assets,outletRows=outl
     outlet:{id:args.p_outlet_id,scope:args.p_outlet_id?'outlet':'all',outlet_count:1},
    }};
    if(name==='marketing_context'||name==='marketing_brand_context')result={data:{actor_employee_id:id,organizations:[{id,name:'Fixture Organization'}],brands:[{id,name:'Fixture Brand',organization_id:id}]}};
+   if(name==='employee_directory_query'&&args.p_status==='active'){
+    result={data:{...employee,summary:{...employee.summary,total:4,inactive:0,resigned:0},
+     total_count:4,employment_types:{full_time:2,part_time:1,probation:1}}};
+   }
    if(name==='current_user_role_id')result={data:'owner'};
    if(name==='current_user_has_permission')result={data:true};
    if(name==='current_user_can_access_outlet')result={data:scope};

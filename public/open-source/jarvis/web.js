@@ -1,4 +1,5 @@
 /* FeedX Staging browser adaptation, 2026-11-03. GPL-3.0.
+ * 2026-12-12: Show SDK-specific response diagnostics and handle older receipts.
  * Derived from the independent pilot.js UUID/fencing and original HUD state bridge.
  * Generic text protocol only; no provider engine, credentials or network transport.
  * Complete modified source supplied under GPL-3.0 in source.zip.
@@ -260,9 +261,17 @@ function appendResponseDetails(item,message){
  if(message.outcome){const reasons={max_output_tokens:'The provider reached the reply-length safety limit.',content_filter:'The provider stopped this reply for safety.',provider_cancelled:'The provider cancelled this response.',transport_disconnected:'The voice connection was lost.',session_expired:'The session duration limit was reached.',lease_failed:'The session could not be renewed.',provider_error:'The voice provider reported an error.',session_ended:'Voice ended before this reply completed.',turn_limit:'The call reached its turn safety limit.'};note.textContent=(reasons[message.reason]||'No completed assistant reply is available.')+' Any text shown is a partial transcript. Ask again explicitly or reconnect Voice; no read is retried automatically.';details.append(note);}
  if(Number.isInteger(usage?.input_tokens)&&Number.isInteger(usage?.output_tokens)){
   const tokens=document.createElement('p');tokens.textContent=`Provider-reported tokens: ${usage.input_tokens} in / ${usage.output_tokens} out`;details.append(tokens);
-  if(Number.isFinite(context?.estimated_usd)){const cost=document.createElement('p');cost.textContent=`Estimated text cost: US$${context.estimated_usd.toFixed(6)} · uncached list rates (${context.pricing_version}); not an invoice`;details.append(cost);}
+  if(Number.isFinite(context?.estimated_usd)){const cost=document.createElement('p');cost.textContent=`Estimated text cost: US$${context.estimated_usd.toFixed(6)} · uncached list rates${context.pricing_version ? " ("+context.pricing_version+")" : ""}`;details.append(cost);}
  }
- if(context){const info=document.createElement('p');info.textContent=`Context estimate: ${context.estimated_context_tokens} / ${context.budget_tokens} tokens · ${context.recent_turns} recent turns · ${context.summarized_turns} older turns indexed (${context.version}). Original messages remain in History.`;details.append(info);
+ if(context){
+  const info=document.createElement('p');
+  if(context.text_runtime==='agents_sdk'){
+   const fields=[['recent_turns','recent turns'],['catalog_size','authorized tools'],['provider_calls','model calls'],['read_attempts','read attempts']];
+   info.textContent=['Text pilot',...fields.filter(([key])=>Number.isSafeInteger(context[key])).map(([key,label])=>context[key]+' '+(context[key]===1?label.slice(0,-1):label))].join(' · ');
+  }else if([context.estimated_context_tokens,context.budget_tokens,context.recent_turns,context.summarized_turns].every(Number.isSafeInteger)){
+   info.textContent=`Context estimate: ${context.estimated_context_tokens} / ${context.budget_tokens} tokens · ${context.recent_turns} recent turns · ${context.summarized_turns} older turns indexed${context.version?' ('+context.version+')':''}. Original messages remain in History.`;
+  }
+  if(info.textContent)details.append(info);
   for(const source of context.recall_sources||[]){const button=document.createElement('button');button.type='button';button.textContent=`History source: ${source.title} · turn ${source.seq}`;button.onclick=()=>request('history',{session_id:source.session_id});details.append(button);}
  }
  if(details.children.length>1)item.append(details);

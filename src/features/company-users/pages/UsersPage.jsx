@@ -1,4 +1,4 @@
-import {employeeHeadcount} from '../../../../supabase/functions/_shared/people/employeeDirectory.js';
+import {employeeHeadcount, employmentTypeOptions} from '../../../../supabase/functions/_shared/people/employeeDirectory.js';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BriefcaseBusiness, Cake, CreditCard, Edit3, Eye, Gift, KeyRound, MoreHorizontal, Plus, Power, Search, ShieldCheck, UserRound } from "lucide-react";
 import PageHeader from "../../../components/layout/PageHeader.jsx";
@@ -39,13 +39,6 @@ const fallbackRoleOptions = ["owner", "admin", "manager", "supervisor", "cashier
 const fallbackWorkplaceOptions = ["Hola Ipoh Bangsar", "Hola TTDI", "Hola Mont Kiara", "Hola Subang"];
 const FACTORY_WORKPLACE = "Factory";
 const MANAGEMENT_WORKPLACE = "Management";
-const employmentTypeOptions = [
-  { value: "probation", label: "Probation" },
-  { value: "full_time", label: "Full-Time" },
-  { value: "part_time", label: "Part-Time" },
-  { value: "intern", label: "Intern" },
-  { value: "contract", label: "Contract" },
-];
 
 function createEmptyUser() {
   return {
