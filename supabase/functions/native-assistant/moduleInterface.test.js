@@ -35,5 +35,6 @@ test('already-authorized workforce summary answers headcount without IDs despite
  const o=operations.find(o=>o.id==='read_workforce_distribution');o.validate({});
  const groups=Array.from({length:70},(_,i)=>({legal_entity_id:String(i),employment_status:i<50?'active':'resigned',n:1}));
  const r=o.project({total:70,groups});assert.equal(r.total,70);assert.equal(r.active,50);assert.equal(r.inactive,20);assert.equal(r.returned_count,60);assert.equal(r.truncated,true);
+ assert.throws(()=>o.project({groups:[]}),{code:'business_read_unavailable'});
  assert.throws(()=>o.project({total:71,groups}),{code:'business_read_unavailable'});
 });

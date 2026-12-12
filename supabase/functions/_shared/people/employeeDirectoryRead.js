@@ -53,8 +53,12 @@ function directoryProjection(data,args){
     (args.status!=='all'&&summary[args.status]!==total))
    throw new AssistantError('business_read_unavailable',503);
  }
+ // Counts for categories excluded by the filter are structural zeros.
+ // They cannot establish absence in the wider population.
+ const statusFields=args.status==='all'?['active','inactive','resigned','terminated','other']:
+  args.status==='inactive'?['inactive','resigned','terminated']:[args.status];
  return {
-  employment_types:types,summary:pick(summary,['total','active','inactive','resigned','terminated','other']),
+  employment_types:types,summary:pick(summary,['total',...statusFields]),
   rows:data.rows.map(row=>pick(row,employeeDirectoryFields)),total_count:total,page:data.page,page_size:data.page_size,
   truncated:data.has_more,source_as_of:data.as_of,source_version:data.schema_version,aggregate_complete:data.aggregate_complete,
   status_definition:data.status_definition,
@@ -85,8 +89,8 @@ export const employeeDirectoryRead=readContract({
   return total&&!own.some(clause=>statusTerm.test(clause))&&!clauses.some(clause=>statusQualifier.test(clause.trim()))
    ?{...args,status:'all'}:args;
  },
- description:'Use summary for unique employee headcount, status and employment-type breakdowns; no employee ID or company ID needed. Use list to search by name/code, or detail with the exact employee name/code in query. Null filters mean all records already visible to the human. Inactive means resigned or terminated, not disabled login.',
- properties:{outlet_id:{...uuid,nullable:true,description:'Optional filter. Null means all employee rows already visible to the human. Never required for headcount.'},employment_type:{type:'string',enum:directoryTypes,nullable:true,description:'Employment Type, independent of status. Probation is a separate category. Use null for a complete breakdown.'},mode:{type:'string',enum:['summary','list','detail']},employee_id:{...uuid,nullable:true},status:{type:'string',enum:['all','active','inactive','resigned','terminated'],description:'Employment status only. All includes former employees. Independent of Employment Type.'},legal_entity_id:{...uuid,nullable:true},workplace:{type:'string',maxLength:120,nullable:true},query:{type:'string',maxLength:80,description:'Name or employee code only. Use an empty string for counts and all other filters.'},page:{type:'number',minimum:1,maximum:1000}},
+ description:'Employee directory. Summary gives distinct headcount and complete Employment Type and status breakdowns. List returns a page of 20 authorized employees plus matching totals. For the entire list start at page 1 with empty query and null IDs. Only detail needs a specific employee.',
+ properties:{outlet_id:{...uuid,nullable:true,description:'Optional filter. Null means all employee rows already visible to the human. Never required for headcount.'},employment_type:{type:'string',enum:directoryTypes,nullable:true,description:'Employment Type, independent of status. Probation is a separate category. Use null for a complete breakdown.'},mode:{type:'string',enum:['summary','list','detail']},employee_id:{...uuid,nullable:true,description:'Null for list, summary or lookup by name/code. Use only for detail.'},status:{type:'string',enum:['all','active','inactive','resigned','terminated'],description:'Employment status only. All includes former employees. Independent of Employment Type.'},legal_entity_id:{...uuid,nullable:true},workplace:{type:'string',maxLength:120,nullable:true},query:{type:'string',maxLength:80,description:'Leave empty for an unfiltered list or headcount. Optional name or employee code substring for list.'},page:{type:'number',minimum:1,maximum:1000}},
  rpc:'employee_directory_query',arguments:employeeDirectoryArguments,load:readDirectory,
  interface:{semantics:{
   entities:['employee','employment status','employment type'],time:'Current employee directory and current assignments.',
@@ -110,6 +114,8 @@ export const employeeDirectoryRead=readContract({
    employment_type:{field:'employment_types',unit:'employees',definition:'Counts by recorded employment type, independent of employment status and login access.'},
   }},queryKinds:['summary','count','list','search','detail','filter','group'],authority:'employee_directory_query',fields:employeeDirectoryFields,sensitive:'No contacts, auth IDs, identity documents, compensation, bank data or disciplinary records.',aggregates:'complete_filtered_scope',pagination:'20 rows per page; summary and total_count span all matching authorized records.',unavailable:'Denied detail returns no evidence; empty authorized summary is zero. Unknown employment statuses remain other.'},
  formatEvidence:e=>e.requested_scope?.mode==='summary'&&Number.isSafeInteger(e.summary?.total)?
-  ['Current employee directory',...Object.entries(e.summary).filter(([,n])=>Number.isSafeInteger(n)).map(([k,n])=>k+' '+n)].join(' · '):null,
+  ['Current employee directory · status '+e.requested_scope.status,
+   ...Object.entries(e.summary).filter(([,n])=>Number.isSafeInteger(n)).map(([k,n])=>k+' '+n),
+   ...Object.entries(e.employment_types||{}).map(([type,count])=>'Employment Type '+type+' '+count)].join(' · '):null,
  project:directoryProjection,
 });

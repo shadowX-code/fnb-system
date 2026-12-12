@@ -191,6 +191,8 @@ test('employee modes preserve old callers and reject unsupported filters; migrat
  const zero={summary:{total:0,active:0,inactive:0,resigned:0,terminated:0,other:0},employment_types:{},total_count:0,aggregate_complete:true,rows:[],schema_version:2};
  const filtered=employeeDirectoryRead.validate({...a,employment_type:'intern'});
  assert.equal(employeeDirectoryRead.project(zero,filtered).total_count,0);
+ const activeOnly=employeeDirectoryRead.project(zero,{...filtered,status:'active'});
+ assert.deepEqual(activeOnly.summary,{total:0,active:0});
  for(const bad of [{employment_types:null},{summary:{total:0}},{aggregate_complete:false},{employment_types:{probation:1}}])
   assert.throws(()=>employeeDirectoryRead.project({...zero,...bad},filtered),{code:'business_read_unavailable'});
  assert.throws(()=>employeeDirectoryRead.validate({...a,include_bank:true}));

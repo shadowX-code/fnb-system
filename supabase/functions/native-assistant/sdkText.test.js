@@ -99,7 +99,7 @@ test('SDK-wrapped admission failure retains its cause and the actual rejected fi
 test('the prior offer and scope are reauthorized without disclosing raw records',async()=>{
  const record={capability:'read_factory_suppliers',access_scope_proof:'private-proof',
   rows:[{name:'Named Supplier'},{name:'Unmentioned Supplier'}]};
- const prior={seq:1,state:'completed',prompt:'Which supplier?',reply:'Named Supplier. 1. Check the status 2. List the others',evidence:record};
+ const prior={seq:1,state:'completed',prompt:'Which supplier?',reply:'Named Supplier 8200.\n1. Check the status\n2. List the others',evidence:record};
  const result=await sdkTextTurn({prompt:'That company?'},'test-key',{
   business:{resourceIndex:()=>[record.capability],turnScope:()=>({})},history:async()=>({turns:[prior]}),
   verify:async records=>assert.deepEqual(records,[record]),
@@ -140,4 +140,25 @@ test('a pessimistic byte estimate admits only generations that fit the existing 
   } else await assert.rejects(promise,{code:'investigation_budget'});
   assert.equal(urls.length,fits?2:1);
  }
+});
+
+test('numbered choices and eligible scope stay paired, with intervening history unable to supply old totals',async()=>{
+ const name='read_factory_suppliers';
+ const record={capability:name,access_scope_proof:'proof',requested_scope:{status:'active'}};
+ const turns=[
+  {seq:1,state:'completed',prompt:'Other task',reply:'Old choices'},
+  {seq:2,state:'completed',prompt:'Check active suppliers',reply:'Verified 812.',evidence:record},
+  {seq:3,state:'completed',prompt:'Give me options',reply:'1. Check active suppliers. 2. Include archived.',
+    context_usage:{text_runtime:'agents_sdk',read_attempts:0}},
+ ];
+ const result=await sdkTextTurn({prompt:'2'},'test-key',{
+  business:{resourceIndex:()=>[name],turnScope:()=>({})},history:async()=>({turns}),verify:async()=>{},
+  run:async({input})=>{
+   const quoted=input[0].content[0].text;
+   assert.match(quoted,/active.*2. Include archived/);
+   assert.doesNotMatch(quoted,/812|Old choices/);
+   assert.deepEqual(input.at(-1),{role:'user',content:'2'});
+   return 'Checking.';
+  }});
+ assert.equal(result.sdk_usage.recent_turns,3);
 });
