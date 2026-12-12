@@ -32,6 +32,7 @@ import { calendarRange, localInput } from "./marketingCalendar.js";
 import {
   CONTENT_TIMEZONE,
   POST_METRICS, postMetric, metricReason, preferredMetricColumns, saveMetricColumns,
+  mixedPublicationLabel, hasPendingPublication, PUBLICATION_REFRESH_MS, PUBLICATION_REFRESH_LIMIT,
   contentBounds,
   contentStatusLabel,
   preferredContentView,
@@ -101,7 +102,9 @@ const safePermalink = (value) => {
     return null;
   }
 };
-function Status({ value }) {
+function Status({ value, channels = [] }) {
+  const mixed = mixedPublicationLabel(channels);
+  if (mixed) return <span>{mixed}</span>;
   if(value==="published")return <span className="cm-muted cm-publication-receipt">Published · historical</span>;
   return (
     <Badge
@@ -162,11 +165,18 @@ function Performance({ channel, published, metricKeys = ["reach", "views", "inte
   );
 }
 function PublishDate({ row, channel }) {
-  const actual = channel ? channel.actual_at : row.actual_at;
-  const value = actual || row.scheduled_at || row.planned_at;
+  function timestamp(field) {
+    if (channel) return channel[field];
+    return row[field] || (row.channels || []).map(c => c[field]).filter(Boolean)
+      .sort((a,b) => Date.parse(b) - Date.parse(a))[0];
+  }
+  const actual = timestamp('actual_at');
+  const receipt = timestamp('receipt_confirmed_at');
+  const scheduled = (channel || row).status === 'published' ? null : (channel || row).scheduled_at || row.planned_at;
+  const value = actual || receipt || scheduled;
   return (
     <span className="cm-date">
-      <strong>{formatDate(value)}</strong>
+      <strong>{!actual && receipt ? "Receipt confirmed · " : ""}{formatDate(value)}</strong>
       <small>{formatTime(value)}</small>
     </span>
   );
@@ -189,7 +199,7 @@ function Evidence({ channel }) {
 }
 
 export default function ContentManagement(
-  { organizationId, brandId, refresh, open, command, busy, can },
+  { organizationId, brandId, refresh, publicationRefresh = 0, open, command, busy, can },
 ) {
   const auth = useAuth();
   const [view, setView] = useState(() => new URLSearchParams(window.location.search).get("status")==="draft"?"list":preferredContentView(auth.user?.id));
@@ -272,6 +282,23 @@ export default function ContentManagement(
   });
   const current = state.loadedQuerySignature === signature;
   const rows = current ? state.rows : [];
+  const pending = state.loadedPage === state.requestedPage && state.loadedPageSize === state.requestedPageSize && rows.some(hasPendingPublication);
+  useEffect(() => {
+    if (!pending) return;
+    let live = true, attempts = 0, timer;
+    async function poll() {
+      try {
+        const result = await actions.refreshNow();
+        if (live && ++attempts < PUBLICATION_REFRESH_LIMIT && result?.rows?.some(hasPendingPublication))
+          timer = setTimeout(poll, PUBLICATION_REFRESH_MS);
+      } catch { /* The paged read owns the list error. */ }
+    }
+    timer = setTimeout(poll, PUBLICATION_REFRESH_MS);
+    return () => { live = false; clearTimeout(timer); };
+  }, [pending, signature, state.requestedPage, state.requestedPageSize, actions, publicationRefresh]);
+  useEffect(() => {
+    if (publicationRefresh) actions.retry();
+  }, [publicationRefresh, actions]);
   const loading = state.loading || !current && !state.error && !bounds.error;
   const range = useMemo(() => calendarRange(anchor, mode, CONTENT_TIMEZONE), [
     anchor,
@@ -390,7 +417,7 @@ export default function ContentManagement(
       render: (row) =>
         row.heading
           ? null
-          : <div className="flex flex-col items-start gap-1"><PostLiveAvailability channels={row.variant?[row.variant]:row.channels}/><Status value={row.variant?.status || row.status} /></div>,
+          : <div className="flex flex-col items-start gap-1"><PostLiveAvailability channels={row.variant?[row.variant]:row.channels}/><Status value={row.variant?.status || row.status} channels={row.variant ? [] : row.channels} /></div>,
     },
     ...metricColumns.map(key=>({key, header:POST_METRICS.find(m=>m.key===key).label, width:"76px", headerClassName:"whitespace-nowrap", align:"right",render:row=>{
       if(row.heading)return null;
@@ -582,7 +609,7 @@ export default function ContentManagement(
                       <article className="card cm-mobile-row" key={row.key} tabIndex={0} aria-label={`View ${row.title}`} onClick={event=>{if(!event.target.closest("button, a, input"))show(row)}} onKeyDown={event=>{if(event.target===event.currentTarget&&["Enter"," "].includes(event.key)){event.preventDefault();show(row)}}}>
                         {contentCell(row)}
                         <div className="cm-mobile-meta">
-                          <PostLiveAvailability channels={row.channels}/><Status value={row.status} />
+                          <PostLiveAvailability channels={row.channels}/><Status value={row.status} channels={row.channels} />
                           <PublishDate row={row} />
                         </div>
                         <div className="cm-channels">
@@ -681,7 +708,7 @@ export default function ContentManagement(
                               </Fragment>
                             ))}
                           </small>
-                          <PostLiveAvailability channels={row.channels}/><Status value={row.status} />
+                          <PostLiveAvailability channels={row.channels}/><Status value={row.status} channels={row.channels} />
                           {row.origin === "meta"
                             ? <small>External · Meta</small>
                             : null}
