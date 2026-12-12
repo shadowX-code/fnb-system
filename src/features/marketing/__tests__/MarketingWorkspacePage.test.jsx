@@ -1,5 +1,5 @@
 import { describe,it,expect,vi,beforeEach } from 'vitest';
-import { render,screen,fireEvent,waitFor,cleanup,within } from '@testing-library/react';
+import { render,screen,fireEvent,waitFor,cleanup,within,act } from '@testing-library/react';
 import MarketingWorkspacePage from '../MarketingWorkspacePage.jsx';
 const {service,auth}=vi.hoisted(()=>({service:{metaConfiguration:vi.fn(),context:vi.fn(),read:vi.fn(),setup:vi.fn(),content:vi.fn(),detail:vi.fn(),teamAccess:vi.fn(),listing:vi.fn(),contentManagement:vi.fn(),integrations:vi.fn(),execute:vi.fn(),socialPublications:vi.fn(),observedGrowth:vi.fn(),socialPerformance:vi.fn()},auth:{user:{id:'user'},hasPermission:vi.fn(()=>true)}}));
 vi.mock('../../../auth/AuthContext.jsx',()=>({useAuth:()=>auth}));
@@ -68,14 +68,15 @@ it('waits for canonical detail and resolves both authorized channels with its te
  expect(service.execute).not.toHaveBeenCalled();expect(service.content).not.toHaveBeenCalled();
 });
 
-it.each([{id:'another-content'},{organization_id:'another-tenant'},{organization_id:null},{brand_id:'another-brand'},{revision:2},{status:'published'}])('rejects mismatched canonical publishing detail %j without an account lookup',async patch=>{
+it.each([{id:'another-content'},{organization_id:'another-tenant'},{organization_id:null},{brand_id:'another-brand'},{revision:2}])('rejects mismatched canonical publishing detail %j without an account lookup',async patch=>{
  mockScheduledList();service.detail.mockResolvedValue(savedDetail({...savedContent,...patch}));await openScheduled();
  await screen.findByText('The saved content changed or is unavailable in this Brand. Close and reopen it.');
  expect(service.integrations).not.toHaveBeenCalled();expect(service.execute).not.toHaveBeenCalled();expect(screen.queryByRole('button',{name:'Authorize external publishing'})).toBeNull();
 });
 
 it('keeps publishing approval closed when canonical detail fails',async()=>{
- mockScheduledList();service.detail.mockRejectedValue(new Error('Detail access denied'));await openScheduled();await screen.findByText('Detail access denied');
+ mockScheduledList();service.detail.mockRejectedValue(new Error('Detail access denied'));await openScheduled();await within(screen.getByRole('dialog')).findByText('Detail access denied');
+ expect(screen.getAllByText('Detail access denied')).toHaveLength(1);
  expect(service.integrations).not.toHaveBeenCalled();expect(service.execute).not.toHaveBeenCalled();
 });
 
@@ -101,7 +102,7 @@ it('uses canonical date/time controls and saves the Malaysia wall clock as a UTC
 it('editing an approved revision preserves the expected revision and performs only canonical save',async()=>{
  service.contentManagement.mockResolvedValue({rows:[{...scheduledRow,status:'approved'}],total_count:1});service.detail.mockResolvedValue(savedDetail({...savedContent,status:'approved'}));
  render(<MarketingWorkspacePage section="calendar"/>);fireEvent.click((await screen.findAllByRole('button',{name:'View Scoped publishing test',exact:true}))[0]);
- fireEvent.click(screen.getByRole('button',{name:'Edit',exact:true}));fireEvent.change(screen.getByLabelText(/Creative concept title/),{target:{value:'Revised title'}});fireEvent.click(screen.getByRole('button',{name:'Save Draft',exact:true}));
+ fireEvent.click(await screen.findByRole('button',{name:'Edit',exact:true}));fireEvent.change(screen.getByLabelText(/Creative concept title/),{target:{value:'Revised title'}});fireEvent.click(screen.getByRole('button',{name:'Save Draft',exact:true}));
  await waitFor(()=>expect(service.content).toHaveBeenCalled());expect(service.content.mock.calls[0][0]).toMatchObject({command:'save',content:{id:'content',revision:1,status:'approved'},payload:{title:'Revised title'}});expect(service.execute).not.toHaveBeenCalled();
 });
 
@@ -172,4 +173,54 @@ it.each(['queued','blocked','retry','leased','reconciling','succeeded'])('never 
 });
 it('fails closed while canonical Draft eligibility is loading or unavailable',async()=>{
  service.contentManagement.mockResolvedValue({rows:[draftContent],total_count:1,day_counts:{}});let resolve;service.detail.mockImplementationOnce(()=>new Promise(r=>{resolve=r}));await openScheduled();await screen.findByRole('dialog',{name:'Edit Post'});expect(screen.queryByRole('button',{name:'Delete Draft',exact:true})).toBeNull();resolve(savedDetail({...draftContent,lifecycle:{can_delete:false}}));await waitFor(()=>expect(service.detail).toHaveBeenCalled());expect(screen.queryByRole('button',{name:'Delete Draft',exact:true})).toBeNull();
+});
+
+
+it('reconciles the JYMT Facebook-first publication in the list and open drawer',async()=>{
+ const facebook={channel:'facebook',status:'published',job_state:'succeeded',provider_post_id:'fb1',receipt_confirmed_at:'2026-12-12T01:00:00Z'};
+ const instagram={channel:'instagram',status:'publishing',job_state:'leased'};
+ const partial={...savedContent,status:'publishing',channels:[facebook,instagram]};
+ const complete={...partial,status:'published',channels:[facebook,{...instagram,status:'published',job_state:'succeeded',actual_at:'2026-12-12T01:01:00Z'}]};
+ let latest=partial;
+ service.contentManagement.mockResolvedValueOnce({rows:[{...partial,status:'scheduled'}],total_count:1})
+   .mockImplementation(async()=>({rows:[latest],total_count:1}));
+ service.detail.mockImplementation(async()=>savedDetail(latest));
+ vi.useFakeTimers();
+ try {
+   await act(async()=>{render(<MarketingWorkspacePage section="calendar"/>)});
+   await act(async()=>{fireEvent.click(screen.getAllByRole('button',{name:'View Scoped publishing test'})[0])});
+   const drawer=within(screen.getByRole('dialog'));
+   expect(drawer.getByText('Facebook · Published / Instagram · Publishing')).toBeTruthy();
+   expect(drawer.getByText('Receipt confirmed',{selector:'dt'})).toBeTruthy();
+   expect(screen.getAllByText(/^Receipt confirmed · /).length).toBeGreaterThan(0);
+   expect(screen.getAllByText('Facebook · Published / Instagram · Publishing').length).toBeGreaterThan(1);
+   fireEvent.click(drawer.getByRole('tab',{name:'Instagram'}));
+   latest=complete;
+   await act(async()=>{await vi.advanceTimersByTimeAsync(5000)});
+   expect(drawer.getByText('Published At').nextElementSibling.textContent).toMatch(/9:01 am/i);
+   expect(screen.getAllByText('Published · historical').length).toBeGreaterThan(0);
+   expect(screen.getAllByText(/^0?9:01 am$/i).length).toBeGreaterThan(0);
+   expect(screen.queryByText(/^Receipt confirmed · /)).toBeNull();
+   expect(screen.queryByText('Facebook · Published / Instagram · Publishing')).toBeNull();
+   expect(screen.queryByRole('alert')).toBeNull();
+   const calls=[service.detail.mock.calls.length,service.contentManagement.mock.calls.length];
+   await act(async()=>{await vi.advanceTimersByTimeAsync(30000)});
+   expect([service.detail.mock.calls.length,service.contentManagement.mock.calls.length]).toEqual(calls);
+   expect(service.execute).not.toHaveBeenCalled();expect(service.content).not.toHaveBeenCalled();
+ } finally {cleanup();vi.useRealTimers()}
+});
+
+
+it('bounds list refresh while a delivery remains queued without an open drawer',async()=>{
+ const queued={...scheduledRow,channels:[{channel:'facebook',status:'scheduled',job_state:'queued'}]};
+ service.contentManagement.mockResolvedValue({rows:[queued],total_count:1});
+ vi.useFakeTimers();
+ try {
+   await act(async()=>{render(<MarketingWorkspacePage section="calendar"/>)});
+   const initial=service.contentManagement.mock.calls.length;
+   await act(async()=>{await vi.advanceTimersByTimeAsync(180000)});
+   expect(service.contentManagement.mock.calls.length-initial).toBe(24);
+   expect(service.detail).not.toHaveBeenCalled();
+   expect(service.execute).not.toHaveBeenCalled();
+ } finally {cleanup();vi.useRealTimers()}
 });

@@ -125,3 +125,19 @@ export function saveMetricColumns(userId,columns) {
 export function canDeleteContentDraft(content){
  return content?.status==='draft'&&content.lifecycle?.can_delete===true&&(content.channels||[]).every(channel=>!channel.job_state||channel.job_state==='cancelled');
 }
+
+// A queued job can be scheduled well ahead of the current session.
+export const PUBLICATION_REFRESH_MS = 5000;
+export const PUBLICATION_REFRESH_LIMIT = 24;
+export function hasPendingPublication(content) {
+  return content?.channels?.some(channel => ['queued','retry','leased','reconciling'].includes(channel.job_state));
+}
+export function publicationSnapshot(content) {
+  return JSON.stringify([content.status, (content.channels || []).map(c =>
+    [c.channel, c.status, c.job_state, c.actual_at, c.receipt_confirmed_at]).sort(([a], [b]) => a.localeCompare(b))]);
+}
+
+export function mixedPublicationLabel(channels = []) {
+  if (new Set(channels.map(c => c.status)).size < 2) return '';
+  return channels.map(c => contentStatusLabel(c.channel) + ' · ' + contentStatusLabel(c.status)).join(' / ');
+}
