@@ -20,7 +20,8 @@ import ContentManagement from './ContentManagement.jsx';
 import PostDetail from './PostDetail.jsx';
 import PublishingOperations from './PublishingOperations.jsx';
 import ContentLifecycleConfirmation from './ContentLifecycleConfirmation.jsx';
-import {canDeleteContentDraft, hasPendingPublication, publicationSnapshot, PUBLICATION_REFRESH_MS, PUBLICATION_REFRESH_LIMIT} from './contentManagement.js';
+import {canDeleteContentDraft} from './contentManagement.js';
+import useMarketingContentDetail from './hooks/useMarketingContentDetail.js';
 import { PublishAuthorization } from './MetaIntegrationPanels.jsx';
 
 const labels = { overview: 'Overview', content: 'Content Management', media: 'Media Library', calendar: 'Content Management', analytics: 'Social Analytics' };
@@ -55,7 +56,6 @@ function MarketingContentWorkspace({ section = 'overview' }) {
   const [modal, setModal] = useState(null);
   const [publicationRefresh, setPublicationRefresh] = useState(0);
   const [listError, setListError] = useState('');
-  const [detail, setDetail] = useState(null);
   const [busy, setBusy] = useState(false);
   const request = useRef(null), savingEditor=useRef(false), mutating=useRef(false);
   const lifetime = useRef(0);
@@ -66,8 +66,16 @@ function MarketingContentWorkspace({ section = 'overview' }) {
   const timezone = brand?.timezone || 'Asia/Kuala_Lumpur';
   const key = JSON.stringify([organizationId,brandId,section,page,pageSize,['calendar','media','overview','analytics'].includes(section)?0:refresh,auth.user?.id]);
   const data = read?.key === key ? read.data : null;
-  const detailKey = JSON.stringify([organizationId, brandId, modal?.content?.id, modal?.content?.revision, auth.user?.id, refresh]);
-  const currentDetail = detail?.key === detailKey ? detail : null;
+  const { detail: currentDetail, watched: watchedPublication } = useMarketingContentDetail({
+    organizationId,
+    brandId,
+    viewerId: auth.user?.id,
+    selected: modal?.content,
+    review: modal?.type === 'review',
+    enabled: can('marketing_content.view'),
+    refresh,
+    onPublicationChange: () => setPublicationRefresh(value => value + 1),
+  });
 
   useEffect(() => {
     let live = true;
@@ -104,37 +112,6 @@ function MarketingContentWorkspace({ section = 'overview' }) {
     const url = new URL(window.location.href); url.searchParams.set('marketing_org', organizationId); url.searchParams.set('marketing_brand', brandId);
     window.history.replaceState(window.history.state, '', url);
   }, [organizationId, brandId, booting, section, auth.user?.id]);
-  useEffect(() => {
-    let live = true, timer, attempts = 0;
-    const selected = modal?.content;
-    if (!selected?.id || !can('marketing_content.view')) {
-      setDetail(null);
-      return;
-    }
-    let previous = publicationSnapshot(selected);
-    async function loadDetail() {
-      try {
-        const result = await marketingService.detail(selected.id);
-        if (!live) return;
-        const content = result.content;
-        if (!content?.organization_id || content.organization_id !== organizationId || content.brand_id !== brandId || content.brand_id !== selected.brand_id || content.id !== selected.id || content.revision !== selected.revision)
-          throw new Error('The saved content changed or is unavailable in this Brand. Close and reopen it.');
-        setDetail({ ...result, key: detailKey });
-        if (modal.type === 'review') {
-          const latest = publicationSnapshot(content);
-          if (latest !== previous) setPublicationRefresh(value => value + 1);
-          previous = latest;
-          if (hasPendingPublication(content) && attempts++ < PUBLICATION_REFRESH_LIMIT)
-            timer = setTimeout(loadDetail, PUBLICATION_REFRESH_MS);
-        }
-      } catch (e) {
-        if (live) setDetail({ key: detailKey, error: e.message });
-      }
-    }
-    loadDetail();
-    return () => { live = false; clearTimeout(timer); };
-  }, [detailKey, modal?.type === 'review']);
-
   // Planner handoff opens the current canonical revision through the existing scoped detail authority.
   const linkedOpened = useRef('');
   useEffect(() => {
@@ -206,7 +183,7 @@ function MarketingContentWorkspace({ section = 'overview' }) {
       {data && section==='analytics' ? <MarketingSocialAnalytics key={`${organizationId}:${brandId}:${auth.user?.id}`} organizationId={organizationId} brandId={brandId} brands={brands} can={can} userId={auth.user?.id}/> : null}
       {data && brand && section==='media' ? <MediaLibrary key={`${organizationId}:${brandId}:${auth.user?.id}`} organizationId={organizationId} brandId={brandId} userId={auth.user?.id}/> : null}
       {brand?.is_active===false?<p className="text-sm text-text-secondary">Inactive Brand · historical records and existing schedules remain available. Reactivate the Brand to start new work.</p>:null}
-      {data && brand && section==='calendar' ? <ContentManagement key={`${organizationId}:${brandId}:${auth.user?.id}`} organizationId={organizationId} brandId={brandId} refresh={refresh} publicationRefresh={publicationRefresh} open={open} command={command} busy={busy} can={can}/> : null}
+      {data && brand && section==='calendar' ? <ContentManagement key={`${organizationId}:${brandId}:${auth.user?.id}`} organizationId={organizationId} brandId={brandId} refresh={refresh} publicationRefresh={publicationRefresh} watchedPublication={watchedPublication} open={open} command={command} busy={busy} can={can}/> : null}
     </AsyncDataSurface>
     {modal ? <Modal title={{content:modal.content?'Edit Post':'Create Post',review:'Content revision',schedule:'Schedule publishing',publish:'Confirm publishing',delete:modal.content?.status==='scheduled'?'Delete Scheduled Post?':modal.content?.status==='draft'?'Delete Draft?':'Delete Post?',restore:'Restore Post?'}[modal.type]} description={modal.type==='content'?'Saving material changes invalidates approval.':null} size={modal.type==='content'?'3xl':modal.type==='review'?'lg':'sm'} panelClassName={modal.type==='content'?'post-editor-modal':''} footerClassName={modal.type==='content'?'post-editor-modal-footer':''} placement={modal.type==='review'?'right':'center'} onClose={closeModal} footer={<>
       {modal.type==='content'&&draftDeleteAllowed?<button className="btn-secondary text-danger mr-auto" disabled={busy} onClick={()=>open({type:'delete',content:currentDetail.content,editor:modal,confirmed:false})}>Delete Draft</button>:null}

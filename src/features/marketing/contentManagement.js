@@ -126,11 +126,19 @@ export function canDeleteContentDraft(content){
  return content?.status==='draft'&&content.lifecycle?.can_delete===true&&(content.channels||[]).every(channel=>!channel.job_state||channel.job_state==='cancelled');
 }
 
-// A queued job can be scheduled well ahead of the current session.
-export const PUBLICATION_REFRESH_MS = 5000;
-export const PUBLICATION_REFRESH_LIMIT = 24;
-export function hasPendingPublication(content) {
-  return content?.channels?.some(channel => ['queued','retry','leased','reconciling'].includes(channel.job_state));
+// 0 means already eligible to run. Only the canonical channel schedule can defer a queued read.
+export function publicationRefreshDueAt(rows, watched = null, now = Date.now()) {
+  let earliest = null;
+  for (const row of rows) {
+    if (watched && row?.id === watched.id && row.revision === watched.revision) continue;
+    for (const channel of row?.channels || []) {
+      if (!['queued', 'retry', 'leased', 'reconciling'].includes(channel.job_state)) continue;
+      const scheduled = channel.job_state === 'queued' ? Date.parse(channel.scheduled_at) : NaN;
+      if (!(scheduled > now)) return 0;
+      earliest = earliest === null ? scheduled : Math.min(earliest, scheduled);
+    }
+  }
+  return earliest;
 }
 export function publicationSnapshot(content) {
   return JSON.stringify([content.status, (content.channels || []).map(c =>

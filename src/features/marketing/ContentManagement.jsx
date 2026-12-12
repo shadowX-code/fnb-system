@@ -32,13 +32,14 @@ import { calendarRange, localInput } from "./marketingCalendar.js";
 import {
   CONTENT_TIMEZONE,
   POST_METRICS, postMetric, metricReason, preferredMetricColumns, saveMetricColumns,
-  mixedPublicationLabel, hasPendingPublication, PUBLICATION_REFRESH_MS, PUBLICATION_REFRESH_LIMIT,
+  mixedPublicationLabel,
   contentBounds,
   contentStatusLabel,
   preferredContentView,
   saveContentView,
   shiftContentPeriod,
 } from "./contentManagement.js";
+import useContentPublicationListRefresh from "./useContentPublicationListRefresh.js";
 import "./contentManagement.css";
 
 const channels = [{ value: "", label: "All" }, {
@@ -199,7 +200,7 @@ function Evidence({ channel }) {
 }
 
 export default function ContentManagement(
-  { organizationId, brandId, refresh, publicationRefresh = 0, open, command, busy, can },
+  { organizationId, brandId, refresh, publicationRefresh = 0, watchedPublication, open, command, busy, can },
 ) {
   const auth = useAuth();
   const [view, setView] = useState(() => new URLSearchParams(window.location.search).get("status")==="draft"?"list":preferredContentView(auth.user?.id));
@@ -282,23 +283,9 @@ export default function ContentManagement(
   });
   const current = state.loadedQuerySignature === signature;
   const rows = current ? state.rows : [];
-  const pending = state.loadedPage === state.requestedPage && state.loadedPageSize === state.requestedPageSize && rows.some(hasPendingPublication);
-  useEffect(() => {
-    if (!pending) return;
-    let live = true, attempts = 0, timer;
-    async function poll() {
-      try {
-        const result = await actions.refreshNow();
-        if (live && ++attempts < PUBLICATION_REFRESH_LIMIT && result?.rows?.some(hasPendingPublication))
-          timer = setTimeout(poll, PUBLICATION_REFRESH_MS);
-      } catch { /* The paged read owns the list error. */ }
-    }
-    timer = setTimeout(poll, PUBLICATION_REFRESH_MS);
-    return () => { live = false; clearTimeout(timer); };
-  }, [pending, signature, state.requestedPage, state.requestedPageSize, actions, publicationRefresh]);
-  useEffect(() => {
-    if (publicationRefresh) actions.retry();
-  }, [publicationRefresh, actions]);
+  useContentPublicationListRefresh({
+    state, actions, signature, current, rows, watched: watchedPublication, publicationRefresh,
+  });
   const loading = state.loading || !current && !state.error && !bounds.error;
   const range = useMemo(() => calendarRange(anchor, mode, CONTENT_TIMEZONE), [
     anchor,

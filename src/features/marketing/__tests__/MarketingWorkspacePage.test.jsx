@@ -194,9 +194,15 @@ it('reconciles the JYMT Facebook-first publication in the list and open drawer',
    expect(drawer.getByText('Receipt confirmed',{selector:'dt'})).toBeTruthy();
    expect(screen.getAllByText(/^Receipt confirmed · /).length).toBeGreaterThan(0);
    expect(screen.getAllByText('Facebook · Published / Instagram · Publishing').length).toBeGreaterThan(1);
+   const readsBeforeUnchangedTick = service.contentManagement.mock.calls.length;
+   const detailReadsBeforeUnchangedTick = service.detail.mock.calls.length;
+   await act(async()=>{await vi.advanceTimersByTimeAsync(5000)});
+   expect(service.contentManagement).toHaveBeenCalledTimes(readsBeforeUnchangedTick);
+   expect(service.detail).toHaveBeenCalledTimes(detailReadsBeforeUnchangedTick + 1);
    fireEvent.click(drawer.getByRole('tab',{name:'Instagram'}));
    latest=complete;
    await act(async()=>{await vi.advanceTimersByTimeAsync(5000)});
+   expect(service.contentManagement).toHaveBeenCalledTimes(readsBeforeUnchangedTick + 1);
    expect(drawer.getByText('Published At').nextElementSibling.textContent).toMatch(/9:01 am/i);
    expect(screen.getAllByText('Published · historical').length).toBeGreaterThan(0);
    expect(screen.getAllByText(/^0?9:01 am$/i).length).toBeGreaterThan(0);
@@ -223,4 +229,37 @@ it('bounds list refresh while a delivery remains queued without an open drawer',
    expect(service.detail).not.toHaveBeenCalled();
    expect(service.execute).not.toHaveBeenCalled();
  } finally {cleanup();vi.useRealTimers()}
+});
+
+it('defers future scheduled jobs to their channel schedule and pauses background reads', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2026-12-12T02:00:00Z'));
+    const row = {...scheduledRow, channels: [{
+      channel:'facebook',status:'scheduled',job_state:'queued',scheduled_at:'2026-12-12T02:10:00Z',
+    }]};
+    service.contentManagement.mockResolvedValue({rows:[row],total_count:1});
+    await act(async()=>{render(<MarketingWorkspacePage section="calendar"/>);});
+    const before = service.contentManagement.mock.calls.length;
+    await act(async()=>{await vi.advanceTimersByTimeAsync(599999);});
+    expect(service.contentManagement).toHaveBeenCalledTimes(before);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(1);});
+    expect(service.contentManagement).toHaveBeenCalledTimes(before + 1);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    try {
+      await act(async()=>{
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(30000);
+      });
+      expect(service.contentManagement).toHaveBeenCalledTimes(before + 1);
+      hidden.mockReturnValue(false);
+      await act(async()=>{
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(service.contentManagement).toHaveBeenCalledTimes(before + 2);
+      expect(service.content).not.toHaveBeenCalled();
+      expect(service.execute).not.toHaveBeenCalled();
+    } finally { hidden.mockRestore(); }
+  } finally { cleanup(); vi.useRealTimers(); }
 });
