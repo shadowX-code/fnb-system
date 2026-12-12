@@ -78,3 +78,41 @@ test('Text offers only the three native gateway tools in the experiment and lets
  assert.equal(result.input_tokens,40);
  assert.match(result.reply,/verify/);
 });
+
+test('Gateway continues across large stateless responses and keeps complete scoped evidence outside the model window',async()=>{
+ const business=createBusinessDispatcher({config:{capability_connections:{}},access:{}});
+ const saved=[],requests=[];
+ const gateway={tools:business.gateway.tools,async execute(_tool,args){
+  return {...evidence,resolved_scope:{outlet:args.scope.outlet},rows:args.scope.outlet==='East'
+   ?Array.from({length:20},(_,i)=>({reference:i,note:'餐'.repeat(380)})):[],total_matching:args.scope.outlet==='East'?20:0};
+ }};
+ const result=await generateText({kind:'turn',model:'test',prompt:'Compare East and West.'},'secret',{
+  business,gateway,onTool:(_state,e)=>{if(e)saved.push(e);},
+  transport:async(_url,{body})=>{
+   const request=JSON.parse(body);
+   assert(Buffer.byteLength(body)<=24000);
+   requests.push(request);
+   const n=requests.length;
+   return Response.json({status:'completed',usage:{input_tokens:40,output_tokens:20},output:n<=2?[
+    {type:'reasoning',id:'rs'+n,encrypted_content:'x'.repeat(24500)},
+    {type:'function_call',id:'fc'+n,name:'query_dataset',call_id:'call'+n,arguments:JSON.stringify({dataset:salesInputRead.id,scope:{outlet:n===1?'East':'West'}})},
+   ]:[{type:'message',content:[{type:'output_text',text:'East has records and West has none.'}]}]});
+  },
+ });
+ assert.equal(requests.length,3);
+ const items=requests.at(-1).input;
+ const calls=items.filter(i=>i.type==='function_call');
+ const results=items.filter(i=>i.type==='function_call_output');
+ assert.deepEqual(calls.map(i=>i.call_id),['call1','call2']);
+ assert.deepEqual(results.map(i=>i.call_id),calls.map(i=>i.call_id));
+ assert(calls.every(i=>!i.id));
+ assert(!items.some(i=>i.type==='reasoning'));
+ const [east,west]=results.map(i=>JSON.parse(i.output));
+ assert.equal(east.resolved_scope.outlet,'East');
+ assert.equal(east.context_page.originally_returned,20);
+ assert(east.rows.length<20);
+ assert.equal(west.resolved_scope.outlet,'West');
+ assert.equal(west.total_matching,0);
+ assert.equal(saved[0].rows.length,20);
+ assert.equal(result.output_tokens,60);
+});

@@ -584,7 +584,7 @@
     "supabase/functions/native-assistant/index.ts": "c9918678531d48146ebe2ee36a164b5c5e7ed6e161a234e2bb35d6ba961a33b0",
     "supabase/functions/native-assistant/investigationEvidence.js": "5505619b1c2f32459626affef4a9c7a09affb1c224a7ecac96c6f15faed20a9d",
     "supabase/functions/native-assistant/investigationScope.js": "bb0ae42ac1226a0fc084ca30227a757a1be3a05f029f9e914397a884f87b51e8",
-    "supabase/functions/native-assistant/provider.js": "78e3c195d9f919fde1497f8c26ac07dd5b8f2f9dc5153c6d1e1be973157586ac",
+    "supabase/functions/native-assistant/provider.js": "83df3ff3f846809e4fb75a353dccbbfbf0640c07bbac2d4a9396c5839a391211",
     "supabase/functions/native-assistant/realtime.js": "257c5babbf09e68498486219bc8a944120a45b0150699990178c1fd35f015c76",
     "supabase/functions/native-assistant/retainedEvidence.js": "aa75ea9881cb720d433b0873ce629f20b3d1569445c7bb90cd629027127748a7",
     "supabase/functions/native-assistant/taskResume.js": "c3bac73a5ab126760d0e9ecba637e9fb5b5fd7a08f4f9a5ec0b4376829cd2cdc",

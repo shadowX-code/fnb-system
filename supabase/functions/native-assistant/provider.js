@@ -93,6 +93,54 @@ async function answerMonthlyReads(prompt,{business,onTool,onTrace,signal}){
  return replies.join('\n\n');
 }
 
+// Start a stateless continuation with the actual authorized calls and their results.
+// Retain tool-role provenance, but leave provider message IDs and opaque reasoning
+// in the prior request. Business evidence persisted by onTool is never rewritten.
+function fitGatewayInput(body,exchanges,limit,bytes){
+ const outputs=new Map(exchanges.filter(item=>item.type==='function_call_output').map(item=>[item.call_id,item]));
+ const prefix=body.input.slice(0,body.input.length-exchanges.length);
+ const pairs=exchanges.filter(item=>item.type==='function_call'&&outputs.has(item.call_id)).map(call=>[
+  {type:'function_call',call_id:call.call_id,name:call.name,arguments:call.arguments},
+  {...outputs.get(call.call_id)},
+ ]);
+ const fitted={...body,input:[...prefix,...pairs.flat()]};
+ if(bytes(fitted)<=limit)return fitted;
+
+ // Replace superseded lookup details first. Keep all discovered source keys,
+ // the most recent contract's executable filters, and every read/error pair.
+ for(const [call,output] of pairs){
+  const result=JSON.parse(output.output);
+  if(!result.discovery_only)continue;
+  const description=typeof result.description==='object'?result.description:result;
+  const lookup={discovery_only:true,not_business_evidence:true,query_outcome:result.query_outcome,
+   operations:result.operations?.map(({dataset,label})=>({dataset,label})),
+   page:result.page,has_more:result.has_more,instruction:result.instruction};
+  if(call===pairs.at(-1)[0]&&description.filters){
+   for(const key of ['dataset','managed_scope','filters','required_filters','fields','group_by','aggregate_measures','period_comparison'])
+    lookup[key]=description[key];
+  }
+  if(bytes(lookup)<bytes(result))output.output=JSON.stringify(lookup);
+  if(bytes(fitted)<=limit)return fitted;
+ }
+
+ // If just the rows overflow, show a labelled prefix of each large page.
+ // Preserve native aggregates, dates, filters, coverage and error semantics.
+ for(const [,output] of [...pairs].sort((a,b)=>bytes(b[1])-bytes(a[1]))){
+  const result=JSON.parse(output.output);
+  const view=result.gateway_view?.rows?result.gateway_view:result;
+  if(!Array.isArray(view.rows)||!view.rows.length)continue;
+  const count=view.rows.length;
+  while(view.rows.length&&bytes(fitted)>limit){
+   view.rows=view.rows.slice(0,Math.floor(view.rows.length/2));
+   view.context_page={shown:view.rows.length,originally_returned:count,
+    limitation:'Only the displayed rows are available in this context. Use a narrower authorized read or supported page for omitted detail. Do not infer totals or absence from this sample.'};
+   output.output=JSON.stringify(result);
+  }
+  if(bytes(fitted)<=limit)return fitted;
+ }
+ return fitted;
+}
+
 export async function generateText(claim,key,{transport=fetch,signal,business,history:loadHistory,onTool,onInvestigation,onTrace=()=>{},adaptive=false,gateway=null}={}){
  const started=Date.now();
  if(claim.kind!=='turn')gateway=null;
@@ -369,6 +417,23 @@ export async function generateText(claim,key,{transport=fetch,signal,business,hi
    return body;
   }
   let body=payload(remaining,allowTools);
+  if(gateway&&exchanges.length){
+   const original=bytes(body);
+   if(original>investigationLimits.inputBytes){
+    body=fitGatewayInput(body,exchanges,investigationLimits.inputBytes,bytes);
+    diagnostics.context_compactions=(diagnostics.context_compactions||0)+1;
+    diagnostics.peak_uncompacted_bytes=Math.max(diagnostics.peak_uncompacted_bytes||0,original);
+    diagnostics.peak_reasoning_bytes=Math.max(diagnostics.peak_reasoning_bytes||0,
+     exchanges.filter(item=>item.type==='reasoning').reduce((n,item)=>n+bytes(item),0));
+    // Trim old conversation pairs only after trying to retain them with the
+    // compact tool history. The current objective and result pairs stay intact.
+    while(bytes(body)>investigationLimits.inputBytes&&previous.length){
+     previous=previous.slice(2);body.input=body.input.slice(2);
+    }
+    if(bytes(body)>investigationLimits.inputBytes)throw new AssistantError('context_limit',413);
+    return body;
+   }
+  }
   // Keep the current question and paired tool calls/results intact.
   while(bytes(body)>investigationLimits.inputBytes&&previous.length){previous=previous.slice(2);body=payload(remaining,allowTools);}
   for(const discovery of discoveryOutputs){
