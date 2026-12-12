@@ -1,3 +1,4 @@
+import {sdkModel,sdkTextTurn} from './sdkText.js';
 import {gatewayInstructions,gatewayModelResult,isGatewayTool} from './dataGateway.js';
 import {analysisStrategy} from './analysisStrategy.js';
 import {governanceCoverage} from './coverage.js';
@@ -12,7 +13,7 @@ import {credentialEnvironment,verifyVoiceProvider,providerVoices} from './provid
 import {createGrokSession,grokReady,grokVoices} from './grokVoice.js';
 import {finishedGoodsRead} from '../_shared/factory/finishedGoodsRead.js';
 import {isQueryEnvelope} from '../_shared/assistant/queryDiscovery.js';
-import {createBusinessDispatcher,validateBusinessArguments,businessOperation,assistantQuery,businessToolIdentity,businessToolArgumentShape} from './business.js';
+import {businessAccess,createBusinessDispatcher,validateBusinessArguments,businessOperation,assistantQuery,businessToolIdentity,businessToolArgumentShape} from './business.js';
 import {asksForAnalysis,failureOutcome} from './businessQuery.js';
 import {partialInvestigationReply} from './investigationEvidence.js';
 import {toolProgressKeys,toolRequestKey} from '../_shared/assistant/queryRecovery.js';
@@ -29,11 +30,12 @@ function usageAdmission(error) {
  }else reset.setUTCHours(24,0,0,0);
  throw new AssistantError(error.code,error.status,{source:'feedx',window:monthly?'month':'day',reset_at:reset.toISOString()});
 }
-const fields={usage_governance:[],usage_policy_save:['revision','scope','limits'],report_freshness:['session_id','turn_id','before_seq'],report_export:['session_id','turn_id','before_seq'],action_list:['session_id'],action_confirm:['intent_id','fingerprint'],action_cancel:['intent_id'],action_policy:['operation','enabled','expected_revision'],voice_usage_report:['request_id','input_audio_tokens','output_audio_tokens','duration_ms','metering'],voice_usage:['period','status','page'],voice_policy_save:['revision','enabled','maximum_seconds','concurrency','daily_sessions'],voice_allowance_request:['cents','reason'],voice_allowance_review:['id','decision'],realtime_heartbeat:['session_id','request_id','provider'],realtime_sdk_observe:['session_id','request_id','provider','milestone'],realtime_sdk_connect:['session_id','request_id','provider','voice','connection_protocol','await_transcript'],provider_list:[],provider_put:['provider','credential','approval_reference'],provider_revoke:['provider'],provider_test:['provider','session_id','request_id','sdp'],provider_activate:['provider','voice'],realtime_connect:['session_id','request_id','voice','provider'],realtime_tool:['session_id','request_id','provider','arguments','turn_id','operation'],realtime_turn:['session_id','request_id','provider','turn_id','step','text','details'],realtime_end:['session_id','request_id','provider'],capability_connection:['operation','enabled','expected_revision'],capability_test:['operation','arguments'],configuration:[],configure:['provider','model','credential_ref','enabled','expected_revision'],status:[],test:['request_id'],history_recall:['query','exclude_session_id'],session_list:['query','before_activity','before_id'],session_new:[],session_rename:['session_id','title'],session_delete:['session_id'],memory_get:[],memory_save:['enabled',...Object.keys(preferences)],memory_delete:[],storage_usage:[],history:['session_id','before_seq'],begin:['session_id','request_id','text'],respond:['session_id','turn_id'],cancel:['session_id','turn_id'],turn_status:['session_id','turn_id']};
+const fields={usage_governance:[],usage_policy_save:['revision','scope','limits'],report_freshness:['session_id','turn_id','before_seq'],report_export:['session_id','turn_id','before_seq'],action_list:['session_id'],action_confirm:['intent_id','fingerprint'],action_cancel:['intent_id'],action_policy:['operation','enabled','expected_revision'],voice_usage_report:['request_id','input_audio_tokens','output_audio_tokens','duration_ms','metering'],voice_usage:['period','status','page'],voice_policy_save:['revision','enabled','maximum_seconds','concurrency','daily_sessions'],voice_allowance_request:['cents','reason'],voice_allowance_review:['id','decision'],realtime_heartbeat:['session_id','request_id','provider'],realtime_sdk_observe:['session_id','request_id','provider','milestone'],realtime_sdk_connect:['session_id','request_id','provider','voice','connection_protocol','await_transcript'],provider_list:[],provider_put:['provider','credential','approval_reference'],provider_revoke:['provider'],provider_test:['provider','session_id','request_id','sdp'],provider_activate:['provider','voice'],realtime_connect:['session_id','request_id','voice','provider'],realtime_tool:['session_id','request_id','provider','arguments','turn_id','operation'],realtime_turn:['session_id','request_id','provider','turn_id','step','text','details'],realtime_end:['session_id','request_id','provider'],capability_connection:['operation','enabled','expected_revision'],capability_test:['operation','arguments'],configuration:[],configure:['provider','model','credential_ref','enabled','expected_revision'],status:[],test:['request_id'],history_recall:['query','exclude_session_id'],session_list:['query','before_activity','before_id'],session_new:[],session_rename:['session_id','title'],session_delete:['session_id'],memory_get:[],memory_save:['enabled',...Object.keys(preferences)],memory_delete:[],storage_usage:[],history:['session_id','before_seq'],begin:['session_id','request_id','text','text_runtime'],respond:['session_id','turn_id'],cancel:['session_id','turn_id'],turn_status:['session_id','turn_id']};
 export function validateBody(body){
  if(!body||typeof body!=='object'||Array.isArray(body)||!Object.hasOwn(fields,body.action))throw new AssistantError('invalid_request',400);
  const allowed=['action',...fields[body.action]];if(Object.keys(body).some(k=>!allowed.includes(k)))throw new AssistantError('invalid_request',400);
  for(const k of fields[body.action])if(k.endsWith('_id')&&!['before_id','exclude_session_id'].includes(k)&&!(k==='turn_id'&&body.action==='realtime_tool'&&body[k]===undefined)&&!uuid.test(body[k]||''))throw new AssistantError('invalid_request',400);
+ if(body.action==='begin' && body.text_runtime!==undefined && body.text_runtime!=='sdk')throw new AssistantError('invalid_request',400);
  if(body.action==='history_recall'&&(typeof body.query!=='string'||body.query.trim().length<2||body.query.length>80||body.exclude_session_id!==undefined&&!uuid.test(body.exclude_session_id)))throw new AssistantError('invalid_request',400);
  if(body.action==='voice_usage_report'&&(['input_audio_tokens','output_audio_tokens','duration_ms'].some(k=>body[k]!==null&&(!Number.isSafeInteger(body[k])||body[k]<0||body[k]>3600000))))throw new AssistantError('invalid_request',400);
  if(body.action==='voice_usage_report'&&body.metering!==undefined&&!normalizeVoiceMetering(body.metering))throw new AssistantError('invalid_request',400);
@@ -98,7 +100,7 @@ async function executionHash(value){
  return [...new Uint8Array(hash)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
 }
 
-export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,readFactory,reserveRealtime,endVoice,registry,voiceHistory,issueVoiceTicket,traceVoice=()=>{},access={factory:false},protectEvidence=false,adaptiveInvestigation=false,dataGateway=false}){
+export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,readFactory,reserveRealtime,endVoice,registry,voiceHistory,issueVoiceTicket,traceVoice=()=>{},access={factory:false},protectEvidence=false,adaptiveInvestigation=false,dataGateway=false,runSdk}){
  const isTool = body?.action === 'realtime_tool';
  const tool = isTool ? voiceToolOperation(body) : undefined;
  const identity = isTool ? businessToolIdentity(tool, body.arguments) : {};
@@ -309,7 +311,7 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
   }
  }
  if(action==='configuration')return {...configResponse,runtime:{...runtime,coverage:await governanceCoverage(business.capabilities,caller,signal)}};
- if(action==='status'){const usage=voiceUsage?await voiceUsage('get',{}):null;return {runtime:{...runtime,voice_policy:usage?{state:usage.state,enabled:usage.policy.enabled,maximum_seconds:usage.policy.max_seconds,daily_limit:usage.policy.per_user_daily_sessions,reset_condition:usage.reset_condition}:null}};}
+ if(action==='status'){const usage=voiceUsage?await voiceUsage('get',{}):null;return {runtime:{...runtime,sdk_text_pilot:runtime.ready && configResponse.sdk_text_pilot===true && Boolean(runSdk),voice_policy:usage?{state:usage.state,enabled:usage.policy.enabled,maximum_seconds:usage.policy.max_seconds,daily_limit:usage.policy.per_user_daily_sessions,reset_condition:usage.reset_condition}:null}};}
  if(action==='capability_connection'){if(!configResponse.can_edit)throw new AssistantError('settings_edit_required',403);return rpc('capability_connection',args);}
  if(action==='capability_test'){
   if(!configResponse.can_edit)throw new AssistantError('settings_edit_required',403);
@@ -335,6 +337,7 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
  }
  if(action==='begin'){
   if(!runtime.ready)throw new AssistantError(runtime.blocker||'assistant_disabled',503);
+  if(args.text_runtime==='sdk'&&(!configResponse.sdk_text_pilot||!runSdk||dataGateway))throw new AssistantError('pilot_unavailable',403);
   return rpc('begin',{...args,effort:analysisStrategy(args.text,true)}).catch(usageAdmission);
  }
  if(action==='respond'){
@@ -342,11 +345,6 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
   const claim=await rpc('claim',args);
   if(claim.state!=='running'||!claim.lease_id)return guardedTurn(claim);
   try{
-   const [snapshot,{memory}]=await Promise.all([rpc('context_snapshot',{session_id:args.session_id}),rpc('memory_get',{})]);
-   const query=explicitRecallQuery(claim.prompt);
-   const recalled=query?await rpc('history_recall',{query,exclude_session_id:args.session_id}):{sources:[]};
-   const assembled=assembleContext(snapshot,recalled.sources);
-   if(assembled.summary&&JSON.stringify(assembled.summary)!==JSON.stringify(snapshot.summary))await rpc('context_summary',{session_id:args.session_id,...assembled.summary});
    const reads=[];
    let activeInvestigation;
    const saveEvidence=(tool_state,record,investigation)=>{
@@ -357,12 +355,36 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
      reads.length||investigation?{capability:'business_evidence',items:reads,...investigation?{investigation}:{}}:undefined;
     return rpc('tool_record',{...args,lease_id:claim.lease_id,tool_state,...combined?{evidence:combined}:{}});
    };
-   const result=await generateText({...claim,memory,assembled},connection(config,get).key,{
-    transport,signal,business,gateway:dataGateway?business.gateway:null,adaptive:adaptiveInvestigation,history:async()=>{
+   const priorHistory=async()=>{
      const history=await guardedHistory({session_id:args.session_id});
      const current=(history.turns||[]).find(row=>row.id===args.turn_id);
      return current?{...history,turns:history.turns.filter(row=>row.seq<current.seq)}:history;
-    },
+    };
+   if(claim.model===sdkModel){
+    if(!runSdk||!configResponse.sdk_text_pilot||!evidenceAccess)throw new AssistantError('pilot_unavailable',403);
+    const verify=async(records,tools)=>{
+     const [status,currentAccess]=await Promise.all([rpc('status',{}),businessAccess(caller)]);
+     if(!status.sdk_text_pilot||!status.config.enabled)throw new AssistantError('pilot_unavailable',403);
+     const current=createEvidenceAccess({caller,access:currentAccess,lookup:assistantQuery,loadConfig:async()=>status.config,signal});
+     const allowed=new Set(createBusinessDispatcher({caller,config:status.config,access:currentAccess}).resourceIndex());
+     if(tools.some(t=>!allowed.has(t.name)))throw new AssistantError('business_read_denied',403);
+     if(records.length&&(await current.redact({evidence:{items:records}},status.config)).scope_withheld)throw new AssistantError('business_read_denied',403);
+    };
+    const {memory}=await rpc('memory_get',{});
+    const result=await sdkTextTurn({...claim,memory},connection(config,get).key,{
+     business,history:priorHistory,onTool:saveEvidence,signal,verify,transport,run:runSdk});
+    if(signal?.aborted)throw new AssistantError('cancelled',409);
+    const {sdk_usage,...settled}=result;
+    return await guardedTurn(rpc('finish',{...args,lease_id:claim.lease_id,...settled,
+     context_usage:{text_runtime:'agents_sdk',...sdk_usage,...estimatedTextCost(claim.model,result)}}));
+   }
+   const [snapshot,{memory}]=await Promise.all([rpc('context_snapshot',{session_id:args.session_id}),rpc('memory_get',{})]);
+   const query=explicitRecallQuery(claim.prompt);
+   const recalled=query?await rpc('history_recall',{query,exclude_session_id:args.session_id}):{sources:[]};
+   const assembled=assembleContext(snapshot,recalled.sources);
+   if(assembled.summary&&JSON.stringify(assembled.summary)!==JSON.stringify(snapshot.summary))await rpc('context_summary',{session_id:args.session_id,...assembled.summary});
+   const result=await generateText({...claim,memory,assembled},connection(config,get).key,{
+    transport,signal,business,gateway:dataGateway?business.gateway:null,adaptive:adaptiveInvestigation,history:priorHistory,
     onTrace(tool,params,outcome,match_count,validation,investigation){
      traceVoice('text_tool',{session_id:args.session_id,turn_id:args.turn_id,tool,
       operation:businessToolIdentity(tool,params).operation,arguments_shape:businessToolArgumentShape(tool,params),outcome,match_count,validation,investigation});
@@ -372,7 +394,7 @@ export async function dispatch(body,{voiceUsage,rpc,get,signal,transport,caller,
    });
    if(signal?.aborted)throw new AssistantError('cancelled',409);
    return await guardedTurn(rpc('finish',{...args,lease_id:claim.lease_id,...result,context_usage:{...assembled.stats,...estimatedTextCost(claim.model,result),analysis_depth:activeInvestigation?.runtime?.depth||'quick',authorized_text_models:runtime.providers[0].authorized_models}}));
-  }catch(error){const code=error instanceof AssistantError?error.code:'provider_unavailable';try{await rpc('finish',{...args,lease_id:claim.lease_id,error_code:code});}catch{}throw error;}
+  }catch(error){const code=error instanceof AssistantError?error.code:'provider_unavailable';try{await rpc('finish',{...args,lease_id:claim.lease_id,error_code:code,...error.metering});}catch{}throw error;}
  }
  return rpc(action,args);
 }

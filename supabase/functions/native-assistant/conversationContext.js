@@ -58,6 +58,6 @@ export function contextInstructions(context){return (context?.notes?' Quoted his
 // Standard uncached text-token list rates; OpenAI model pages, verified 2026-11-06.
 // Estimates exclude cache discounts, unknown/cancelled usage and audio, and are not invoices.
 export function estimatedTextCost(model,usage){
- const rates={'gpt-4o-mini':[.15,.60],'gpt-4.1-mini':[.40,1.60]},rate=rates[model];
+ const rates={'gpt-4o-mini':[.15,.60],'gpt-4.1-mini':[.40,1.60],'gpt-5.4-mini-2026-03-17':[.75,4.50]},rate=rates[model];
  return {pricing_version:'openai-text-2026-11-06',estimated_usd:rate&&Number.isSafeInteger(usage.input_tokens)&&Number.isSafeInteger(usage.output_tokens)?(usage.input_tokens*rate[0]+usage.output_tokens*rate[1])/1e6:null};
 }

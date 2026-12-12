@@ -3,7 +3,7 @@ export async function executeAssistantTurn(a, {call,resumeState,current,progress
   let turn;
   if (resumeState) turn = {turn_id:a.turn_id,state:resumeState};
   else {
-    a.begin = call('begin',{session_id:a.session_id,request_id:a.request_id,text:a.text});
+    a.begin = call('begin',{session_id:a.session_id,request_id:a.request_id,text:a.text,...a.sdkText?{text_runtime:'sdk'}:{}});
     turn = await a.begin;
     a.turn_id = turn.turn_id;
   }

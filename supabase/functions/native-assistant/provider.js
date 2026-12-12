@@ -41,7 +41,7 @@ export async function providerJson(response,limit=131072){
   const raw=new Uint8Array(total);let at=0;for(const c of chunks){raw.set(c,at);at+=c.length;}
   try{return JSON.parse(new TextDecoder().decode(raw));}catch{throw new AssistantError('provider_response_invalid',502);}
 }
-async function providerFailure(response,model){
+export async function providerFailure(response,model){
  let error;try{error=(await providerJson(response,16384))?.error;}catch{}
  const codes={...providerUsageErrors,invalid_api_key:'provider_credential_invalid',model_not_found:'provider_model_unavailable',permission_denied:'provider_permission_denied',insufficient_permissions:'provider_permission_denied'};
  const types=['invalid_request_error','authentication_error','permission_error','insufficient_permissions','permission_denied','server_error','rate_limit_error','tokens','requests'];

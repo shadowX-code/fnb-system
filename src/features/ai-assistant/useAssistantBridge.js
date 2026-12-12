@@ -22,7 +22,7 @@ export function validAssistantMessage(event,source){
  return d.action!=='send'||typeof d.text==='string'&&d.text.trim().length>0&&d.text.length<=2000;
 }
 // A generic JSON message boundary. No renderer globals, credentials or business APIs cross it.
-export function createAssistantBridge({getWindow,userId,call=assistantCall,storage=globalThis.sessionStorage,voice,onThread=()=>{},getDepth=()=>"Auto"}){
+export function createAssistantBridge({getWindow,userId,call=assistantCall,storage=globalThis.sessionStorage,voice,onThread=()=>{},getDepth=()=>"Auto",getSdkText=()=>false}){
  let generation=0,alive=true,active=null,current=null,cursor=null,bootstrapping=false,switching=false,loadingOlder=false;
  const key=`feedx.assistant.session.${userId}`;
  const post=(type,payload={})=>{if(alive)getWindow()?.postMessage({protocol,type,...payload},'*');};
@@ -138,13 +138,14 @@ export function createAssistantBridge({getWindow,userId,call=assistantCall,stora
    const text=depthText(d.text,getDepth());
    await cancel();
    if(!current){const mine=generation;switching=true;try{const created=await call('session_new');if(!alive||mine!==generation)return;remember(created.session_id);post('session',{session_id:created.session_id});}finally{switching=false;}}
-   active={generation,session_id:current,request_id:d.request_id,text,controller:new AbortController()};void runTurn(active);
+   active={generation,session_id:current,request_id:d.request_id,text,sdkText:getSdkText(),controller:new AbortController()};void runTurn(active);
   }catch(cause){if(alive)error(cause,d.request_id);}
  }
  return {receive,transition,titleChanged,async ensureSession(){if(current)return current;if(switching||bootstrapping)throw new Error('Wait for the conversation to load.');switching=true;try{const created=await call('session_new');remember(created.session_id);post('history',{session_id:current,turns:[],has_more:false});return current;}finally{switching=false;}},interrupt(){void cancel();post('cancelled');},getSession:()=>!switching&&!bootstrapping?current:null,post,destroy(){void cancel();post('reset');alive=false;}};
 }
 export default function useAssistantBridge(frame,userId,onUsage){
  const depth=useRef('Auto');
+ const sdkSelection=useRef(null),[pilotActor,setPilotActor]=useState(null);
  const realtimeRef=useRef(null),bridgeRef=useRef(null),[thread,setThread]=useState(null),[textReady,setTextReady]=useState(null),[realtimeState,setRealtimeState]=useState({state:'idle',available:false,active:false});
  useEffect(()=>{
   if(!userId)return;
@@ -186,17 +187,17 @@ export default function useAssistantBridge(frame,userId,onUsage){
     voiceLocked=true;bridge.post('voice_lock',{active:true});
     void realtime.start(provider,voice);
    },
-   async refresh(){if(voiceLocked)return;try{const {runtime}=await assistantCall('status');if(alive&&!voiceLocked){available=runtime.realtime||{};voiceDefault=runtime.voice_default;voicePolicy=runtime.voice_policy;setTextReady(runtime.ready===true);updateRealtime({state:'idle',active:false});scheduleAvailability();}}catch(error){if(alive&&!voiceLocked)updateRealtime({state:'error',message:error.message});}},
+   async refresh(){if(voiceLocked)return;try{const {runtime}=await assistantCall('status');if(alive&&!voiceLocked){available=runtime.realtime||{};voiceDefault=runtime.voice_default;voicePolicy=runtime.voice_policy;setPilotActor(runtime.sdk_text_pilot?userId:null);if(!runtime.sdk_text_pilot)sdkSelection.current=null;setTextReady(runtime.ready===true);updateRealtime({state:'idle',active:false});scheduleAvailability();}}catch(error){if(alive&&!voiceLocked)updateRealtime({state:'error',message:error.message});}},
    stop(){return realtime?.stop();},
    resume(){return realtime?.resume?.();},
   };
-  bridge=createAssistantBridge({getWindow:()=>frame.current?.contentWindow,userId,onThread:setThread,getDepth:()=>depth.current,voice:{
+  bridge=createAssistantBridge({getWindow:()=>frame.current?.contentWindow,userId,onThread:setThread,getDepth:()=>depth.current,getSdkText:()=>sdkSelection.current===userId,voice:{
    isActive:()=>voiceLocked,
    refresh:()=>realtimeRef.current?.refresh(),
    resume:()=>realtimeRef.current?.resume(),
    usage:onUsage,
    stop(){return controllerProvider==='openai' ? realtime?.stop('','idle','session_ended',false) : realtime?.stop();},
-   setAvailable(runtime){setTextReady(runtime.ready===true);available=runtime.realtime||{};voiceDefault=runtime.voice_default;voicePolicy=runtime.voice_policy;updateRealtime({state:'idle',active:false});}
+   setAvailable(runtime){setPilotActor(runtime.sdk_text_pilot?userId:null);if(!runtime.sdk_text_pilot)sdkSelection.current=null;setTextReady(runtime.ready===true);available=runtime.realtime||{};voiceDefault=runtime.voice_default;voicePolicy=runtime.voice_policy;updateRealtime({state:'idle',active:false});}
   }});
   bridgeRef.current=bridge;
   // Provider readiness is host-owned and must not wait for the isolated visual program.
@@ -232,5 +233,5 @@ export default function useAssistantBridge(frame,userId,onUsage){
   if(bridgeRef.current===bridge&&bridge?.getSession()===id)bridge.titleChanged(result.title);
   return result;
  },[]);
- return {setDepth:value=>{depth.current=value;},realtimeState,realtimeRef,refreshAvailability:()=>realtimeRef.current?.refresh(),setHudView,thread,threadAction,renameThread,textReady};
+ return {pilotAvailable:Boolean(userId&&pilotActor===userId),selectSdkText:enabled=>{sdkSelection.current=enabled&&pilotActor===userId?userId:null;},setDepth:value=>{depth.current=value;},realtimeState,realtimeRef,refreshAvailability:()=>realtimeRef.current?.refresh(),setHudView,thread,threadAction,renameThread,textReady};
 }

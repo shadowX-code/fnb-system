@@ -29,6 +29,18 @@ const comparison=/\b(?:compar\w*|versus|vs|between|prior\s+and|current\s+and|ban
 
 // Convert date wording to business calendar coordinates. A lone month name
 // uses an anchored year only when that year came from a verified read.
+// Convert explicit month-first calendar windows to the existing ISO validation
+// contract. Only the opt-in Text runner uses this input normalization.
+export function normalizeCalendarWindow(text){
+ const range=new RegExp('\\b('+monthNames+')\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:to|through|until|[-–—])\\s*(?:('+monthNames+')\\.?\\s+)?(\\d{1,2})(?:st|nd|rd|th)?[,]?\\s+(20\\d{2})\\b','giu');
+ return text.replace(range,(original,first,firstDay,last,lastDay,year)=>{
+  const a=months[first.toLowerCase().slice(0,3)],b=months[(last||first).toLowerCase().slice(0,3)];
+  const from=dateParts(+year,a,+firstDay),to=dateParts(+year,b,+lastDay);
+  if(+firstDay<1||+lastDay<1||from>period(+year,a).to||to>period(+year,b).to||to<from)return original;
+  return from+' through '+to;
+ });
+}
+
 function explicitPeriods(text,anchor,now){
  const candidates=[];
  const add=(index,value)=>candidates.push({index,...value});

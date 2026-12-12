@@ -1,5 +1,10 @@
 # FeedX Development Log
 
+## 2026-12-12 — Opt-in Staging Assistant Text pilot
+
+An authorized Assistant selector admits individual Text turns to the GPT-5.4-mini Agents SDK runtime. It uses the existing domain READ dispatcher, evidence permissions and usage ledger. Legacy remains the initial selection. The Staging configuration flag provides a global rollback.
+
+
 ## 2026-12-07 — Continuous Assistant Voice
 
 L3. Voice transcription receives bounded hints from enabled, authorized business directories whose domain owners declare suitable display fields. The existing Voice lease authority meters distinct calls per finalized utterance, rejects stale turn IDs and retains a lease-wide ceiling. Model choice, Text execution and business authority are preserved.
