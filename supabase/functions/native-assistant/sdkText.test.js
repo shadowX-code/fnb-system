@@ -25,3 +25,30 @@ test('failed synthesis delivers only durably retained evidence and meters succes
  assert.match(result.reply,/Partial result/);assert.match(result.reply,/4 active suppliers/);
  assert.equal(marks[0].status,'partial');assert.equal(result.input_tokens,100);assert.equal(result.output_tokens,15);
 });
+
+test('closed tasks are quoted context and a new conversation reply needs no READ',async()=>{
+ const turns=[
+  {seq:1,state:'completed',prompt:'Compare the registers.',reply:'Sensitive business answer',evidence:{capability:'read_factory_suppliers'}},
+  {seq:2,state:'completed',prompt:'Can we speak Chinese?',reply:'当然可以。',context_usage:{text_runtime:'agents_sdk',read_attempts:0}},
+  {seq:3,state:'completed',scope_withheld:true,prompt:'Withheld scope'}
+ ];
+ const result=await sdkTextTurn({prompt:'在吗？'},'test-key',{
+  business:{resourceIndex:()=>[],turnScope:()=>({})},history:async()=>({turns}),verify:async()=>{},
+  run:async({input})=>{
+   assert.deepEqual(input.filter(m=>m.role==='user'),[{role:'user',content:'在吗？'}]);
+   assert.equal(input[0].role,'assistant');
+   const context=input[0].content[0].text;
+   assert.match(context,/Compare the registers/);assert.match(context,/当然可以/);
+   assert.doesNotMatch(context,/Sensitive business answer|Withheld scope/);
+   return '在，有什么我可以帮忙的吗？';
+  }});
+ assert.equal(result.reply,'在，有什么我可以帮忙的吗？');assert.equal(result.sdk_usage.read_attempts,0);
+});
+test('a failed READ cannot deliver an unsupported figure',async()=>{
+ const result=await sdkTextTurn({prompt:'How many suppliers?'},'test-key',{
+  business:{resourceIndex:()=>['read_factory_suppliers'],turnScope:()=>({}),execute:async()=>({no_evidence:true,error:'business_read_denied'})},
+  history:async()=>({turns:[]}),verify:async()=>{},
+  run:async({invoke})=>{await invoke('read_factory_suppliers',{});return 'Exactly 900 suppliers.';}
+ });
+ assert.equal(result.sdk_usage.read_attempts,1);assert.doesNotMatch(result.reply,/900/);
+});

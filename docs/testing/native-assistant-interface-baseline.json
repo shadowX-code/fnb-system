@@ -588,7 +588,7 @@
     "supabase/functions/native-assistant/realtime.js": "257c5babbf09e68498486219bc8a944120a45b0150699990178c1fd35f015c76",
     "supabase/functions/native-assistant/retainedEvidence.js": "aa75ea9881cb720d433b0873ce629f20b3d1569445c7bb90cd629027127748a7",
     "supabase/functions/native-assistant/sdkBindings.ts": "468e24793666cc394e742f95e3aeb2e461351f0e24a2b5d85e2e5cf937c0b7a6",
-    "supabase/functions/native-assistant/sdkText.js": "3a9e782a7fc813f07c64bf8b7b157a238e734ed1965a5466376c29b4b430b0d4",
+    "supabase/functions/native-assistant/sdkText.js": "a2755c0c9accaddebf2e3748e6aecff8c43f94d5aa4076944e5a05aa0da4dbdd",
     "supabase/functions/native-assistant/taskResume.js": "c3bac73a5ab126760d0e9ecba637e9fb5b5fd7a08f4f9a5ec0b4376829cd2cdc",
     "supabase/migrations/202605110001_core_dependency_baseline.sql": "0c58b3e0c264bd7913b97991a119ed672d776dff3f9d4adfa6b0d47f677addab",
     "supabase/migrations/202605120001_company_user_rbac.sql": "edb0232adc92eb43242ae1d0142085b5ba275dcd0e1d5083380fdcca4e503793",
