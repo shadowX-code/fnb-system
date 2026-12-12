@@ -60,7 +60,7 @@ const claimLabel={
 export function partialInvestigationReply({confirmed,attempts,prompt,business,reason,missingOutlets=[]}){
  const language=businessReplyLanguage(prompt);
  const rendered=new Map();
- const summary=confirmed.slice(0,5).map((item,index)=>{
+ const summary=confirmed.slice(0,7).map((item,index)=>{
   const status=evidenceStatus(item);
   const formatted=business.formatPartial?.(item.capability,item,prompt)||business.format?.(item.capability,item,prompt)||business.format?.(item.capability,item,'');
   const missing=status==='missing_data'&&{en:'No value was available for the requested scope.',zh:'此范围内没有可核实的数值。',ms:'Nilai untuk skop ini tiada.'}[language];
@@ -78,11 +78,16 @@ export function partialInvestigationReply({confirmed,attempts,prompt,business,re
   // Keep every record line and never deduplicate across scopes.
   const {mode,page,...criteria}=args;
   const key=JSON.stringify([item.capability,item.resolved_scope,item.outlet?.id,criteria,lines[0]]);
-  if(rendered.has(key)&&['summary','list'].includes(mode)&&rendered.get(key)!==mode)lines.shift();
-  if(['summary','list'].includes(mode))rendered.set(key,mode);
+  const previous=rendered.get(key);
+  if(['summary','list'].includes(mode)){
+   const repeatedCount=previous&&previous.total===item.total_matching&&item.aggregate_complete===true&&
+    Number.isSafeInteger(item.total_matching)&&previous.page!==page&&lines.length===1&&!formatted;
+   if(previous&&(previous.mode!==mode||repeatedCount))lines.shift();
+   rendered.set(key,{mode,page,total:item.total_matching});
+  }
   const line=lines.join('\n');
   if(!line)return null;
-  const cap=confirmed.length>=4?405:650;
+  const cap=confirmed.length>5?280:confirmed.length>=4?405:650;
   return '['+(index+1)+'] '+(line.length>cap?line.slice(0,cap-1)+'…':line);
  }).filter(Boolean);
  const lastError=unresolvedToolFailures(attempts,confirmed,business,prompt).at(-1);

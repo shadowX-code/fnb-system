@@ -63,6 +63,21 @@ export async function readYearlyOutletReporting(caller,args,signal,now=new Date(
   period_complete:comparableAll&&aggregate.completeness==='complete'};
 }
 
+// The ranking projection contains comparable results only. Individual amounts
+// remain available in the canonical annual financials for a named outlet.
+export function projectYearlyRanking(data,args){
+ const pnl=data.annual_pnl;
+ if(args?.measure!=='yearly_outlet_review'||!pnl?.rank||pnl.rank.comparable_all)return data;
+ const cohorts=pnl.rank.cohorts.filter(group=>group.count>1);
+ const matched=new Set(cohorts.map(group=>group.months.join(',')));
+ const outlets=pnl.rank.outlets.map(row=>{
+  if(row.ebitda===null||matched.has(row.months.join(',')))return row;
+  return {outlet:row.outlet,months:row.months,ranking_status:'no_comparable_peer'};
+ });
+ return {...data,annual_pnl:{...pnl,rank:{...pnl.rank,cohorts,outlets,
+  coverage_basis:'Compare only within a cohort of identical recorded months. Outlets without a peer have no rank.'}}};
+}
+
 export function formatYearlyOutletReporting(e,prompt=''){
  const p=e.annual_pnl;
  if(!p)return null;

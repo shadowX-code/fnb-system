@@ -31,7 +31,15 @@ const comparison=/\b(?:compar\w*|versus|vs|between|prior\s+and|current\s+and|ban
 // uses an anchored year only when that year came from a verified read.
 // Convert explicit month-first calendar windows to the existing ISO validation
 // contract. Only the opt-in Text runner uses this input normalization.
-export function normalizeCalendarWindow(text){
+export function normalizeCalendarWindow(text,now=new Date()){
+ // A year qualifying named months is not itself the requested time window.
+ const namedMonth='(?:'+monthNames+')';
+ const monthList=namedMonth+'(?:\\s*(?:,|and|versus|vs\\.?|dan)\\s*'+namedMonth+')*';
+ const qualified=new RegExp('\\b('+monthList+')\\s+(?:of\\s+)?(this|current|previous|last) year\\b','giu');
+ text=text.replace(qualified,(_,list,relativeYear)=>{
+  const year=malaysiaPeriod(/^(?:last|previous)$/iu.test(relativeYear)?'previous_year':'year',now).year;
+  return list.replace(new RegExp('\\b'+namedMonth+'\\b','giu'),month=>month+' '+year);
+ });
  const range=new RegExp('\\b('+monthNames+')\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:to|through|until|[-–—])\\s*(?:('+monthNames+')\\.?\\s+)?(\\d{1,2})(?:st|nd|rd|th)?[,]?\\s+(20\\d{2})\\b','giu');
  return text.replace(range,(original,first,firstDay,last,lastDay,year)=>{
   const a=months[first.toLowerCase().slice(0,3)],b=months[(last||first).toLowerCase().slice(0,3)];

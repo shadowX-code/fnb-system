@@ -45,7 +45,7 @@ Current operational P&L semantics are explicit: Financial Revenue is the sales-c
 
 The canonical Reporting read boundary is the authenticated, outlet-scoped server contract exposed through `reportingService`. Its monthly financial contract returns each source as an amount plus `present`/`missing` state and returns `complete` only when Revenue, purchase-based COGS, and OpEx are all present. The yearly/YTD dataset reuses that monthly contract for a fixed January–December grid; missing or future months remain null, and incomplete years are explicitly YTD/incomplete rather than finalized yearly P&L.
 
-The Assistant's existing operational-financial READ can retrieve the page’s annual/YTD report. It uses the same yearly Reporting RPC and Outlet P&L projection. Each metric retains its recorded-month coverage. Cross-outlet extrema compare only outlets with identical EBITDA month coverage and disclose excluded or failed outlets. The result retains the page’s management EBITDA and purchase-based cost definitions.
+The Assistant's existing operational-financial READ can retrieve the page’s annual/YTD report. It uses the same yearly Reporting RPC and Outlet P&L projection. Each metric retains its recorded-month coverage. The ranking projection identifies outlets without comparable peers and excludes their individual amounts from the ranking. Their named annual reports retain those amounts. Cross-outlet extrema compare only outlets with identical EBITDA month coverage and disclose excluded or failed outlets. The result retains the page’s management EBITDA and purchase-based cost definitions.
 
 ### Restaurant Dashboard
 

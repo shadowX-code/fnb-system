@@ -4,7 +4,7 @@ import {formatMonetaryComparisons,operationalAnalysis,verifiedAnswerAmounts,veri
 import {compareOperationalReports} from '../_shared/finance/operationalComparison.js';
 import {assistantQuery} from './business.js';
 import {generateText} from './provider.js';
-import {readYearlyOutletReporting} from '../_shared/finance/yearlyOutletReporting.js';
+import {projectYearlyRanking,readYearlyOutletReporting} from '../_shared/finance/yearlyOutletReporting.js';
 import {evidenceStatus} from './investigationEvidence.js';
 
 const operation=assistantQuery('read_factory_finished_goods');
@@ -153,6 +153,11 @@ test('annual Outlet P&L uses authorized page evidence, keeps zero distinct and r
  assert.deepEqual(r.annual_pnl.rank.cohorts[0].lowest_outlets,['B']);
  assert.deepEqual(r.annual_pnl.rank.cohorts[0].months,[1]);
  assert.equal(r.annual_pnl.rank.cohorts[1].highest,125);
+ const ranking=projectYearlyRanking(r,{measure:'yearly_outlet_review'}).annual_pnl.rank;
+ assert.equal(ranking.cohorts.length,1);
+ assert.equal(ranking.outlets.find(row=>row.ranking_status==='no_comparable_peer').ebitda,undefined);
+ assert.equal(ranking.with_ebitda,r.annual_pnl.rank.with_ebitda);
+ assert.equal(projectYearlyRanking(r,{measure:'yearly_financials'}),r);
  assert.equal(evidenceStatus(r),'partial_coverage');
  const population=await readYearlyOutletReporting(caller,{outlet_id:null,year:2026,measure:'yearly_financials'},undefined,now);
  assert.deepEqual(population.annual_pnl.rank.cohorts,r.annual_pnl.rank.cohorts);

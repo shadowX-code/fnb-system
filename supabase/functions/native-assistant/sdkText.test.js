@@ -1,11 +1,16 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {sdkModel,sdkTextTurn} from './sdkText.js';
+import {assistantQuery} from './business.js';
+import {AssistantError} from './provider.js';
 import {normalizeCalendarWindow} from './investigationScope.js';
 
 test('explicit day windows preserve inclusive dates without broadening the scope',()=>{
  assert.equal(normalizeCalendarWindow('November 2 through 8, 2026'),'2026-11-02 through 2026-11-08');
  assert.equal(normalizeCalendarWindow('Nov 29 to December 2, 2026'),'2026-11-29 through 2026-12-02');
+ const now=new Date('2025-12-31T17:00:00Z');
+ assert.equal(normalizeCalendarWindow('July and August this year',now),'July 2026 and August 2026');
+ assert.equal(normalizeCalendarWindow('February of last year',now),'February 2025');
  assert.equal(normalizeCalendarWindow('February 30 through 31, 2026'),'February 30 through 31, 2026');
 });
 test('failed synthesis delivers only durably retained evidence and meters successful provider calls',async()=>{
@@ -51,4 +56,90 @@ test('a failed READ cannot deliver an unsupported figure',async()=>{
   run:async({invoke})=>{await invoke('read_factory_suppliers',{});return 'Exactly 900 suppliers.';}
  });
  assert.equal(result.sdk_usage.read_attempts,1);assert.doesNotMatch(result.reply,/900/);
+});
+
+test('an explicit unnamed SDK scope reaches a native population READ with its required nullable ID',async()=>{
+ const name='read_operational_financials';
+ const operation=assistantQuery(name);
+ const requested={year:2026,month:null,compare_year:null,compare_month:null,measure:'yearly_outlet_review',outlet_name:null};
+ const business={resourceIndex:()=>[name],turnScope:()=>({}),execute:async (_,envelope)=>{
+  const {outlet_name,...args}=JSON.parse(envelope.arguments_json);
+  assert.equal(outlet_name,null);
+  assert.equal(operation.validate(args).outlet_id,null);
+  return {capability:name,access_scope_proof:'proof'};
+ }};
+ await sdkTextTurn({prompt:'Compare this year'},'test-key',{business,history:async()=>({}),verify:async()=>{},onTool:async()=>{},
+  run:async({tools,invoke})=>{
+   assert.equal(tools[0].parameters.properties.outlet_id,undefined);
+   assert.match(tools[0].parameters.properties.measure.description,/identical month coverage/);
+   assert.equal((await invoke(name,requested)).evidence_id,1);
+   return 'Verified.';
+  }});
+});
+
+test('SDK-wrapped admission failure retains its cause and the actual rejected field',async()=>{
+ const name='read_factory_suppliers';
+ const marks=[];
+ const business={resourceIndex:()=>[name],turnScope:()=>({}),execute:async(_,args)=>{
+  if(JSON.parse(args.arguments_json).page===2)return {no_evidence:true,error:'tool_arguments_invalid',
+    query_outcome:'UNSUPPORTED',validation:{reason:'unsupported_value',field:'page'}};
+  return {capability:name,total_matching:2,access_scope_proof:'proof'};
+ }};
+ const result=await sdkTextTurn({prompt:'Compare the results'},'test-key',{business,history:async()=>({}),verify:async()=>{},
+  onTool:async(_,item,mark)=>{if(mark)marks.push(mark);},
+  run:async({invoke})=>{
+   await invoke(name,{page:1});
+   await invoke(name,{page:2});
+   throw new Error('Wrapped by client',{cause:new AssistantError('investigation_budget',409)});
+  }});
+ assert.equal(marks[0].reason,'investigation_budget');
+ assert.equal(marks[0].steps[1].field,'page');
+ assert.match(result.reply,/budget/);
+ assert.equal(result.sdk_usage.stop_reason,'investigation_budget');
+});
+
+test('quoted entity references require retained proof, mention in the reply and current authorization',async()=>{
+ const record={capability:'read_factory_suppliers',access_scope_proof:'private-proof',
+  rows:[{name:'Named Supplier'},{name:'Unmentioned Supplier'}]};
+ const prior={seq:1,state:'completed',prompt:'Which supplier?',reply:'Named Supplier cost 8200.',evidence:record};
+ const result=await sdkTextTurn({prompt:'That company?'},'test-key',{
+  business:{resourceIndex:()=>[],turnScope:()=>({})},history:async()=>({turns:[prior]}),
+  verify:async records=>assert.deepEqual(records,[record]),
+  run:async({input})=>{
+   const text=input[0].content[0].text;
+   assert.match(text,/mentioned_entities.*Named Supplier/);
+   assert.doesNotMatch(text,/8200|Unmentioned Supplier|private-proof/);
+   return 'Which detail would you like to check?';
+  }});
+ assert.equal(result.sdk_usage.read_attempts,0);
+});
+
+test('a pessimistic byte estimate admits only generations that fit the existing hold',async()=>{
+ for(const [actual,fits] of [[20000,true],[121000,false]]){
+  const urls=[];
+  const promise=sdkTextTurn({prompt:'Continue'},'test-key',{
+   business:{resourceIndex:()=>[],turnScope:()=>({})},history:async()=>({}),verify:async()=>{},
+   run:async({fetch})=>{
+    const body={model:sdkModel,store:false,max_output_tokens:1100,tools:[],input:'x'.repeat(122000)};
+    await fetch('https://api.openai.com/v1/responses',{body:JSON.stringify(body)});
+    return 'Done.';
+   },transport:async(url,init)=>{
+    urls.push(url);
+    if(url.endsWith('/input_tokens')){
+     const body=JSON.parse(init.body);
+     assert.equal(body.input.length,122000);
+     assert.equal(body.model,sdkModel);
+     assert.equal(body.max_output_tokens,undefined);
+     return Response.json({object:'response.input_tokens',input_tokens:actual});
+    }
+    return Response.json({usage:{input_tokens:actual,output_tokens:30}});
+   }
+  });
+  if(fits){
+   const result=await promise;
+   assert.equal(result.sdk_usage.token_checks,1);
+   assert.equal(result.sdk_usage.provider_calls,1);
+  } else await assert.rejects(promise,{code:'investigation_budget'});
+  assert.equal(urls.length,fits?2:1);
+ }
 });

@@ -106,3 +106,12 @@ test('an undated same-outlet read does not erase or transfer a verified period',
  assert.deepEqual((await through('b')).periods,[]);
  assert.deepEqual((await through('a',{...prior,scope_withheld:true})).periods,[]);
 });
+
+test('partial evidence renders a paginated total once and preserves later distinct filter results',()=>{
+ const entry=(page,status,total)=>({capability:'read_outlet_directory',total_matching:total,aggregate_complete:true,
+  requested_scope:{mode:'list',page,status}});
+ const confirmed=[entry(1,'all',22),entry(2,'all',22),entry(1,'active',8),entry(1,'inactive',14)];
+ const reply=partialInvestigationReply({confirmed,attempts:[],prompt:'Check the outlets',business:{}});
+ assert.equal(reply.match(/22 matching records/g)?.length,1);
+ assert.match(reply,/14 matching records/);
+});

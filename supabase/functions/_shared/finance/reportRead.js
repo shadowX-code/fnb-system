@@ -6,7 +6,7 @@ import {verifyClosingCoverage} from '../restaurant/closingValuation.js';
 import {matchSemanticTopic} from '../assistant/semanticDiscovery.js';
 import {actualCogsEvidence,financeAnalyses,purchaseRatioEvidence} from './reportSemantics.js';
 import {invalidArgument,readContract,requireArgumentValues,uuid} from '../assistant/readContract.js';
-import {formatYearlyOutletReporting,readYearlyOutletReporting,yearlyReportingRpc} from './yearlyOutletReporting.js';
+import {formatYearlyOutletReporting,projectYearlyRanking,readYearlyOutletReporting,yearlyReportingRpc} from './yearlyOutletReporting.js';
 
 const year={type:'number',minimum:2000,maximum:2100};
 const month={type:'number',minimum:1,maximum:12};
@@ -312,7 +312,7 @@ export const reportRead=readContract({
   }
   throw new AssistantError('business_result_limit',413);
  },
- project:data=>({...data,limitations:'Outlet P&L management EBITDA reflects purchase-based costs, not statutory net profit. For annual answers use recorded_months.management_ebitda to identify the months that support EBITDA. Revenue may be recorded in additional months. Preserve missing/partial source indicators. A comparison needs recorded values from both periods; missing data is not zero.'}),
+ project:(data,args)=>({...projectYearlyRanking(data,args),limitations:'Outlet P&L management EBITDA reflects purchase-based costs, not statutory net profit. For annual answers use recorded_months.management_ebitda to identify the months that support EBITDA. Revenue may be recorded in additional months. Preserve missing/partial source indicators. A comparison needs recorded values from both periods; missing data is not zero.'}),
  requiresQualification:(items,reply='')=>items.some(e=>e.annual_pnl||e.report?.financials?.net_profit)&&
   /\b(?:net profit|net income|statutory profit|untung bersih|keuntungan bersih)\b|净利润|淨利潤/iu.test(reply),
  // The provider still selects the read. Narrate the source's exact period
