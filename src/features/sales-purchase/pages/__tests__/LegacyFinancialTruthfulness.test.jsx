@@ -14,22 +14,22 @@ describe("legacy financial truthfulness", () => {
   it("does not use browser source totals when Reporting is incomplete", async () => {
     read.mockResolvedValue(buildYearlyFinancialDataset({ year: 2026, currentYear: 2026, currentMonth: 1, monthlyContracts: [] }));
     render(<OutletPnlPage store={store} ui={{ notify: vi.fn() }} />);
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Incomplete financial evidence"));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Partial YTD"));
     expect(screen.queryByText(/987,654/)).toBeNull();
     expect(screen.queryByText("RM 0.00")).toBeNull();
-    expect(screen.getByText(/EBITDA trend unavailable/)).toBeTruthy();
+    expect(screen.getByText(/Revenue trend unavailable/)).toBeTruthy();
   });
   it("renders published zero beneath EBITDA without changing financial completeness", async () => {
     read.mockResolvedValue(buildYearlyFinancialDataset({
-      year: 2026, currentYear: 2026, currentMonth: 1,
+      year: 2026, currentYear: 2026, currentMonth: 2,
       monthlyContracts: [{ period: { year: 2026, month: 1 }, closing_stock: 0 }],
     }));
     render(<OutletPnlPage store={store} />);
     const [january, february] = await screen.findAllByText("Closing Stock");
     expect(january.parentElement.textContent).toMatch(/Closing StockRM\s*0\.00/);
-    expect(january.parentElement.previousElementSibling.textContent).toBe("EBITDA—");
+    expect(january.parentElement.parentElement.previousElementSibling.textContent).toBe("EBITDA—");
     expect(february.parentElement.textContent).toBe("Closing Stock—");
-    expect(screen.getByText(/Incomplete financial evidence/)).toBeTruthy();
+    expect(screen.getByText(/Partial YTD/)).toBeTruthy();
   });
   it("reports a failed Reporting read, not a valid empty financial result", async () => {
     read.mockRejectedValue(new Error("Reporting unavailable"));

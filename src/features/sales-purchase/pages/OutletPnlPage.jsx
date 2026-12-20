@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Award, BarChart3, Building2, ChevronDown, CircleDollarSign, Download, FileSpreadsheet, FileText, Info, TrendingDown, TrendingUp } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Award, BarChart3, Building2, ChevronDown, CircleDollarSign, Download, FileSpreadsheet, FileText, Info, TrendingDown, TrendingUp } from "lucide-react";
+import PnlExpenseDrawer from "../components/PnlExpenseDrawer.jsx";
 import PageHeader from "../../../components/layout/PageHeader.jsx";
 import FilterBar from "../../../components/forms/FilterBar.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
@@ -266,11 +267,13 @@ export default function OutletPnlPage({ store, ui, auth }) {
   const [year, setYear] = useState(defaultYear(store));
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [report, setReport] = useState({ key: "", loading: true, error: "" });
-  const reportKey = `${outletId}:${year}`;
+  const [expense, setExpense] = useState(null);
   const accessibleOutlets = getAccessibleOutletOptions(auth, store.outlets).filter((option) => option.value !== "all");
   const accessibleKey = accessibleOutlets.map((option) => option.value).join("|");
+  const reportKey = `${outletId}:${year}:${accessibleKey}`;
   useEffect(() => {
     let cancelled = false;
+    setExpense(null);
     setReport({ key: reportKey, loading: true, error: "" });
     const scope = outletId === "all" ? null : outletId;
     Promise.all([
@@ -367,6 +370,10 @@ export default function OutletPnlPage({ store, ui, auth }) {
 
   return (
     <div className="space-y-4">
+      {expense?.key === reportKey && (
+        <PnlExpenseDrawer key={reportKey} outletId={outletId} year={year} item={expense.item}
+          store={store} auth={auth} onClose={() => setExpense(null)} />
+      )}
       <PageHeader
         section="Overview"
         title="Outlet P&L"
@@ -489,7 +496,7 @@ export default function OutletPnlPage({ store, ui, auth }) {
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <Card title="Monthly P&L Breakdown" description="Hover-ready month cards for management review.">
+        <Card title="Monthly P&L Breakdown" description="Select an OpEx amount to see categories and outlet coverage.">
           <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
             {visibleMonthly.map((item) => (
               <div key={item.month} className="rounded-2xl border border-border bg-surface p-3 text-left transition hover:border-primary/20 hover:shadow-sm">
@@ -503,7 +510,14 @@ export default function OutletPnlPage({ store, ui, auth }) {
                 <div className="mt-3 grid gap-1.5">
                   <PnlStatementRow label="Revenue" amount={toCurrency(item.revenue)} ratio="" />
                   <PnlStatementRow label="COGS" amount={item.cogs === null ? "—" : `-${toCurrency(item.cogs)}`} ratio={pnlRatio(item.cogs, item.revenue)} />
-                  <PnlStatementRow label="OpEx" amount={item.opex === null ? "—" : `-${toCurrency(item.opex)}`} ratio={pnlRatio(item.opex, item.revenue)} />
+                  <PnlStatementRow label="OpEx" ratio={pnlRatio(item.opex, item.revenue)} amount={(
+                    <button type="button" className="inline-flex items-center gap-0.5 rounded-sm font-semibold text-primary-ink underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-primary-ink"
+                      aria-label={`View OpEx breakdown for ${item.label} ${year}, ${item.opex == null ? "incomplete" : closingCurrency.format(item.opex)}`}
+                      title="View OpEx breakdown" onClick={() => setExpense({ key: reportKey, item })}>
+                      {item.opex == null ? "—" : `${item.opex > 0 ? "−" : ""}${toCurrency(item.opex)}`}
+                      <ArrowUpRight size={12} aria-hidden="true" />
+                    </button>
+                  )} />
                   <div className="mt-1.5 flex justify-between border-t border-border pt-2.5"><span className="text-xs font-bold text-text-primary">{financialTerminology.ebitda}</span><strong className={`text-base font-bold ${item.netProfit < 0 ? "text-rose-500" : "text-text-primary"}`}>{signedCurrency(item.netProfit)}</strong></div>
                   <div className="space-y-1 text-xs text-text-secondary">
                     <PnlStatementRow
