@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Copy, Lock } from "lucide-react";
+import { AlertTriangle, Copy, Lock, Plus, ListTree } from "lucide-react";
 import PageHeader from "../../../components/layout/PageHeader.jsx";
 import Card from "../../../components/ui/Card.jsx";
+import StatusBadge from "../../../components/ui/StatusBadge.jsx";
 import Badge from "../../../components/ui/Badge.jsx";
 import FilterBar from "../../../components/forms/FilterBar.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
@@ -9,8 +10,8 @@ import { months } from "../data/mockData.js";
 import { operatingExpenseAmount } from "../../../../supabase/functions/_shared/restaurant/operatingExpenseAmounts.js";
 import { operatingExpenseService } from "../../../services/operatingExpenseService.js";
 import ExpenseBreakdown, { breakdownSummary } from "../components/ExpenseBreakdown.jsx";
-import { canEdit, canWrite, notifyPermissionDenied } from "../../../utils/accessControl.js";
-import { monthLabel, toCurrency } from "../utils/analytics.js";
+import { canCreate, canEdit, canWrite } from "../../../utils/accessControl.js";
+import { monthLabel } from "../utils/analytics.js";
 
 function defaultYear(store) {
   const years = (store.operatingExpenses ?? [])
@@ -31,61 +32,30 @@ function getExpense(store, outletId, year, month) {
   );
 }
 
-function buildDrafts(store, outletId, year) {
-  return months.reduce((drafts, month) => {
+const currency = new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" });
+const money = value => value == null ? "—" : currency.format(value);
+const recorded = expense => expense?.amount != null && expense.amount !== "" && Number.isFinite(Number(expense.amount));
+
+export function yearlySummary(store, outletId, year) {
+  const rows = months.map(month => {
     const expense = getExpense(store, outletId, year, month.value);
-    drafts[month.value] = {
-      amount: expense?.amount === undefined || expense?.amount === null ? "" : String(expense.amount),
-      remark: expense?.remark ?? "",
-      saved: Boolean(expense?.id),
-    };
-    return drafts;
-  }, {});
-}
-
-function summaryFromDrafts(drafts) {
-  const rows = months.map((month) => ({
-    ...month,
-    amount: operatingExpenseAmount(drafts[month.value]?.amount),
-    remark: drafts[month.value]?.remark ?? "",
-    saved: Boolean(drafts[month.value]?.saved),
-  }));
-  const total = rows.reduce((sum, row) => sum + row.amount, 0);
-  const average = total / 12;
-  const monthsWithAmount = rows.filter((row) => row.amount > 0);
-  const highest = monthsWithAmount.length ? monthsWithAmount.reduce((best, row) => (row.amount > best.amount ? row : best), monthsWithAmount[0]) : null;
-  const lowest = monthsWithAmount.length ? monthsWithAmount.reduce((best, row) => (row.amount < best.amount ? row : best), monthsWithAmount[0]) : null;
-
-  return { rows, total, average, highest, lowest };
-}
-
-function MiniTrend({ rows, average }) {
-  const max = Math.max(...rows.map((row) => row.amount), 1);
-  return (
-    <div className="mt-4 flex h-14 items-end gap-2 rounded-2xl border border-border bg-slate-50 px-3.5 py-2.5">
-      {rows.map((row) => {
-        const abnormal = average > 0 && row.amount > average * 1.5;
-        return (
-          <div key={row.value} className="flex flex-1 flex-col items-center gap-1">
-            <div
-              className={`w-full max-w-3 rounded-t-full ${abnormal ? "bg-amber-400" : "bg-gradient-to-t from-primary/70 to-primary/40"}`}
-              style={{ height: `${Math.max(7, (row.amount / max) * 36)}px` }}
-              title={`${row.label}: ${toCurrency(row.amount)}`}
-            />
-          </div>
-        );
-      })}
-    </div>
-  );
+    return { ...month, expense, amount: recorded(expense) ? operatingExpenseAmount(expense.amount) : null };
+  });
+  const saved = rows.filter(row => row.amount != null);
+  const count = saved.length;
+  const total = count ? saved.reduce((sum, row) => sum + Math.round(row.amount * 100), 0) / 100 : null;
+  const average = count ? total / count : null;
+  const highest = count ? saved.reduce((best, row) => row.amount > best.amount ? row : best) : null;
+  const lowest = count ? saved.reduce((best, row) => row.amount < best.amount ? row : best) : null;
+  return { rows, count, total, average, highest, lowest };
 }
 
 export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
   const initialOutletId = store.outlets[0]?.id ?? "";
   const [outletId, setOutletId] = useState(initialOutletId);
   const [year, setYear] = useState(defaultYear(store));
-  const [drafts, setDrafts] = useState(() => buildDrafts(store, initialOutletId, defaultYear(store)));
+  const [drafts, setDrafts] = useState({});
   const [savingCells, setSavingCells] = useState({});
-  const [editingCell, setEditingCell] = useState(null);
   const [error, setError] = useState("");
   const [breakdowns, setBreakdowns] = useState(null);
   const [selectedMonth, setSelectedMonth] = useState(null);
@@ -96,11 +66,10 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
   const readOnlyAccess = !writeAllowed;
 
   useEffect(() => {
-    setDrafts(buildDrafts(store, outletId, year));
+    setDrafts({});
     setSavingCells({});
-    setEditingCell(null);
     setError("");
-  }, [outletId, year, store.operatingExpenses]);
+  }, [outletId, year]);
 
   useEffect(() => {
     let current = true;
@@ -120,48 +89,43 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
       ? { scope, records: { ...current.records, [saved.month]: saved } } : current);
   }
 
-  const summary = useMemo(() => summaryFromDrafts(drafts), [drafts]);
+  const summary = useMemo(() => yearlySummary(store, outletId, year), [store, outletId, year]);
+  const savingAny = Object.values(savingCells).some(Boolean);
 
   function isLocked(month) {
     return Boolean(getLock(store, outletId, month, year)?.is_locked);
   }
 
   function canEditMonth(month) {
-    return writeAllowed && !isLocked(month);
+    const permission = getExpense(store, outletId, year, month) ? canEdit : canCreate;
+    return permission(auth, "operating_expenses") && !isLocked(month);
   }
 
-  function updateDraft(month, field, value) {
-    setDrafts((current) => ({
-      ...current,
-      [month]: {
-        ...current[month],
-        [field]: value,
-        saved: false,
-      },
-    }));
+  function updateDraft(row, field, value) {
+    setDrafts(current => {
+      const next = { ...current };
+      const patch = { ...next[row.value], [field]: value };
+      if (value === String(row.expense?.[field] ?? "")) delete patch[field];
+      if (Object.keys(patch).length) next[row.value] = patch;
+      else delete next[row.value];
+      return next;
+    });
   }
 
-  async function saveMonth(month, draftSource = drafts) {
-    if (!outletId) return;
-    if (isLocked(month)) {
-      ui.notify({ title: "Month locked", message: `${monthLabel(month)} ${year} is read-only.`, tone: "error" });
+  async function saveMonth(row, draft = drafts[row.value]) {
+    const month = row.value;
+    if (!outletId || !draft || savingCells[month] || !canEditMonth(month)) return;
+    const amount = draft.amount ?? row.amount;
+    const remark = draft.remark ?? row.expense?.remark ?? "";
+    if (amount == null || amount === "" || !Number.isFinite(Number(amount)) || Number(amount) < 0) {
+      setError("Enter a monthly amount, including 0 for a recorded zero. Blank amounts are not saved.");
       return;
     }
-    if (!writeAllowed) {
-      notifyPermissionDenied(ui, "save operating expenses");
-      return;
-    }
-
-    const draft = draftSource[month] ?? { amount: "", remark: "" };
-    setSavingCells((current) => ({ ...current, [month]: true }));
+    setSavingCells(current => ({ ...current, [month]: true }));
     setError("");
     try {
       const saved = await operatingExpenseService.saveOperatingExpense({
-        outletId,
-        year,
-        month,
-        amount: draft.amount,
-        remark: draft.remark,
+        outletId, year, month, amount, remark, existing: row.expense,
       });
       setStore((current) => ({
         ...current,
@@ -172,14 +136,11 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
           saved,
         ],
       }));
-      setDrafts((current) => ({
-        ...current,
-        [month]: {
-          amount: String(saved.amount ?? 0),
-          remark: saved.remark ?? "",
-          saved: true,
-        },
-      }));
+      setDrafts(current => {
+        const next = { ...current };
+        delete next[month];
+        return next;
+      });
       ui.notify({ title: "OpEx saved", message: `${monthLabel(month)} ${year} saved.` });
     } catch (saveError) {
       console.error("Unable to save operating expense", saveError);
@@ -190,32 +151,13 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
     }
   }
 
-  async function saveMonths(monthValues, draftSource = drafts) {
-    const editableMonths = monthValues.filter((month) => canEditMonth(month));
-    if (!editableMonths.length) return;
-    await Promise.all(editableMonths.map((month) => saveMonth(month, draftSource)));
-  }
-
-  async function duplicatePreviousMonth() {
-    if (!writeAllowed) {
-      notifyPermissionDenied(ui, "update operating expenses");
-      return;
-    }
-    const nextDrafts = { ...drafts };
-    const touched = [];
-    months.forEach((month, index) => {
-      if (index === 0 || !canEditMonth(month.value)) return;
-      const previousMonth = months[index - 1].value;
-      nextDrafts[month.value] = {
-        ...nextDrafts[month.value],
-        amount: nextDrafts[previousMonth]?.amount ?? "",
-        remark: nextDrafts[month.value]?.remark ?? "",
-        saved: false,
-      };
-      touched.push(month.value);
-    });
-    setDrafts(nextDrafts);
-    await saveMonths(touched, nextDrafts);
+  async function duplicatePreviousMonth(row, previous) {
+    if (row.expense || drafts[row.value] || !recorded(previous) || !canEditMonth(row.value)) return;
+    if (await ui.confirm({
+      title: "Duplicate Previous Month?",
+      message: `Copy ${money(previous.amount)} from ${monthLabel(previous.month)} ${previous.year} into ${row.label} ${year}? Only this amount will be saved. Notes and breakdowns stay separate.`,
+      confirmLabel: "Copy amount",
+    })) await saveMonth(row, { amount: previous.amount });
   }
 
   return (
@@ -227,18 +169,9 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
         actions={readOnlyAccess ? <Badge tone="neutral">Read-only access</Badge> : null}
       />
 
-      <FilterBar
-        compact
-        actions={(
-          <>
-            <button className="btn-secondary" type="button" disabled={readOnlyAccess} onClick={duplicatePreviousMonth}>
-              <Copy size={15} /> Duplicate Previous Month
-            </button>
-          </>
-        )}
-      >
+      <FilterBar compact>
         <SelectField
-          label="Outlet"
+          label="Outlet" disabled={savingAny}
           value={outletId}
           className="w-full sm:min-w-56 sm:w-auto"
           options={store.outlets.map((outlet) => ({ value: outlet.id, label: outlet.name }))}
@@ -246,7 +179,7 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
           searchable
         />
         <SelectField
-          label="Year" searchable
+          label="Year" searchable disabled={savingAny}
           value={year}
           className="min-w-32"
           options={[2024, 2025, 2026, 2027].map((item) => ({ value: item, label: item }))}
@@ -265,6 +198,7 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
           period={`${store.outlets.find(outlet => outlet.id === outletId)?.name} · ${monthLabel(selectedMonth)} ${year}`}
           total={getExpense(store, outletId, year, selectedMonth)?.amount}
           outletId={outletId}
+          ui={ui}
           previousItems={() => selectedMonth === 1
             ? operatingExpenseService.previousDecember(outletId, year)
             : records[selectedMonth - 1]?.items ?? []}
@@ -276,7 +210,7 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
       )}
 
       <div className="grid items-start gap-6 2xl:grid-cols-[minmax(0,1fr)_330px]">
-        <Card title="Yearly Operating Expenses Worksheet" description="P&L uses the monthly total. Breakdown shows how much of that total is classified.">
+        <Card title="Yearly Operating Expenses Worksheet" description="Monthly totals feed P&L. Use the copy icon on an empty month to duplicate only the previous amount.">
           <div className="overflow-x-auto px-1 pb-1 pt-3">
             <table className="w-full xl:min-w-[810px] border-collapse max-xl:block text-sm">
               <thead className="table-head max-xl:hidden">
@@ -284,23 +218,26 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
                   <th className="w-28 px-4 py-3.5 text-left">Month</th>
                   <th className="w-52 px-4 py-3.5 text-left">Operating Expenses</th>
                   <th className="min-w-[190px] px-4 py-3.5 text-left">Remark</th>
-                  <th className="w-44 px-4 py-3.5 text-left">Breakdown</th>
+                  <th className="w-48 px-4 py-3.5 text-left">Breakdown</th>
                   <th className="w-36 px-4 py-3.5 text-left">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border max-xl:block">
-                {summary.rows.map((row, index) => {
+                {summary.rows.map(row => {
                   const { count, balance, coverage } = breakdownSummary(
-                    getExpense(store, outletId, year, row.value)?.amount, records?.[row.value]?.items,
+                    row.amount, records?.[row.value]?.items,
                   );
                   const locked = isLocked(row.value);
-                  const abnormal = summary.average > 0 && row.amount > summary.average * 1.5;
+                  const abnormal = row.amount != null && summary.average > 0 && row.amount > summary.average * 1.5;
                   const saving = savingCells[row.value];
-                  const editable = canEditMonth(row.value);
-                  const active = editingCell?.startsWith(`${row.value}:`);
-                  const status = locked ? "Locked" : saving ? "Saving..." : abnormal ? "Warning" : row.saved ? "Saved" : "Unsaved";
+                  const editable = canEditMonth(row.value) && !saving;
+                  const draft = drafts[row.value];
+                  const previous = getExpense(store, outletId, row.value === 1 ? year - 1 : year, row.value === 1 ? 12 : row.value - 1);
+                  const copyable = editable && !row.expense && !draft && recorded(previous)
+                    && (row.value === 1 || !drafts[row.value - 1]);
+                  const status = locked ? "Locked" : saving ? "Saving…" : draft ? "Unsaved" : abnormal ? "Review" : row.amount == null ? "Missing" : "Saved";
                   return (
-                    <tr key={row.value} className={`xl:table-row max-xl:grid max-xl:grid-cols-[minmax(0,1fr)_auto] max-xl:items-center max-xl:gap-2 max-xl:p-3 transition hover:bg-primary/5 ${active ? "bg-primary/5" : abnormal ? "bg-amber-50/55" : index % 2 ? "bg-slate-50/45" : "bg-surface"}`}>
+                    <tr key={row.value} className="xl:table-row max-xl:grid max-xl:grid-cols-[minmax(0,1fr)_auto] max-xl:items-center max-xl:gap-2 max-xl:p-3">
                       <td className="xl:px-4 xl:py-3 align-middle min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-bold text-text-primary">{row.label}</span>
@@ -309,54 +246,39 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
                         <div className="mt-1 text-[11px] font-medium text-text-muted">{year}</div>
                       </td>
                       <td className="xl:px-4 xl:py-3 align-middle min-w-0 max-xl:col-span-2 max-xl:row-start-2">
-                        <input
-                          className={`h-12 w-full rounded-xl border px-4 text-right text-[16px] font-semibold tracking-tight outline-none shadow-sm transition placeholder:text-text-muted/50 hover:-translate-y-px hover:border-primary/30 hover:shadow-md focus:border-primary/70 focus:bg-surface focus:shadow-[0_10px_24px_rgba(34,197,94,0.12)] focus:ring-4 focus:ring-primary/10 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-text-muted ${abnormal ? "border-amber-300 bg-amber-50" : "border-border/80 bg-surface"}`}
-                          aria-label={`Monthly OpEx for ${row.label} (RM)`}
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          disabled={!editable}
-                          placeholder="0.00"
-                          value={drafts[row.value]?.amount ?? ""}
-                          onFocus={(event) => { event.target.select(); setEditingCell(`${row.value}:amount`); }}
-                          onBlur={() => { setEditingCell(null); if (editable) saveMonth(row.value); }}
-                          onChange={(event) => updateDraft(row.value, "amount", event.target.value)}
-                        />
+                        <div className="flex items-center gap-2">
+                          <input className="control min-w-0 w-full text-right font-semibold tabular-nums"
+                            aria-label={`Monthly OpEx for ${row.label} (RM)`}
+                            type="number" min="0" step="0.01" disabled={!editable} placeholder="—"
+                            value={draft?.amount ?? row.amount ?? ""}
+                            onBlur={() => saveMonth(row)}
+                            onChange={event => updateDraft(row, "amount", event.target.value)} />
+                          {copyable && <button type="button" className="icon-btn shrink-0" disabled={savingAny}
+                            title="Duplicate Previous Month" aria-label={`Duplicate Previous Month into ${row.label}`}
+                            onClick={() => duplicatePreviousMonth(row, previous)}><Copy size={15} /></button>}
+                        </div>
                       </td>
                       <td className="xl:px-4 xl:py-3 align-middle min-w-0 max-xl:col-span-2 max-xl:row-start-3">
-                        <input
-                          className="h-12 w-full rounded-xl border border-border/80 bg-surface px-4 text-left text-[13px] font-medium text-text-primary outline-none shadow-sm transition placeholder:text-text-muted/60 hover:-translate-y-px hover:border-primary/25 hover:shadow-md focus:border-primary/60 focus:bg-surface focus:shadow-[0_10px_24px_rgba(34,197,94,0.10)] focus:ring-4 focus:ring-primary/10 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-text-muted"
-                          disabled={!editable}
-                          aria-label={`Remark for ${row.label}`}
-                          placeholder="Optional monthly note"
-                          value={drafts[row.value]?.remark ?? ""}
-                          onFocus={(event) => { event.target.select(); setEditingCell(`${row.value}:remark`); }}
-                          onBlur={() => { setEditingCell(null); if (editable) saveMonth(row.value); }}
-                          onChange={(event) => updateDraft(row.value, "remark", event.target.value)}
-                        />
+                        <input className="control w-full min-w-0" disabled={!editable}
+                          aria-label={`Remark for ${row.label}`} placeholder="Optional monthly note"
+                          value={draft?.remark ?? row.expense?.remark ?? ""}
+                          onBlur={() => saveMonth(row)}
+                          onChange={event => updateDraft(row, "remark", event.target.value)} />
                       </td>
                       <td className="xl:px-4 xl:py-3 align-middle min-w-0 max-xl:col-span-2">
                         <button type="button" disabled={!records || saving}
-                          className={`inline-flex min-h-10 items-center gap-1 text-left text-xs font-semibold hover:underline disabled:opacity-60 ${balance < 0 ? "text-amber-800" : "text-primary-ink"}`}
+                          className="btn-secondary w-full !px-2 !text-xs [&>svg]:shrink-0"
                           aria-label={`Breakdown for ${row.label} ${year}`} onClick={() => setSelectedMonth(row.value)}>
-                          {balance < 0 && <AlertTriangle size={14} aria-label="Over allocated" />}
+                          {balance < 0 ? <AlertTriangle size={14} className="text-amber-700" aria-label="Over allocated" />
+                            : count || !editable ? <ListTree size={14} /> : <Plus size={14} />}
                           {!records ? (breakdowns?.failed ? "Unavailable" : "Loading…")
                             : count ? `${count} ${count === 1 ? "category" : "categories"} · ${coverage}`
                             : editable ? "Add Breakdown" : "View Breakdown"}
                         </button>
                       </td>
                       <td className="xl:px-4 xl:py-3 align-middle min-w-0 max-xl:row-start-1 max-xl:col-start-2">
-                        <div className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
-                          locked ? "border-amber-200 bg-amber-50 text-amber-700" :
-                          saving ? "border-slate-200 bg-slate-50 text-text-muted" :
-                          abnormal ? "border-amber-200 bg-amber-50 text-amber-700" :
-                          row.saved ? "border-emerald-200 bg-emerald-50 text-emerald-700" :
-                          "border-slate-200 bg-slate-50 text-text-muted"
-                        }`}>
-                          {row.saved && !locked && !saving && !abnormal ? <CheckCircle2 size={11} /> : null}
-                          {abnormal ? <AlertTriangle size={11} /> : null}
-                          {status}
-                        </div>
+                        <StatusBadge status={status} tone={status === "Review" ? "amber" : status === "Saved" ? "green" : "gray"}
+                          icon={status === "Review" ? AlertTriangle : false} />
                       </td>
                     </tr>
                   );
@@ -366,31 +288,25 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
           </div>
         </Card>
 
-        <Card title="Yearly Summary" description="Full-year operating expense control.">
-          <div className="space-y-3 p-3.5">
-            <div className="rounded-2xl border border-primary/15 bg-primary/5 p-3.5">
-              <div className="text-xs font-bold uppercase tracking-wide text-text-muted">YTD OpEx</div>
-              <div className="mt-2 text-[28px] font-semibold tracking-tight text-text-primary">{toCurrency(summary.total)}</div>
-              <div className="mt-1 text-xs text-text-secondary">One total monthly value per month</div>
+        <Card title="Yearly Summary" description={`${summary.count} of 12 months recorded`}>
+          <div className="space-y-4 p-4">
+            <progress className="admin-progress" aria-label="Recorded months" max={12} value={summary.count} />
+            <div>
+              <div className="text-xs text-text-secondary">Recorded OpEx</div>
+              <div className="mt-1 break-all text-2xl font-semibold tabular-nums">{money(summary.total)}</div>
             </div>
-            <div className="grid gap-2.5">
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-border/80 bg-slate-50/70 px-3 py-2.5">
-                <span className="text-xs font-semibold text-text-secondary">Average Monthly OpEx</span>
-                <strong className="text-sm text-text-primary">{toCurrency(summary.average)}</strong>
-              </div>
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-border/80 bg-slate-50/70 px-3 py-2.5">
-                <span className="text-xs font-semibold text-text-secondary">Highest Expense Month</span>
-                <strong className="text-right text-sm text-text-primary">{summary.highest ? `${summary.highest.label} · ${toCurrency(summary.highest.amount)}` : "—"}</strong>
-              </div>
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-border/80 bg-slate-50/70 px-3 py-2.5">
-                <span className="text-xs font-semibold text-text-secondary">Lowest Expense Month</span>
-                <strong className="text-right text-sm text-text-primary">{summary.lowest ? `${summary.lowest.label} · ${toCurrency(summary.lowest.amount)}` : "—"}</strong>
-              </div>
-            </div>
-            <MiniTrend rows={summary.rows} average={summary.average} />
-            <div className="rounded-2xl border border-border bg-slate-50 p-3 text-xs leading-5 text-text-secondary">
-              Months above 150% of the yearly average are highlighted in amber for management review.
-            </div>
+            <dl className="divide-y divide-border text-sm">
+              {[
+                ["Monthly average", money(summary.average)],
+                ["Highest", summary.highest && `${summary.highest.label} · ${money(summary.highest.amount)}`],
+                ["Lowest", summary.lowest && `${summary.lowest.label} · ${money(summary.lowest.amount)}`],
+              ].map(([label, value]) => (
+                <div key={label} className="flex flex-wrap justify-between gap-1 py-2">
+                  <dt className="text-text-secondary">{label}</dt><dd className="font-semibold tabular-nums">{value ?? "—"}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="text-xs leading-5 text-text-secondary">Only recorded months count, including zero. Review flags amounts above 150% of their average.</p>
           </div>
         </Card>
       </div>

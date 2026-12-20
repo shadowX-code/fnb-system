@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import OperatingExpensesPage from "../OperatingExpensesPage.jsx";
+import OperatingExpensesPage, { yearlySummary } from "../OperatingExpensesPage.jsx";
 import { breakdownSummary, copyCategories } from "../../components/ExpenseBreakdown.jsx";
 import { operatingExpenseService as service } from "../../../../services/operatingExpenseService.js";
 
@@ -44,6 +44,7 @@ it("saves partial classification independently of the monthly total", async () =
   expect(screen.getByRole("alert").textContent).toMatch(/exceed/);
   fireEvent.change(amount, { target: { value: "24000" } });
   expect(screen.getByText("Unclassified").parentElement.textContent).toMatch(/RM\s*6,000.00/);
+  fireEvent.click(screen.getByText("Add note"));
   fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Team" } });
   fireEvent.click(screen.getByText("Save breakdown"));
   expect(await screen.findByText("1 category · 80%")).toBeTruthy();
@@ -53,7 +54,7 @@ it("saves partial classification independently of the monthly total", async () =
   });
   expect(service.saveOperatingExpense).not.toHaveBeenCalled();
   fireEvent.click(screen.getByLabelText("Breakdown for Jan 2026"));
-  expect(await screen.findByDisplayValue("Team")).toBeTruthy();
+  expect(await screen.findByText("Team")).toBeTruthy();
 });
 
 it.each([[false, false], [true, true]])("respects edit access %s and lock %s", async (edit, locked) => {
@@ -101,4 +102,71 @@ it("creates and selects a category inline without losing the amount", async () =
   fireEvent.click(screen.getByRole("button", { name: "Create Category" }));
   expect(await screen.findByText("Water")).toBeTruthy();
   expect(screen.getByLabelText("Amount (RM)").value).toMatch(/1,200.25/);
+});
+
+function worksheet(amounts) {
+  return {
+    outlets: [{ id: "a", name: "Outlet A" }],
+    operatingExpenses: amounts.map((amount, index) => ({
+      id: String(index), outlet_id: "a", year: 2026, month: index + 1, amount, remark: "Do not copy",
+    })),
+  };
+}
+
+it("counts only recorded months and includes recorded zero in the mean and extrema", () => {
+  expect(yearlySummary(worksheet([5000, 0, null]), "a", 2026)).toMatchObject({
+    count: 2, average: 2500, total: 5000, highest: { label: "Jan" }, lowest: { label: "Feb", amount: 0 },
+  });
+  expect(yearlySummary(worksheet([0]), "a", 2026)).toMatchObject({
+    count: 1, average: 0, highest: { amount: 0 }, lowest: { amount: 0 },
+  });
+  expect(yearlySummary(worksheet([]), "a", 2026)).toMatchObject({
+    count: 0, average: null, total: null, highest: null, lowest: null,
+  });
+});
+
+it("does not mark a lone saved amount abnormal or turn blank blur into a saved zero", async () => {
+  await openMonth();
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(screen.queryByText("Review")).toBeNull();
+  expect(screen.getByText("1 of 12 months recorded")).toBeTruthy();
+  fireEvent.blur(screen.getByLabelText("Monthly OpEx for Feb (RM)"));
+  expect(service.saveOperatingExpense).not.toHaveBeenCalled();
+});
+
+it("confirms one insert for an empty month, never overwrites a zero or cascades", async () => {
+  const ui = { confirm: vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true), notify: vi.fn() };
+  service.listBreakdowns.mockResolvedValue({});
+  service.saveOperatingExpense.mockResolvedValue({ id: "new", amount: 0 });
+  render(<OperatingExpensesPage store={worksheet([400, 0])} setStore={vi.fn()} auth={{ hasPermission: () => true }} ui={ui} />);
+  expect(screen.getByText("Review")).toBeTruthy();
+  const buttons = screen.getAllByLabelText(/Duplicate Previous Month into/);
+  expect(buttons).toHaveLength(1);
+  expect(buttons[0].getAttribute("aria-label")).toMatch(/Mar/);
+  fireEvent.click(buttons[0]);
+  await waitFor(() => expect(ui.confirm).toHaveBeenCalledTimes(1));
+  expect(service.saveOperatingExpense).not.toHaveBeenCalled();
+  fireEvent.click(buttons[0]);
+  await waitFor(() => expect(service.saveOperatingExpense).toHaveBeenCalledTimes(1));
+  expect(service.saveOperatingExpense).toHaveBeenCalledWith({
+    outletId: "a", year: 2026, month: 3, amount: 0, remark: "", existing: undefined,
+  });
+});
+
+it("keeps an unsaved amount and open note across management and protects default categories", async () => {
+  await openMonth();
+  fireEvent.click(screen.getByText("Add item"));
+  fireEvent.change(screen.getByLabelText("Amount (RM)"), { target: { value: "456" } });
+  fireEvent.click(screen.getByText("Add note"));
+  fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Unsubmitted" } });
+  fireEvent.click(screen.getByText("Manage Categories"));
+  fireEvent.click(screen.getByLabelText("Actions for Rent"));
+  expect(await screen.findByRole("menuitem", { name: "Deactivate" })).toBeTruthy();
+  expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+  fireEvent.click(screen.getByText("Cancel"));
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(screen.getByLabelText("Amount (RM)").value).toMatch(/456.00/);
+  expect(screen.getByLabelText("Note").value).toBe("Unsubmitted");
+  expect(service.saveBreakdown).not.toHaveBeenCalled();
 });

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Ban, CheckCircle2, Copy, Ellipsis, Pencil, Plus, Settings2, StickyNote, Trash2 } from "lucide-react";
+import ActionMenu from "../../../components/ui/ActionMenu.jsx";
+import StatusBadge from "../../../components/ui/StatusBadge.jsx";
 import Drawer from "../../../components/ui/Drawer.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
 import { operatingExpenseService } from "../../../services/operatingExpenseService.js";
@@ -52,13 +54,20 @@ function AmountField({ value, disabled, onChange }) {
   );
 }
 
-function CategoryManager({ catalog, outletId, creating, onChange, onBack }) {
+function CategoryManager({ ui, items, catalog, outletId, creating, onChange, onBack }) {
+  const [menu, setMenu] = useState(null);
   const [editing, setEditing] = useState(creating ? {} : null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   async function submit(action, category) {
+    setMenu(null);
+    if (action === "delete" && !(await ui.confirm({
+      title: "Delete category?",
+      message: `Permanently delete “${category.name}” for all outlets in this organization? This cannot be undone.`,
+      danger: true, confirmLabel: "Delete",
+    }))) return;
     setBusy(true);
     setError("");
     try {
@@ -74,6 +83,7 @@ function CategoryManager({ catalog, outletId, creating, onChange, onBack }) {
 
   function edit(category) {
     setError("");
+    setMenu(null);
     setName(category?.name ?? "");
     setEditing(category);
   }
@@ -89,27 +99,47 @@ function CategoryManager({ catalog, outletId, creating, onChange, onBack }) {
           if (!busy && name.trim()) submit(editing.id ? "rename" : "create", editing);
         }}>
           <label className="field-label">Category name
-            <input autoFocus required maxLength={80} disabled={busy} className="control mt-2 w-full min-w-0"
+            <input autoFocus required maxLength={80} disabled={busy} className="control mt-1 w-full min-w-0"
               value={name} onChange={e => setName(e.target.value)} />
           </label>
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className="btn-secondary" disabled={busy} onClick={() => creating ? onBack() : edit(null)}>Cancel</button>
             <button type="submit" className="btn-primary" disabled={busy || !name.trim()}>{editing.id ? "Save name" : "Create Category"}</button>
           </div>
         </form>
       ) : (
         <>
-          <button className="btn-secondary" disabled={busy} onClick={() => edit({})}><Plus size={15} /> Create Category</button>
-          <div className="mt-3 divide-y divide-border text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm text-text-secondary">{catalog.categories.length} categories</span>
+            <button className="btn-secondary" disabled={busy} onClick={() => edit({})}><Plus size={15} /> Create Category</button>
+          </div>
+          <div className="mt-3 divide-y divide-border rounded-xl border border-border text-sm">
             {catalog.categories.map(c => (
-              <div className="flex flex-wrap items-center justify-between gap-2 py-2" key={c.id}>
-                <span className="min-w-0 break-words">{c.name}{!c.active && " (inactive)"}</span>
-                <div className="flex gap-1">
-                  <button className="btn-ghost" disabled={busy} onClick={() => edit(c)}>Rename</button>
-                  <button className="btn-ghost" disabled={busy} onClick={() => submit(c.active ? "deactivate" : "activate", c)}>
-                    {c.active ? "Deactivate" : "Reactivate"}
-                  </button>
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-3 py-2.5" key={c.id}>
+                <div className="min-w-0 break-words font-medium">
+                  {c.name}
+                  {c.original && <div className="text-xs font-normal text-text-secondary">Default</div>}
                 </div>
+                <StatusBadge status={c.active ? "Active" : "Inactive"} tone={c.active ? "green" : "gray"} icon={false} />
+                <ActionMenu open={menu === c.id} onOpenChange={open => setMenu(open ? c.id : null)}
+                  ariaLabel={`Actions for ${c.name}`} width={168}
+                  trigger={({ open, toggle, ariaLabel }) => (
+                    <button className="icon-btn" aria-haspopup="menu" aria-expanded={open} aria-label={ariaLabel}
+                      disabled={busy} onClick={toggle}><Ellipsis size={17} /></button>
+                  )}>
+                  <div role="menu" aria-label={c.name}>
+                    <button role="menuitem" className="gap-2" onClick={() => edit(c)}><Pencil size={15} /> Rename</button>
+                    <button role="menuitem" className="gap-2" onClick={() => submit(c.active ? "deactivate" : "activate", c)}>
+                      {c.active ? <Ban size={15} /> : <CheckCircle2 size={15} />}
+                      {c.active ? "Deactivate" : "Reactivate"}
+                    </button>
+                    {c.canDelete && !items.some(item => item.category_id === c.id) && (
+                      <button role="menuitem" className="is-danger gap-2" onClick={() => submit("delete", c)}>
+                        <Trash2 size={15} /> Delete
+                      </button>
+                    )}
+                  </div>
+                </ActionMenu>
               </div>
             ))}
           </div>
@@ -119,7 +149,7 @@ function CategoryManager({ catalog, outletId, creating, onChange, onBack }) {
   );
 }
 
-export default function ExpenseBreakdown({ period, total, record, editable, outletId, previousItems, onSave, onClose }) {
+export default function ExpenseBreakdown({ ui, period, total, record, editable, outletId, previousItems, onSave, onClose }) {
   const [catalog, setCatalog] = useState(null);
   const [manager, setManager] = useState(null);
   const [items, setItems] = useState([]);
@@ -176,7 +206,7 @@ export default function ExpenseBreakdown({ period, total, record, editable, outl
   }
 
   if (manager) return (
-    <CategoryManager catalog={catalog} outletId={outletId} creating={manager.index != null}
+    <CategoryManager ui={ui} items={items} catalog={catalog} outletId={outletId} creating={manager.index != null}
       onBack={() => setManager(null)} onChange={result => {
         setCatalog(result);
         if (manager.index != null) {
@@ -200,34 +230,43 @@ export default function ExpenseBreakdown({ period, total, record, editable, outl
         {error && <p role="alert" className="text-rose-700">{error}</p>}
         {!catalog ? !error && <p>Loading categories…</p> : <>
           {total == null ? <p>Save the monthly OpEx first to add details.</p> : (
-            <div className="rounded-xl bg-slate-50 p-3 tabular-nums" aria-live="polite">
-              <dl className="grid gap-2 sm:grid-cols-3">
-                {[["Monthly OpEx", cents(total)], ["Classified", classified], ["Unclassified", balance]].map(([label, amount]) => (
-                  <div key={label} className="flex min-w-0 flex-wrap justify-between gap-1 sm:flex-col">
+            <div className="rounded-xl border border-border bg-surface p-4 tabular-nums" aria-live="polite">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-text-secondary">Monthly OpEx</div>
+                  <strong className="break-all text-xl font-semibold">{money.format(total)}</strong>
+                </div>
+                <div className="text-right">
+                  <div className="text-xs text-text-secondary">Coverage</div>
+                  <strong className={balance < 0 ? "text-amber-800" : "text-primary-ink"}>{coverage}</strong>
+                </div>
+              </div>
+              {percent != null && <progress className="admin-progress my-3" aria-label="Coverage" max={100}
+                aria-valuetext={coverage} value={Math.min(100, percent)} />}
+              <dl className="mt-3 grid grid-cols-2 gap-3">
+                {[["Classified", classified], ["Unclassified", balance]].map(([label, amount]) => (
+                  <div key={label} className="min-w-0">
                     <dt className="text-xs text-text-secondary">{label}</dt>
-                    <dd className="break-all font-semibold">{money.format(amount / 100)}</dd>
+                    <dd className="mt-0.5 break-all font-semibold">{money.format(amount / 100)}</dd>
                   </div>
                 ))}
               </dl>
-              <div className="mt-3 flex items-center justify-between text-xs"><span>Coverage</span><strong>{coverage}</strong></div>
-              <progress className={`mt-1 block h-1.5 w-full ${balance < 0 ? "accent-amber-600" : "accent-primary"}`}
-                aria-label="Coverage" max={100} value={Math.min(100, percent ?? 0)} />
               {balance < 0 && <p role="alert" className="mt-2 text-amber-800">
                 Classified expenses exceed monthly OpEx by {money.format(-balance / 100)}. Check the amounts.
               </p>}
             </div>
           )}
           {!editable && <p>Read-only</p>}
-          {editable && <div className="flex flex-wrap justify-between gap-2 text-xs font-semibold text-primary-ink">
-            {canEdit && <button className="min-h-9 hover:underline" disabled={busy} onClick={copyPrevious}>Copy Previous Categories</button>}
-            {catalog.canManage && <button className="min-h-9 hover:underline" disabled={busy} onClick={() => setManager({})}>Manage Categories</button>}
+          {editable && <div className="grid gap-2 sm:flex sm:flex-wrap">
+            {canEdit && <button className="btn-secondary" disabled={busy} onClick={copyPrevious}><Copy size={15} /> Copy Previous Categories</button>}
+            {catalog.canManage && <button className="btn-secondary" disabled={busy} onClick={() => setManager({})}><Settings2 size={15} /> Manage Categories</button>}
           </div>}
           {message && <p role="status">{message}</p>}
-          {items.length > 0 && <div className="hidden grid-cols-[minmax(0,1fr)_11rem_2.5rem] gap-2 text-xs font-medium text-text-secondary sm:grid">
+          {items.length > 0 && <div className="hidden !mb-1 grid-cols-[minmax(0,1fr)_11rem_2.5rem] gap-2 text-xs font-medium text-text-secondary sm:grid">
             <span>Category</span><span className="text-right">Amount (RM)</span>
           </div>}
           {items.map((item, i) => (
-            <div key={i} className="min-w-0 border-b border-border pb-2">
+            <div key={i} className="min-w-0 border-b border-border pb-1.5">
               <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_2.5rem] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_11rem_2.5rem]">
                 <SelectField searchable ariaLabel="Category" placeholder="Select category" className="col-span-2 sm:col-span-1"
                   options={categories.filter(c => c.active || c.id === item.category_id).map(c => ({
@@ -235,20 +274,25 @@ export default function ExpenseBreakdown({ period, total, record, editable, outl
                   }))} disabled={disabled} value={item.category_id}
                   onChange={category_id => update(i, { category_id })}
                   footerAction={catalog.canManage ? ({ close }) => (
-                    <button type="button" className="btn-ghost w-full" onClick={() => { close(); setManager({ index: i }); }}>
+                    <button type="button" className="btn-secondary w-full" onClick={() => { close(); setManager({ index: i }); }}>
                       <Plus size={14} /> Create Category
                     </button>
                   ) : null} />
                 <AmountField disabled={disabled} value={item.amount} onChange={amount => update(i, { amount })} />
-                {canEdit && <button type="button" className="icon-btn" disabled={busy} aria-label={`Remove item ${i + 1}`}
+                {canEdit && <button type="button" className="icon-btn justify-self-center" disabled={busy} aria-label={`Remove item ${i + 1}`}
                   onClick={() => setItems(items.filter((_, index) => i !== index))}><Trash2 size={16} /></button>}
               </div>
               {item.amount !== "" && !validAmount(item.amount) && <p className="mt-1 text-xs text-rose-700">Enter a non-negative amount with up to two decimal places.</p>}
-              {(canEdit || item.note) && <details className="mt-1">
-                <summary className="cursor-pointer py-1 text-xs text-text-secondary">{item.note ? "Note" : "Add note"}</summary>
-                <input className="control w-full min-w-0" aria-label="Note" placeholder="Optional note" disabled={disabled}
-                  value={item.note ?? ""} onChange={e => update(i, { note: e.target.value })} />
-              </details>}
+              {(canEdit || item.note) && <div className="mt-1">
+                <button type="button" className="inline-flex max-w-full items-center gap-1 rounded-md px-1 py-1 text-xs text-text-secondary hover:text-primary-ink focus-visible:outline-2 focus-visible:outline-primary-ink"
+                  aria-expanded={!!item.noteOpen} disabled={busy} onClick={() => update(i, { noteOpen: !item.noteOpen })}>
+                  <StickyNote size={13} className="shrink-0" />
+                  <span className="truncate">{item.noteOpen ? "Hide note" : item.note || "Add note"}</span>
+                </button>
+                {item.noteOpen && <input className="control mb-1 mt-1 w-full min-w-0" aria-label="Note"
+                  placeholder="Optional note" disabled={disabled} value={item.note ?? ""}
+                  onChange={e => update(i, { note: e.target.value })} />}
+              </div>}
             </div>
           ))}
           {canEdit && <button type="button" className="btn-secondary" disabled={busy}

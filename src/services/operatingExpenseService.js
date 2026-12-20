@@ -73,26 +73,30 @@ export const operatingExpenseService = {
     return data ?? null;
   },
 
-  async saveOperatingExpense({ outletId, year, month, amount, remark = "" }) {
+  async saveOperatingExpense({ outletId, year, month, amount, remark = "", existing }) {
+    if (amount == null || String(amount).trim() === "" || !Number.isFinite(Number(amount)) || Number(amount) < 0) {
+      throw new Error("Enter a valid monthly amount.");
+    }
     const { data: userData } = await supabase.auth.getUser();
     const payload = {
       outlet_id: outletId,
       year: Number(year),
       month: Number(month),
-      amount: Number(amount) || 0,
+      amount: Number(amount),
       remark,
       updated_by: userData?.user?.id ?? null,
       updated_at: new Date().toISOString(),
     };
 
-    logOperatingExpenseQuery("upsert:period", "operating_expenses.create/edit", { outletId, year, month });
-    const { data, error } = await supabase
-      .from("operating_expenses")
-      .upsert(payload, { onConflict: "outlet_id,year,month" })
-      .select(selectFields)
-      .single();
-
-    throwSupabaseError("operating_expenses.upsert_period", error);
+    const table = supabase.from("operating_expenses");
+    const query = existing
+      ? table.update(payload).eq("id", existing.id).eq("updated_at", existing.updated_at)
+      : table.insert(payload);
+    const { data, error } = await query.select(selectFields).maybeSingle();
+    if (error?.code === "23505" || (!error && !data)) {
+      throw new Error("This month changed. Reload before saving again.");
+    }
+    throwSupabaseError("operating_expenses.save_period", error);
 
     await auditLogService.createAuditLog({
       action: "operating_expense_updated",
