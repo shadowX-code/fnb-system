@@ -275,7 +275,7 @@
     "docs/domains/payroll.md": "71e7042073d305922da7d469b1579efe171666d08486c226bb940ebdf07d6b53",
     "docs/domains/people-identity-rbac.md": "1d18058beb69907cd924ae50beac09e281c1fe6291128135737edaab00072dab",
     "docs/domains/recruitment.md": "2b6c757b8b5b65f99e88dded07612ef84cf6cbba1262519fd26be692f778fc2b",
-    "docs/domains/restaurant-finance-and-purchasing.md": "f1e2a068971923d66ef2584df40ca83d23eeafd9febb2ac7258af15f50447d97",
+    "docs/domains/restaurant-finance-and-purchasing.md": "2947bad127251a881eac3bf19c5bd61b4deade13f9b3667bab5845607f52b87a",
     "qa/staging/nativeAssistantCertification.mjs": "2422142963e09f829cec02826261d5bf51dc5a525f4289dcf00111caf5d70fa6",
     "qa/staging/nativeAssistantFinanceCostCertification.mjs": "4fc177ab66c750a2f51c1ee926ee83709c96703f866772ce9ea33481ed842622",
     "qa/staging/nativeAssistantOperationalCases.mjs": "a9670919965f5db25ccd8c6374b814ba207c50892e8c04aae5034feda95fe505",
@@ -431,7 +431,7 @@
     "src/features/sales-purchase/pages/DashboardOverviewPage.jsx": "69c79d57898e0afe04e3c7ffbd43fbfad9604e2fdb6f41569b7455642bd8ac98",
     "src/features/sales-purchase/pages/DataHealthPage.jsx": "e7ea8f696fc8cdb4085742b9907eda4c81a20cb7feb5a352e71a2b857efa43e1",
     "src/features/sales-purchase/pages/InventoryControlPage.jsx": "a701138cfd706905265b9ab83d165cc7fd093140c5feb667b962fde3875d7146",
-    "src/features/sales-purchase/pages/OperatingExpensesPage.jsx": "5616af632ed0d4647510bd0ce0da88114e1823773567c97b12362c86a5fc77d1",
+    "src/features/sales-purchase/pages/OperatingExpensesPage.jsx": "3445abbff8cbda9d4ed722ea2ab3f502b7e5475f739d333e37568e42c168d1d6",
     "src/features/sales-purchase/pages/OutletManagementPage.jsx": "a54d6e2b51e9ea0b1c967da41604e8d1175816c86dc961021b2f9adf890e0a68",
     "src/features/sales-purchase/pages/OutletPnlPage.jsx": "371fd50f6ac78829e7144e8027a015f23c503b3e2c66cf09571ae18ca07cff16",
     "src/features/sales-purchase/pages/ProductAnalyticsPage.jsx": "1d03a8feaa9c76a51e0ca6099c8a28b4c156cac257a7190e37c478f29c9b2609",
@@ -470,7 +470,7 @@
     "src/services/inventoryRevalidation.js": "9512a06e7455e2dc96edf20b0a4605e9abce0b0bda44d967c5f6fe19fb0ac889",
     "src/services/jobPositionService.js": "1b858738ac03c4e03abff9c4ced82588667e0b147840e6b56d6178cd4d787d99",
     "src/services/legalEntityService.js": "2d0975a6c3eade3b6c7b49f41ffffbd4bc5172e4cd2e20b0e7586ff2a3cd9e12",
-    "src/services/operatingExpenseService.js": "15ab385e9b7378aedc152a0641193b0bc7e450c01cbf577d23e2d911483e5765",
+    "src/services/operatingExpenseService.js": "dc52339c9561e31e9eee8a03b25816c28bd31a9b5b0f5a8ee08e601a70169526",
     "src/services/outletPnlProjection.js": "531b366388db76af24c1eb0ce71e62a6c5730f06beb1edffc9d75c70726e2840",
     "src/services/outletService.js": "e5e6965bac5253d9e16cda647375be1065a5880c59ae2a6ac9600224f0fd179b",
     "src/services/outletServiceProfileService.js": "c0bec5f144ab748dcfa26cc3331d5bc636bd8abf8b93623e54f579b9f740e23c",
@@ -1283,6 +1283,7 @@
     "supabase/migrations/20261207144616_factory_mesti_calibration_workflow.sql": "00e80fe488d02eaa6fc5d74494bdab4cf4062957e5e73df9f455abfdf42ac202",
     "supabase/migrations/20261210151718_restaurant_purchase_comparison_read.sql": "357d65463988162fcf001fac69b81350a057351b300bf386c93884584098eab0",
     "supabase/migrations/20261211065616_product_analytics_phase_one_authority.sql": "fc4c973f14013df415f3ba4b8dcc9de2ff1f56d20a3731090fdc4663262faa23",
-    "supabase/migrations/20261211084955_marketing_planner_scoped_reads.sql": "2721eba101a43d55f8b90dca575c576d2a98494866f238797a4181be6b4723c2"
+    "supabase/migrations/20261211084955_marketing_planner_scoped_reads.sql": "2721eba101a43d55f8b90dca575c576d2a98494866f238797a4181be6b4723c2",
+    "supabase/migrations/20261220053115_operating_expense_breakdowns.sql": "b2c6c6422395b6aba6f18886170d7b79fc7c38ba84d191f8e8c52bb19ad7d6d3"
   }
 }

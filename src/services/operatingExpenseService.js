@@ -10,6 +10,27 @@ function logOperatingExpenseQuery(operation, permission, context = {}) {
 }
 
 export const operatingExpenseService = {
+  async listBreakdowns(outletId, year) {
+    const { data, error } = await supabase.from("operating_expense_breakdowns")
+      .select("month,items,revision").eq("outlet_id", outletId).eq("year", year);
+    throwSupabaseError("operating_expenses.breakdowns", error);
+    return Object.fromEntries(data.map(row => [row.month, row]));
+  },
+
+  async saveBreakdown({ outletId, year, month, items, revision }) {
+    const table = supabase.from("operating_expense_breakdowns");
+    const period = { outlet_id: outletId, year, month };
+    const query = revision
+      ? table.update({ items }).match({ ...period, revision })
+      : table.insert({ ...period, items });
+    const { data, error } = await query.select("month,items,revision").maybeSingle();
+    if (error?.code === "23505" || (!error && !data)) {
+      throw new Error("Breakdown changed or access expired. Reload before editing again.");
+    }
+    throwSupabaseError("operating_expenses.save_breakdown", error);
+    return data;
+  },
+
   async listOperatingExpenses() {
     logOperatingExpenseQuery("select:list_all", "operating_expenses.view");
     const { data, error } = await supabase

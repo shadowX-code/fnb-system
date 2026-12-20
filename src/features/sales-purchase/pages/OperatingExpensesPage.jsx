@@ -8,7 +8,8 @@ import SelectField from "../../../components/forms/SelectField.jsx";
 import { months } from "../data/mockData.js";
 import { operatingExpenseAmount } from "../../../../supabase/functions/_shared/restaurant/operatingExpenseAmounts.js";
 import { operatingExpenseService } from "../../../services/operatingExpenseService.js";
-import { canWrite, notifyPermissionDenied } from "../../../utils/accessControl.js";
+import ExpenseBreakdown, { breakdownSummary } from "../components/ExpenseBreakdown.jsx";
+import { canEdit, canWrite, notifyPermissionDenied } from "../../../utils/accessControl.js";
 import { monthLabel, toCurrency } from "../utils/analytics.js";
 
 function defaultYear(store) {
@@ -86,6 +87,11 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
   const [savingCells, setSavingCells] = useState({});
   const [editingCell, setEditingCell] = useState(null);
   const [error, setError] = useState("");
+  const [breakdowns, setBreakdowns] = useState(null);
+  const [selectedMonth, setSelectedMonth] = useState(null);
+  const [retry, setRetry] = useState(0);
+  const scope = outletId + ":" + year;
+  const records = breakdowns?.scope === scope ? breakdowns.records : null;
   const writeAllowed = canWrite(auth, "operating_expenses");
   const readOnlyAccess = !writeAllowed;
 
@@ -95,6 +101,24 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
     setEditingCell(null);
     setError("");
   }, [outletId, year, store.operatingExpenses]);
+
+  useEffect(() => {
+    let current = true;
+    setSelectedMonth(null);
+    setBreakdowns(null);
+    if (outletId) operatingExpenseService.listBreakdowns(outletId, year)
+      .then(records => { if (current) setBreakdowns({ scope, records }); })
+      .catch(() => { if (current) setBreakdowns({ scope, failed: true }); });
+    return () => { current = false; };
+  }, [outletId, year, scope, retry]);
+
+  async function saveBreakdown(items) {
+    const saved = await operatingExpenseService.saveBreakdown({
+      outletId, year, month: selectedMonth, items, revision: records[selectedMonth]?.revision,
+    });
+    setBreakdowns(current => current?.scope === scope
+      ? { scope, records: { ...current.records, [saved.month]: saved } } : current);
+  }
 
   const summary = useMemo(() => summaryFromDrafts(drafts), [drafts]);
 
@@ -232,20 +256,39 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
 
       {error ? <div className="card border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-700">{error}</div> : null}
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_330px]">
-        <Card title="Yearly Operating Expenses Worksheet" description="One total OpEx amount and one optional remark per month. Category breakdown can be added later.">
+      {breakdowns?.failed && <div role="alert" className="flex items-center gap-3 text-sm">
+        Could not load expense breakdowns.
+        <button type="button" className="btn-secondary" onClick={() => setRetry(value => value + 1)}>Retry</button>
+      </div>}
+      {selectedMonth && records && (
+        <ExpenseBreakdown
+          period={`${store.outlets.find(outlet => outlet.id === outletId)?.name} · ${monthLabel(selectedMonth)} ${year}`}
+          total={getExpense(store, outletId, year, selectedMonth)?.amount}
+          record={records[selectedMonth]}
+          editable={canEdit(auth, "operating_expenses") && !isLocked(selectedMonth)}
+          onClose={() => setSelectedMonth(null)}
+          onSave={saveBreakdown}
+        />
+      )}
+
+      <div className="grid items-start gap-6 2xl:grid-cols-[minmax(0,1fr)_330px]">
+        <Card title="Yearly Operating Expenses Worksheet" description="P&L uses the monthly total. Breakdown shows how much of that total is classified.">
           <div className="overflow-x-auto px-1 pb-1 pt-3">
-            <table className="w-full min-w-[920px] border-collapse text-sm">
+            <table className="w-full min-w-[810px] border-collapse text-sm">
               <thead className="table-head">
                 <tr>
                   <th className="w-28 px-4 py-3.5 text-left">Month</th>
-                  <th className="w-64 px-4 py-3.5 text-left">Operating Expenses</th>
-                  <th className="min-w-[320px] px-4 py-3.5 text-left">Remark</th>
+                  <th className="w-52 px-4 py-3.5 text-left">Operating Expenses</th>
+                  <th className="min-w-[190px] px-4 py-3.5 text-left">Remark</th>
+                  <th className="w-44 px-4 py-3.5 text-left">Breakdown</th>
                   <th className="w-36 px-4 py-3.5 text-left">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {summary.rows.map((row, index) => {
+                  const { count, balance, coverage } = breakdownSummary(
+                    getExpense(store, outletId, year, row.value)?.amount, records?.[row.value]?.items,
+                  );
                   const locked = isLocked(row.value);
                   const abnormal = summary.average > 0 && row.amount > summary.average * 1.5;
                   const saving = savingCells[row.value];
@@ -285,6 +328,15 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
                           onBlur={() => { setEditingCell(null); if (editable) saveMonth(row.value); }}
                           onChange={(event) => updateDraft(row.value, "remark", event.target.value)}
                         />
+                      </td>
+                      <td className="px-4 py-4 align-middle">
+                        <button type="button" className="btn-secondary" disabled={!records || saving}
+                          aria-label={`Breakdown for ${row.label} ${year}`} onClick={() => setSelectedMonth(row.value)}>
+                          Breakdown
+                        </button>
+                        <div className={`mt-1 text-xs ${balance < 0 ? "font-semibold text-amber-700" : "text-text-muted"}`}>
+                          {records ? `${count} ${count === 1 ? "category" : "categories"} · ${coverage}${balance < 0 ? " · Check" : ""}` : breakdowns?.failed ? "Unavailable" : "Loading…"}
+                        </div>
                       </td>
                       <td className="px-4 py-4 align-middle">
                         <div className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
