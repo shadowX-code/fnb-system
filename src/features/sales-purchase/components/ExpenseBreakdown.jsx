@@ -6,7 +6,7 @@ import Drawer from "../../../components/ui/Drawer.jsx";
 import SelectField from "../../../components/forms/SelectField.jsx";
 import { operatingExpenseService } from "../../../services/operatingExpenseService.js";
 
-const money = new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" });
+export const expenseCurrency = new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" });
 const validAmount = value => /^[0-9]{1,12}([.][0-9]{1,2})?$/.test(String(value));
 const cents = amount => Math.round(Number(amount) * 100);
 
@@ -17,6 +17,37 @@ export function breakdownSummary(total, items = []) {
   const balance = total == null ? null : cents(total) - classified;
   const percent = cents(total) > 0 ? Number((100 * classified / cents(total)).toFixed(1)) : null;
   return { count, classified, balance, percent, coverage: percent == null ? "—" : percent + "%" };
+}
+
+export function ExpenseBreakdownSummary({ total, items, label = "Monthly OpEx" }) {
+  const { classified, balance, coverage, percent } = breakdownSummary(total, items);
+  return (
+    <div className="rounded-xl border border-border bg-surface p-4 tabular-nums" aria-live="polite">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-xs font-medium text-text-secondary">{label}</div>
+          <strong className="break-all text-xl font-semibold">{expenseCurrency.format(total)}</strong>
+        </div>
+        <div className="text-right">
+          <div className="text-xs text-text-secondary">Coverage</div>
+          <strong className={balance < 0 ? "text-amber-800" : "text-primary-ink"}>{coverage}</strong>
+        </div>
+      </div>
+      {percent != null && <progress className="admin-progress my-3" aria-label="Coverage" max={100}
+        aria-valuetext={coverage} value={Math.min(100, percent)} />}
+      <dl className="mt-3 grid grid-cols-2 gap-3">
+        {[["Classified", classified], ["Unclassified", balance]].map(([label, amount]) => (
+          <div key={label} className="min-w-0">
+            <dt className="text-xs text-text-secondary">{label}</dt>
+            <dd className="mt-0.5 break-all font-semibold">{expenseCurrency.format(amount / 100)}</dd>
+          </div>
+        ))}
+      </dl>
+      {balance < 0 && <p role="alert" className="mt-2 text-amber-800">
+        Classified expenses exceed monthly OpEx by {expenseCurrency.format(-balance / 100)}. Check the amounts.
+      </p>}
+    </div>
+  );
 }
 
 function categoryId(item, categories) {
@@ -45,7 +76,7 @@ function AmountField({ value, disabled, onChange }) {
   return (
     <input className="control w-full min-w-0 text-right tabular-nums" aria-label="Amount (RM)"
       inputMode="decimal" placeholder="RM 0.00" disabled={disabled}
-      value={focused || !validAmount(value) ? value : money.format(value)}
+      value={focused || !validAmount(value) ? value : expenseCurrency.format(value)}
       onFocus={e => { setFocused(true); e.target.select(); }} onBlur={() => setFocused(false)}
       onChange={e => {
         const raw = e.target.value.trim().replace(/^RM\s*/i, "");
@@ -169,7 +200,6 @@ export default function ExpenseBreakdown({ ui, period, total, record, editable, 
 
   const categories = catalog?.categories ?? [];
   const complete = item => item.category_id && validAmount(item.amount);
-  const { classified, balance, coverage, percent } = breakdownSummary(total, items.filter(complete));
   const canEdit = editable && total != null && catalog;
   const disabled = busy || !canEdit;
 
@@ -230,31 +260,7 @@ export default function ExpenseBreakdown({ ui, period, total, record, editable, 
         {error && <p role="alert" className="text-rose-700">{error}</p>}
         {!catalog ? !error && <p>Loading categories…</p> : <>
           {total == null ? <p>Save the monthly OpEx first to add details.</p> : (
-            <div className="rounded-xl border border-border bg-surface p-4 tabular-nums" aria-live="polite">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-text-secondary">Monthly OpEx</div>
-                  <strong className="break-all text-xl font-semibold">{money.format(total)}</strong>
-                </div>
-                <div className="text-right">
-                  <div className="text-xs text-text-secondary">Coverage</div>
-                  <strong className={balance < 0 ? "text-amber-800" : "text-primary-ink"}>{coverage}</strong>
-                </div>
-              </div>
-              {percent != null && <progress className="admin-progress my-3" aria-label="Coverage" max={100}
-                aria-valuetext={coverage} value={Math.min(100, percent)} />}
-              <dl className="mt-3 grid grid-cols-2 gap-3">
-                {[["Classified", classified], ["Unclassified", balance]].map(([label, amount]) => (
-                  <div key={label} className="min-w-0">
-                    <dt className="text-xs text-text-secondary">{label}</dt>
-                    <dd className="mt-0.5 break-all font-semibold">{money.format(amount / 100)}</dd>
-                  </div>
-                ))}
-              </dl>
-              {balance < 0 && <p role="alert" className="mt-2 text-amber-800">
-                Classified expenses exceed monthly OpEx by {money.format(-balance / 100)}. Check the amounts.
-              </p>}
-            </div>
+            <ExpenseBreakdownSummary total={total} items={items.filter(complete)} />
           )}
           {!editable && <p>Read-only</p>}
           {editable && <div className="grid gap-2 sm:flex sm:flex-wrap">

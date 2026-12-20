@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Copy, Lock, Plus, ListTree } from "lucide-react";
+import useAdminLocation from "../../../app/useAdminLocation.js";
 import PageHeader from "../../../components/layout/PageHeader.jsx";
 import Card from "../../../components/ui/Card.jsx";
 import StatusBadge from "../../../components/ui/StatusBadge.jsx";
@@ -51,9 +52,15 @@ export function yearlySummary(store, outletId, year) {
 }
 
 export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
-  const initialOutletId = store.outlets[0]?.id ?? "";
+  const query = useAdminLocation()?.query;
+  const requested = store.outlets.find(outlet => outlet.id === query?.outletId);
+  const [requestedYear, requestedMonth] = (query?.opexPeriod ?? "").split("-").map(Number);
+  const linked = requested && Number.isInteger(requestedYear) && requestedYear >= 2000 && requestedYear <= 2100
+    && months.some(month => month.value === requestedMonth);
+  const pendingLink = useRef(Boolean(linked));
+  const initialOutletId = (linked ? requested : store.outlets[0])?.id ?? "";
   const [outletId, setOutletId] = useState(initialOutletId);
-  const [year, setYear] = useState(defaultYear(store));
+  const [year, setYear] = useState(linked ? requestedYear : defaultYear(store));
   const [drafts, setDrafts] = useState({});
   const [savingCells, setSavingCells] = useState({});
   const [error, setError] = useState("");
@@ -80,6 +87,14 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
       .catch(() => { if (current) setBreakdowns({ scope, failed: true }); });
     return () => { current = false; };
   }, [outletId, year, scope, retry]);
+
+  useEffect(() => {
+    if (!pendingLink.current || !records) return;
+    pendingLink.current = false;
+    if (outletId !== requested?.id || year !== requestedYear) return;
+    if (getExpense(store, outletId, year, requestedMonth)) setSelectedMonth(requestedMonth);
+    else document.getElementById(`opex-amount-${requestedMonth}`)?.focus();
+  }, [records, store, outletId, year, requested?.id, requestedYear, requestedMonth]);
 
   async function saveBreakdown(items) {
     const saved = await operatingExpenseService.saveBreakdown({
@@ -182,7 +197,7 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
           label="Year" searchable disabled={savingAny}
           value={year}
           className="min-w-32"
-          options={[2024, 2025, 2026, 2027].map((item) => ({ value: item, label: item }))}
+          options={[...new Set([2024, 2025, 2026, 2027, year])].sort().map((item) => ({ value: item, label: item }))}
           onChange={(nextValue) => setYear(Number(nextValue))}
         />
       </FilterBar>
@@ -248,7 +263,7 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
                       <td className="xl:px-4 xl:py-3 align-middle min-w-0 max-xl:col-span-2 max-xl:row-start-2">
                         <div className="flex items-center gap-2">
                           <input className="control min-w-0 w-full text-right font-semibold tabular-nums"
-                            aria-label={`Monthly OpEx for ${row.label} (RM)`}
+                            id={`opex-amount-${row.value}`} aria-label={`Monthly OpEx for ${row.label} (RM)`}
                             type="number" min="0" step="0.01" disabled={!editable} placeholder="—"
                             value={draft?.amount ?? row.amount ?? ""}
                             onBlur={() => saveMonth(row)}

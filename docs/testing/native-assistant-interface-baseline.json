@@ -275,14 +275,14 @@
     "docs/domains/payroll.md": "71e7042073d305922da7d469b1579efe171666d08486c226bb940ebdf07d6b53",
     "docs/domains/people-identity-rbac.md": "1d18058beb69907cd924ae50beac09e281c1fe6291128135737edaab00072dab",
     "docs/domains/recruitment.md": "2b6c757b8b5b65f99e88dded07612ef84cf6cbba1262519fd26be692f778fc2b",
-    "docs/domains/restaurant-finance-and-purchasing.md": "737ca0d8623f0fc327bf353625247eecb7460257899a1c9e0c87e51588d34abe",
+    "docs/domains/restaurant-finance-and-purchasing.md": "c818e3e6a6e47f4774dd855ba405a1b42842e2bc045684984d1169e811632ffe",
     "qa/staging/nativeAssistantCertification.mjs": "2422142963e09f829cec02826261d5bf51dc5a525f4289dcf00111caf5d70fa6",
     "qa/staging/nativeAssistantFinanceCostCertification.mjs": "4fc177ab66c750a2f51c1ee926ee83709c96703f866772ce9ea33481ed842622",
     "qa/staging/nativeAssistantOperationalCases.mjs": "a9670919965f5db25ccd8c6374b814ba207c50892e8c04aae5034feda95fe505",
     "qa/staging/nativeAssistantOperationalCertification.mjs": "d581e05073458aecb7efc775ac6298a3fa7daafeb328c597ec1780087c609b5c",
     "qa/staging/nativeAssistantRegisterCertification.mjs": "b7d7aba3356c42fc2ba9a7d98553cd873ed16ae1c94de2dedbf4152b8c9cf9f2",
     "scripts/assistantModuleSources.mjs": "7092be791fc3d4a138068064d5ab37c5712aa1e9841b17ad7f71732d179ab505",
-    "src/app/routeOwnership.js": "87a9983eb62cc070935d938c1b32fec6c33037a1a08fadc182e0badeb0985c74",
+    "src/app/routeOwnership.js": "ce0b79e6526d7ceaa60cdf277cb9a9e00d08980f15683c4a7a24e73979eccd05",
     "src/app/routes.jsx": "a79270381d0566f101bec45d3114bfaf17e79005f0e0e1482f230caa417c0ccb",
     "src/features/ai-assistant/AiAssistantPage.jsx": "5576d589ae168879a78abb2f3f3df925ad9dc1909d9ac14232e24ca14f8fafe9",
     "src/features/ai-assistant/investigationActivity.js": "83466881d86b0c693cfa50f40956c409ff6a19a3f0f0eed59e8467a27484c570",
@@ -431,7 +431,7 @@
     "src/features/sales-purchase/pages/DashboardOverviewPage.jsx": "69c79d57898e0afe04e3c7ffbd43fbfad9604e2fdb6f41569b7455642bd8ac98",
     "src/features/sales-purchase/pages/DataHealthPage.jsx": "e7ea8f696fc8cdb4085742b9907eda4c81a20cb7feb5a352e71a2b857efa43e1",
     "src/features/sales-purchase/pages/InventoryControlPage.jsx": "a701138cfd706905265b9ab83d165cc7fd093140c5feb667b962fde3875d7146",
-    "src/features/sales-purchase/pages/OperatingExpensesPage.jsx": "39a496d90d646a4223043a1ecd694f59608f80225100b62c5d0d81855135e849",
+    "src/features/sales-purchase/pages/OperatingExpensesPage.jsx": "3cb052a0c58f47111ef59cf99052f6b573518eed023f155bede0b0163fd4915c",
     "src/features/sales-purchase/pages/OutletManagementPage.jsx": "a54d6e2b51e9ea0b1c967da41604e8d1175816c86dc961021b2f9adf890e0a68",
     "src/features/sales-purchase/pages/OutletPnlPage.jsx": "371fd50f6ac78829e7144e8027a015f23c503b3e2c66cf09571ae18ca07cff16",
     "src/features/sales-purchase/pages/ProductAnalyticsPage.jsx": "1d03a8feaa9c76a51e0ca6099c8a28b4c156cac257a7190e37c478f29c9b2609",
@@ -470,7 +470,7 @@
     "src/services/inventoryRevalidation.js": "9512a06e7455e2dc96edf20b0a4605e9abce0b0bda44d967c5f6fe19fb0ac889",
     "src/services/jobPositionService.js": "1b858738ac03c4e03abff9c4ced82588667e0b147840e6b56d6178cd4d787d99",
     "src/services/legalEntityService.js": "2d0975a6c3eade3b6c7b49f41ffffbd4bc5172e4cd2e20b0e7586ff2a3cd9e12",
-    "src/services/operatingExpenseService.js": "1e1422bdb10ad431ff4318d366d4b7984638635f8a77aafd6d1f7c140b78765b",
+    "src/services/operatingExpenseService.js": "f39e85c4f7d76baa77dadf371960d05a42124dc63205c815e7533b1e1f97d57d",
     "src/services/outletPnlProjection.js": "531b366388db76af24c1eb0ce71e62a6c5730f06beb1edffc9d75c70726e2840",
     "src/services/outletService.js": "e5e6965bac5253d9e16cda647375be1065a5880c59ae2a6ac9600224f0fd179b",
     "src/services/outletServiceProfileService.js": "c0bec5f144ab748dcfa26cc3331d5bc636bd8abf8b93623e54f579b9f740e23c",
@@ -1286,6 +1286,7 @@
     "supabase/migrations/20261211084955_marketing_planner_scoped_reads.sql": "2721eba101a43d55f8b90dca575c576d2a98494866f238797a4181be6b4723c2",
     "supabase/migrations/20261220053115_operating_expense_breakdowns.sql": "b2c6c6422395b6aba6f18886170d7b79fc7c38ba84d191f8e8c52bb19ad7d6d3",
     "supabase/migrations/20261220064430_organization_opex_categories.sql": "5ad07bed44c3eab600cd53bd3ef733f9c120b145f6c6ee2639be4b3776d08564",
-    "supabase/migrations/20261220065851_protect_opex_category_deletion.sql": "8b215efafbeb0aacfac2033729fdb92387c89c24a3b291f0bbd3940f7094d285"
+    "supabase/migrations/20261220065851_protect_opex_category_deletion.sql": "8b215efafbeb0aacfac2033729fdb92387c89c24a3b291f0bbd3940f7094d285",
+    "supabase/migrations/20261220074301_outlet_pnl_opex_breakdown.sql": "2f7d624372a36e9f60431400dc86bcee5442a6f7057ba51af2c68cdafb33f5d1"
   }
 }

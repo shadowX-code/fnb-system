@@ -40,6 +40,7 @@ const productQueryStateByRouteId = Object.freeze({
   crew_team_review: [{ key: "period" }],
   roles: [{ key: "permission_workspace" }],
   "purchase-comparison": [{ key: "supplier" }],
+  "operating-expenses": [{ key: "outletId" }, { key: "opexPeriod" }],
   inventory_groups: [{ key: "date", aliases: ["stockCheckDate"] }],
   inventory_stock_check: [{ key: "date", aliases: ["stockCheckDate"] }, { key: "outletId" }, { key: "startClosingAudit" }, { key: "accountingMonth" }],
   inventory_orders: [{ key: "outletId" }],

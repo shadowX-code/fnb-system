@@ -10,6 +10,14 @@ function logOperatingExpenseQuery(operation, permission, context = {}) {
 }
 
 export const operatingExpenseService = {
+  async pnlBreakdown({ outletId, year, month }) {
+    const { data, error } = await supabase.rpc("outlet_pnl_opex_breakdown", {
+      p_outlet_id: outletId === "all" ? null : outletId, p_year: year, p_month: month,
+    });
+    throwSupabaseError("outlet_pnl.opex_breakdown", error);
+    return data;
+  },
+
   async categories(outletId, action = "list", category = {}, name = null) {
     const { data, error } = await supabase.rpc("opex_categories", {
       p_outlet_id: outletId, p_action: action, p_id: category.id ?? null,

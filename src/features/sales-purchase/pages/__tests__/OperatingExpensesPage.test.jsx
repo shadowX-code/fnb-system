@@ -170,3 +170,20 @@ it("keeps an unsaved amount and open note across management and protects default
   expect(screen.getByLabelText("Note").value).toBe("Unsubmitted");
   expect(service.saveBreakdown).not.toHaveBeenCalled();
 });
+
+it("opens the existing editor for the linked outlet, year and month", async () => {
+  window.history.replaceState(null, "", "/restaurant/operations/operating-expenses?outletId=b&opexPeriod=2025-03");
+  try {
+    const store = worksheet([100]);
+    store.outlets.push({ id: "b", name: "Outlet B" });
+    store.operatingExpenses.push({ id: "other", outlet_id: "b", year: 2025, month: 3, amount: 4200 });
+    service.listBreakdowns.mockResolvedValue({});
+    service.categories.mockResolvedValue({ categories, mapped: true, canManage: true });
+    render(<OperatingExpensesPage store={store} auth={{hasPermission:()=>true}} />);
+    expect(await screen.findByText("Monthly OpEx")).toBeTruthy();
+    expect(service.listBreakdowns).toHaveBeenCalledWith("b", 2025);
+    expect(screen.getByText("Save breakdown")).toBeTruthy();
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
