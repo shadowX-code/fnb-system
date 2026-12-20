@@ -240,13 +240,13 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
         <SelectField
           label="Outlet"
           value={outletId}
-          className="min-w-56"
+          className="w-full sm:min-w-56 sm:w-auto"
           options={store.outlets.map((outlet) => ({ value: outlet.id, label: outlet.name }))}
           onChange={setOutletId}
           searchable
         />
         <SelectField
-          label="Year"
+          label="Year" searchable
           value={year}
           className="min-w-32"
           options={[2024, 2025, 2026, 2027].map((item) => ({ value: item, label: item }))}
@@ -264,6 +264,10 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
         <ExpenseBreakdown
           period={`${store.outlets.find(outlet => outlet.id === outletId)?.name} · ${monthLabel(selectedMonth)} ${year}`}
           total={getExpense(store, outletId, year, selectedMonth)?.amount}
+          outletId={outletId}
+          previousItems={() => selectedMonth === 1
+            ? operatingExpenseService.previousDecember(outletId, year)
+            : records[selectedMonth - 1]?.items ?? []}
           record={records[selectedMonth]}
           editable={canEdit(auth, "operating_expenses") && !isLocked(selectedMonth)}
           onClose={() => setSelectedMonth(null)}
@@ -274,8 +278,8 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
       <div className="grid items-start gap-6 2xl:grid-cols-[minmax(0,1fr)_330px]">
         <Card title="Yearly Operating Expenses Worksheet" description="P&L uses the monthly total. Breakdown shows how much of that total is classified.">
           <div className="overflow-x-auto px-1 pb-1 pt-3">
-            <table className="w-full min-w-[810px] border-collapse text-sm">
-              <thead className="table-head">
+            <table className="w-full xl:min-w-[810px] border-collapse max-xl:block text-sm">
+              <thead className="table-head max-xl:hidden">
                 <tr>
                   <th className="w-28 px-4 py-3.5 text-left">Month</th>
                   <th className="w-52 px-4 py-3.5 text-left">Operating Expenses</th>
@@ -284,7 +288,7 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
                   <th className="w-36 px-4 py-3.5 text-left">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="divide-y divide-border max-xl:block">
                 {summary.rows.map((row, index) => {
                   const { count, balance, coverage } = breakdownSummary(
                     getExpense(store, outletId, year, row.value)?.amount, records?.[row.value]?.items,
@@ -296,17 +300,18 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
                   const active = editingCell?.startsWith(`${row.value}:`);
                   const status = locked ? "Locked" : saving ? "Saving..." : abnormal ? "Warning" : row.saved ? "Saved" : "Unsaved";
                   return (
-                    <tr key={row.value} className={`table-row transition hover:bg-primary/5 ${active ? "bg-primary/5" : abnormal ? "bg-amber-50/55" : index % 2 ? "bg-slate-50/45" : "bg-surface"}`}>
-                      <td className="px-4 py-4 align-middle">
+                    <tr key={row.value} className={`xl:table-row max-xl:grid max-xl:grid-cols-[minmax(0,1fr)_auto] max-xl:items-center max-xl:gap-2 max-xl:p-3 transition hover:bg-primary/5 ${active ? "bg-primary/5" : abnormal ? "bg-amber-50/55" : index % 2 ? "bg-slate-50/45" : "bg-surface"}`}>
+                      <td className="xl:px-4 xl:py-3 align-middle min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-bold text-text-primary">{row.label}</span>
                           {locked ? <Lock size={13} className="text-amber-600" /> : null}
                         </div>
                         <div className="mt-1 text-[11px] font-medium text-text-muted">{year}</div>
                       </td>
-                      <td className="px-4 py-4 align-middle">
+                      <td className="xl:px-4 xl:py-3 align-middle min-w-0 max-xl:col-span-2 max-xl:row-start-2">
                         <input
                           className={`h-12 w-full rounded-xl border px-4 text-right text-[16px] font-semibold tracking-tight outline-none shadow-sm transition placeholder:text-text-muted/50 hover:-translate-y-px hover:border-primary/30 hover:shadow-md focus:border-primary/70 focus:bg-surface focus:shadow-[0_10px_24px_rgba(34,197,94,0.12)] focus:ring-4 focus:ring-primary/10 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-text-muted ${abnormal ? "border-amber-300 bg-amber-50" : "border-border/80 bg-surface"}`}
+                          aria-label={`Monthly OpEx for ${row.label} (RM)`}
                           type="number"
                           min="0"
                           step="0.01"
@@ -318,10 +323,11 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
                           onChange={(event) => updateDraft(row.value, "amount", event.target.value)}
                         />
                       </td>
-                      <td className="px-4 py-4 align-middle">
+                      <td className="xl:px-4 xl:py-3 align-middle min-w-0 max-xl:col-span-2 max-xl:row-start-3">
                         <input
                           className="h-12 w-full rounded-xl border border-border/80 bg-surface px-4 text-left text-[13px] font-medium text-text-primary outline-none shadow-sm transition placeholder:text-text-muted/60 hover:-translate-y-px hover:border-primary/25 hover:shadow-md focus:border-primary/60 focus:bg-surface focus:shadow-[0_10px_24px_rgba(34,197,94,0.10)] focus:ring-4 focus:ring-primary/10 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-text-muted"
                           disabled={!editable}
+                          aria-label={`Remark for ${row.label}`}
                           placeholder="Optional monthly note"
                           value={drafts[row.value]?.remark ?? ""}
                           onFocus={(event) => { event.target.select(); setEditingCell(`${row.value}:remark`); }}
@@ -329,16 +335,17 @@ export default function OperatingExpensesPage({ store, setStore, ui, auth }) {
                           onChange={(event) => updateDraft(row.value, "remark", event.target.value)}
                         />
                       </td>
-                      <td className="px-4 py-4 align-middle">
-                        <button type="button" className="btn-secondary" disabled={!records || saving}
+                      <td className="xl:px-4 xl:py-3 align-middle min-w-0 max-xl:col-span-2">
+                        <button type="button" disabled={!records || saving}
+                          className={`inline-flex min-h-10 items-center gap-1 text-left text-xs font-semibold hover:underline disabled:opacity-60 ${balance < 0 ? "text-amber-800" : "text-primary-ink"}`}
                           aria-label={`Breakdown for ${row.label} ${year}`} onClick={() => setSelectedMonth(row.value)}>
-                          Breakdown
+                          {balance < 0 && <AlertTriangle size={14} aria-label="Over allocated" />}
+                          {!records ? (breakdowns?.failed ? "Unavailable" : "Loading…")
+                            : count ? `${count} ${count === 1 ? "category" : "categories"} · ${coverage}`
+                            : editable ? "Add Breakdown" : "View Breakdown"}
                         </button>
-                        <div className={`mt-1 text-xs ${balance < 0 ? "font-semibold text-amber-700" : "text-text-muted"}`}>
-                          {records ? `${count} ${count === 1 ? "category" : "categories"} · ${coverage}${balance < 0 ? " · Check" : ""}` : breakdowns?.failed ? "Unavailable" : "Loading…"}
-                        </div>
                       </td>
-                      <td className="px-4 py-4 align-middle">
+                      <td className="xl:px-4 xl:py-3 align-middle min-w-0 max-xl:row-start-1 max-xl:col-start-2">
                         <div className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
                           locked ? "border-amber-200 bg-amber-50 text-amber-700" :
                           saving ? "border-slate-200 bg-slate-50 text-text-muted" :

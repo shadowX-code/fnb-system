@@ -10,6 +10,22 @@ function logOperatingExpenseQuery(operation, permission, context = {}) {
 }
 
 export const operatingExpenseService = {
+  async categories(outletId, action = "list", category = {}, name = null) {
+    const { data, error } = await supabase.rpc("opex_categories", {
+      p_outlet_id: outletId, p_action: action, p_id: category.id ?? null,
+      p_revision: category.revision ?? null, p_name: name,
+    });
+    throwSupabaseError("operating_expenses.categories", error);
+    return data;
+  },
+
+  async previousDecember(outletId, year) {
+    const { data, error } = await supabase.from("operating_expense_breakdowns")
+      .select("items").match({ outlet_id: outletId, year: year - 1, month: 12 }).maybeSingle();
+    throwSupabaseError("operating_expenses.previous_december", error);
+    return data?.items ?? [];
+  },
+
   async listBreakdowns(outletId, year) {
     const { data, error } = await supabase.from("operating_expense_breakdowns")
       .select("month,items,revision").eq("outlet_id", outletId).eq("year", year);
